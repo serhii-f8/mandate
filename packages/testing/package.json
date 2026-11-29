@@ -29,8 +29,8 @@
     "@mandate/core": "workspace:*",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
-    "@testcontainers/postgresql": "12.2.1",
+    "@testcontainers/postgresql": "12.2.2",
     "jose": "6.2.18",
-    "testcontainers": "12.2.1"
+    "testcontainers": "12.2.2"
   }
 }
