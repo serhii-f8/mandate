@@ -22,15 +22,15 @@
     "test": "vitest run --project unit --passWithNoTests"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0"
+    "@modelcontextprotocol/client": "2.5.0"
   },
   "dependencies": {
     "@mandate/connector-sdk": "workspace:*",
     "@mandate/core": "workspace:*",
     "@modelcontextprotocol/node": "2.1.2",
-    "@modelcontextprotocol/server": "2.4.0",
-    "@testcontainers/postgresql": "12.2.1",
-    "jose": "6.2.18",
-    "testcontainers": "12.2.1"
+    "@modelcontextprotocol/server": "2.5.0",
+    "@testcontainers/postgresql": "12.2.2",
+    "jose": "6.3.1",
+    "testcontainers": "12.2.2"
   }
 }
