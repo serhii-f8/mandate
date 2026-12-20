@@ -13,17 +13,17 @@
   },
   "dependencies": {
     "@mandate/widgets": "workspace:*",
-    "@fontsource-variable/public-sans": "5.3.0",
+    "@fontsource-variable/public-sans": "5.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
-    "jsdom": "31.0.1",
-    "vite": "8.3.8"
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "vite": "8.4.4"
   }
 }
