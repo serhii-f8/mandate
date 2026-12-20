@@ -27,9 +27,9 @@
   "devDependencies": {
     "@mandate/magento2-catalog": "workspace:*",
     "@mandate/testing": "workspace:*",
-    "@opentelemetry/otlp-transformer": "0.223.2",
-    "@temporalio/testing": "1.26.0",
-    "tsx": "4.23.15"
+    "@opentelemetry/otlp-transformer": "0.223.3",
+    "@temporalio/testing": "1.28.0",
+    "tsx": "4.23.16"
   },
   "dependencies": {
     "@mandate/adapters": "workspace:*",
@@ -40,20 +40,20 @@
     "@mandate/temporal": "workspace:*",
     "@mandate/upstream": "workspace:*",
     "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/core": "2.12.1",
-    "@opentelemetry/exporter-prometheus": "0.223.2",
-    "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
-    "@opentelemetry/resources": "2.12.1",
-    "@opentelemetry/sdk-metrics": "2.12.1",
+    "@opentelemetry/core": "2.12.2",
+    "@opentelemetry/exporter-prometheus": "0.223.3",
+    "@opentelemetry/exporter-trace-otlp-http": "0.223.3",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-metrics": "2.12.2",
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@opentelemetry/sdk-trace-node": "2.12.0",
-    "@temporalio/activity": "1.26.0",
-    "@temporalio/client": "1.26.0",
-    "@temporalio/common": "1.26.0",
-    "@temporalio/interceptors-opentelemetry": "1.26.0",
-    "@temporalio/worker": "1.26.0",
-    "@temporalio/workflow": "1.26.0",
-    "nodemailer": "10.6.0",
+    "@temporalio/activity": "1.28.0",
+    "@temporalio/client": "1.28.0",
+    "@temporalio/common": "1.28.0",
+    "@temporalio/interceptors-opentelemetry": "1.28.0",
+    "@temporalio/worker": "1.28.0",
+    "@temporalio/workflow": "1.28.0",
+    "nodemailer": "10.6.7",
     "pino": "10.4.0"
   }
 }
