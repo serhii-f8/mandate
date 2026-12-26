@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { createSchemaCompiler } from '@mandate/config';
-import type { AuditLog, ChangeSetExecutor, ChangeSetRepository, FileStore, TaskRepository, WorkflowStarter } from '@mandate/core';
+import type { AuditLog, ChangeSetExecutor, ChangeSetRepository, FileStore, ProcessRunRepository, TaskRepository, WorkflowStarter } from '@mandate/core';
 import type { UpstreamToolView } from '@mandate/upstream';
 import type { ApprovalService } from '../approvals/approval-service.js';
 import { createChangesetTools } from './changeset-tools.js';
@@ -60,6 +60,8 @@ export interface BuiltinToolDeps {
   readonly files: Pick<FileStore, 'ownedBy' | 'ofChangeSet'>;
   /** Process runs for `get_process_run` and `cancel_process_run` (PRC-7); without it the two tools do not exist. */
   readonly processRuns?: Pick<ProcessRuns, 'view' | 'cancel'>;
+  /** For the run block of a change-set that is a step of a process run (APR-2); without it no block is shown. */
+  readonly runs?: Pick<ProcessRunRepository, 'get' | 'steps'>;
 }
 
 /** What `exclude_changeset_items` needs besides the shared deps: the derived change-set's workflow start (EXE-1). */

@@ -13,7 +13,11 @@ roles:
     grants:
       - { operation: shop.search_products, id: search }
     processes: [catalog.name_drafts]
+  - id: auditor
+    grants: []
+    view_audit: true
 role_mapping:
+  - { group: auditors, roles: [auditor] }
   - { group: content, roles: [content_manager] }
   - { group: content-leads, roles: [content_lead] }
   - { group: viewers, roles: [catalog_viewer] }

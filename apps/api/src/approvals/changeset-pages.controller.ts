@@ -13,14 +13,17 @@ import {
   type ChangeSetRecord,
   type ChangeSetRepository,
   type FileStore,
+  type ProcessRunRepository,
   type StartOutcome,
 } from '@mandate/core';
 import { fileRows } from '../files/file-rows.js';
+import { mayViewAudit } from '../audit/access.js';
 import { planBlockFor } from '../changesets/plan-view.js';
+import { runBlock } from '../processes/run-view.js';
 import { rollbackBlock } from '../changesets/rollback.js';
 import { progressOf } from '../mcp/changeset-tools.js';
 import { snapshotOf } from '../mcp/tool-pipeline.js';
-import { APPROVAL_SERVICE, AUDIT_LOG, CHANGESET_EXECUTOR, CHANGESET_REPOSITORY, CONFIGURATION, FILE_STORE, PAGE_CHECKS } from '../tokens.js';
+import { APPROVAL_SERVICE, AUDIT_LOG, CHANGESET_EXECUTOR, CHANGESET_REPOSITORY, CONFIGURATION, FILE_STORE, PAGE_CHECKS, PROCESS_RUN_REPOSITORY } from '../tokens.js';
 import { PageAccess, pageDenial, pageOf, type PageChecks, type PageRequest } from '../web/access.js';
 import { pageCorrelation } from '../web/correlation.js';
 import type { ApprovalService } from './approval-service.js';
@@ -88,6 +91,7 @@ export class ChangeSetPagesController {
     @Inject(AUDIT_LOG) private readonly audit: AuditLog,
     @Inject(APPROVAL_SERVICE) private readonly approvals: ApprovalService,
     @Inject(FILE_STORE) private readonly fileStore: Pick<FileStore, 'ofChangeSet'>,
+    @Inject(PROCESS_RUN_REPOSITORY) private readonly runs: Pick<ProcessRunRepository, 'get' | 'steps'>,
   ) {}
 
   /**
@@ -223,6 +227,8 @@ export class ChangeSetPagesController {
     const rollback = await rollbackBlock({ repository: this.repository, snapshot, now: () => now }, changeset, caller);
     // UI-4, CS-9: the plan, each sibling marked with the same visibility check that guards its page.
     const plan = await planBlockFor(this.repository, changeset, viewer);
+    // APR-2, UI-8: the process run the change-set is a step of; the link is for its starter and audit viewers.
+    const run = await runBlock({ runs: this.runs, mayViewAudit: (roles) => mayViewAudit(snapshot.configuration, roles) }, changeset, viewer);
     const files = await fileRows(this.fileStore, changeset.id);
     res.status(200).json(
       changesetDetail({
@@ -230,6 +236,7 @@ export class ChangeSetPagesController {
         files,
         rollback,
         ...(plan === undefined ? {} : { plan }),
+        ...(run === undefined ? {} : { run }),
         ...(drift === undefined ? {} : { drift }),
         approvals,
         ...(operation === undefined ? {} : { operation }),

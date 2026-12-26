@@ -23,6 +23,7 @@ import {
   type ChangeSetRepository,
   type CredentialVault,
   type FileStore,
+  type ProcessRunRepository,
   type OperationInvoker,
   type RateCounter,
   type TaskRepository,
@@ -42,6 +43,7 @@ import { configurationGate } from './config/configuration-gate.js';
 import { createLogger, PinoNestLogger } from './logger.js';
 import { ApprovalService } from './approvals/approval-service.js';
 import { AuditController } from './audit/audit.controller.js';
+import { ProcessPagesController } from './processes/process-pages.controller.js';
 import { ApprovalsController } from './approvals/approvals.controller.js';
 import { ChangeSetPagesController } from './approvals/changeset-pages.controller.js';
 import { ChangeSetActionsController } from './changesets/changeset-actions.controller.js';
@@ -77,6 +79,7 @@ import {
   PAGE_SESSIONS,
   PIN_MONITOR,
   PROCESS_RUNS,
+  PROCESS_RUN_REPOSITORY,
   RATE_COUNTER,
   RATE_LIMITER,
   SUBMIT_SERVICE,
@@ -255,7 +258,7 @@ class AppModule {
     const pageChecks: PageChecks = { publicOrigin: env.publicUrl.origin, freshAuthSeconds: env.freshAuthSeconds };
     return {
       module: AppModule,
-      controllers: [McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController],
+      controllers: [McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController],
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: LOGGER, useValue: logger },
@@ -336,15 +339,16 @@ class AppModule {
           useFactory: (temporal: TemporalHandle | null): WorkflowStarter =>
             overrides.starter ?? new TemporalWorkflowStarter({ client: temporalOf(temporal).client, taskQueue: env.taskQueue }),
         },
+        { provide: PROCESS_RUN_REPOSITORY, inject: [DATABASE], useFactory: (database: Database): ProcessRunRepository => new PostgresProcessRunRepository(database.db) },
         {
-          // One run service for the process tools and the run page (PRC-7); `null` without a way to start a run's workflow.
+          // One run service for the process tools (PRC-7); `null` without a way to start a run's workflow.
           provide: PROCESS_RUNS,
-          inject: [DATABASE, CHANGESET_REPOSITORY, TEMPORAL],
-          useFactory: (database: Database, repository: ChangeSetRepository, temporal: TemporalHandle | null): ProcessRuns | null => {
+          inject: [PROCESS_RUN_REPOSITORY, CHANGESET_REPOSITORY, TEMPORAL],
+          useFactory: (runs: ProcessRunRepository, repository: ChangeSetRepository, temporal: TemporalHandle | null): ProcessRuns | null => {
             const links = overrides.processLinks ?? (temporal === null ? undefined : new TemporalProcessLinks({ client: temporal.client, taskQueue: env.taskQueue }));
             if (links === undefined) return null;
             return new ProcessRuns({
-              runs: new PostgresProcessRunRepository(database.db),
+              runs,
               repository,
               links,
               newId: randomUUID,
@@ -429,6 +433,7 @@ class AppModule {
                       files: fileStore,
                       ...(upstreamTools === undefined ? {} : { upstreamTools }),
                       ...(processRuns === null ? {} : { processRuns }),
+                      runs: new PostgresProcessRunRepository(database.db),
                     },
                     {
                       starter,

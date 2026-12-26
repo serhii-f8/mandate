@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer } from '@mandate/testing';
+import { pageLogin, startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer, type TestLoginUser } from '@mandate/testing';
 import { auditRows, connectClient, startApi, startDatabase, tokenFor, vaultOf, type RunningApi } from './helpers.js';
 
 const CONFIG = fileURLToPath(new URL('./fixtures/process-config', import.meta.url));
@@ -373,5 +373,66 @@ describe('SEC-11 PRC-4 denials of a start', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain(`Input validation error: Invalid arguments for tool ${PROCESS}`);
     expect(await auditRows(databaseUrl, "correlation_id = $1 and action = 'policy.decision'", [correlationId])).toEqual([]);
+  });
+});
+
+describe('UI-8 APR-2 a run on the trusted pages and in the approval views', () => {
+  async function login(user: TestLoginUser): Promise<string> {
+    issuer.setLoginUser(user);
+    return (await pageLogin(api.url, user.username ?? user.sub, 'unused')).cookie;
+  }
+  async function page(path: string, cookie?: string): Promise<{ status: number; body: unknown; cache: string | null }> {
+    const response = await fetch(`${api.url}${path}`, { headers: cookie === undefined ? {} : { cookie } });
+    const text = await response.text();
+    return { status: response.status, body: text === '' ? undefined : (JSON.parse(text) as unknown), cache: response.headers.get('cache-control') };
+  }
+
+  it('UI-8 the starter and an audit viewer get the run; another user, an unknown and a malformed ID get the same 404; no session is 401', async () => {
+    const { view: started } = await start(alice, BY_HAND, 'acme');
+    const prepared = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    const [aliceCookie, bobCookie, eveCookie] = [
+      await login({ sub: 'alice-id', username: 'alice', groups: ['content'] }),
+      await login({ sub: 'bob-id', username: 'bob', groups: ['content'] }),
+      await login({ sub: 'eve-id', username: 'eve', groups: ['auditors'] }),
+    ];
+    const path = `/api/v1/process-runs/${started.run_id}`;
+    const mine = await page(path, aliceCookie);
+    expect(mine.status).toBe(200);
+    expect(mine.cache).toBe('no-store');
+    expect(mine.body).toMatchObject({
+      id: started.run_id,
+      processId: BY_HAND,
+      title: 'Name the drafts of a brand, submitted by hand',
+      status: 'running',
+      steps: [
+        { id: 'drafts', operation: 'shop.search_products', status: 'read_done' },
+        { id: 'rename', operation: 'shop.update_content', status: 'waiting', changeset: { id: prepared.id, status: 'prepared', visible: true } },
+      ],
+    });
+    // SEC-3: neither the input nor anything a step read.
+    expect(JSON.stringify(mine.body)).not.toContain(MARKER);
+    expect(JSON.stringify(mine.body)).not.toContain('acme-1');
+
+    const audited = await page(path, eveCookie);
+    expect(audited.status).toBe(200);
+    expect(audited.body).toMatchObject({ steps: [{ id: 'drafts' }, { changeset: { id: prepared.id, visible: false } }] });
+
+    const denied = [await page(path, bobCookie), await page('/api/v1/process-runs/99999999-9999-4999-8999-999999999999', aliceCookie), await page('/api/v1/process-runs/not-a-uuid', aliceCookie)];
+    expect(denied.map((d) => d.status)).toEqual([404, 404, 404]);
+    expect(new Set(denied.map((d) => JSON.stringify(d.body))).size).toBe(1);
+    expect((await page(path)).status).toBe(401);
+
+    // APR-2: the change-set of the step names its run on its page and in get_changeset.
+    const block = { id: started.run_id, processId: BY_HAND, title: 'Name the drafts of a brand, submitted by hand', step: 'rename', position: 2, of: 2 };
+    expect(((await page(`/api/v1/changesets/${prepared.id}`, aliceCookie)).body as { run?: unknown }).run).toEqual({ ...block, visible: true });
+    const got = await call(alice, 'get_changeset', { changeset_id: prepared.id });
+    expect(got.result.structuredContent?.run).toEqual(block);
+
+    // An approver sees which run a step belongs to, in the review view, without a link to the run.
+    await call(alice, 'submit_for_approval', { changeset_id: prepared.id, hash: prepared.hash });
+    const review = await call(dave, 'review_changeset', { changeset_id: prepared.id });
+    expect(review.result.isError).toBeUndefined();
+    expect(JSON.stringify(review.result.structuredContent)).toContain(JSON.stringify({ ...block, visible: false }));
+    await call(alice, 'cancel_process_run', { run_id: started.run_id });
   });
 });

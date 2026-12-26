@@ -14,7 +14,9 @@ import { callerKind, canView, currentStep, encodeCursor, rolesOf, type ApprovalR
 import { changesetDetailWith, itemRow, widgetViewerBlock, type ViewerBlock } from '../approvals/detail.js';
 import { decodeCursor, newSeed } from '../approvals/page-query.js';
 import { fileRows } from '../files/file-rows.js';
+import { mayViewAudit } from '../audit/access.js';
 import { planBlockFor } from '../changesets/plan-view.js';
+import { runBlock } from '../processes/run-view.js';
 import { rollbackBlock } from '../changesets/rollback.js';
 import { DECISION_REFUSAL_TEXT } from '../approvals/texts.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
@@ -119,11 +121,14 @@ export function reviewChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
       const rollback = await rollbackBlock({ repository: deps.repository, snapshot, now: deps.now }, cs, caller);
       // UI-4, CS-9: the plan, each sibling marked with the same visibility check as the page.
       const plan = await planBlockFor(deps.repository, cs, { subject: caller.subject, roles });
+      // APR-2: the process run the step belongs to; the link only for its starter and audit viewers.
+      const run = deps.runs === undefined ? undefined : await runBlock({ runs: deps.runs, mayViewAudit: (r) => mayViewAudit(configuration, r) }, cs, { subject: caller.subject, roles });
       const files = await fileRows(deps.files, id);
       const detail = changesetDetailWith({
         changeset: cs,
         files,
         ...(plan === undefined ? {} : { plan }),
+        ...(run === undefined ? {} : { run }),
         approvals,
         ...(operation === undefined ? {} : { operation }),
         ...(progress === undefined ? {} : { progress }),
