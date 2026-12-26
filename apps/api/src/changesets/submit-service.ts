@@ -8,15 +8,12 @@
  * approved one starts with the identity it was submitted under. The caller maps the outcome to its
  * own answer; texts and audit details stay with the channel.
  */
-import { approvalRuleFor, executionLimits } from '@mandate/config';
+import { submissionPlan } from '@mandate/upstream';
 import {
-  allowingRole,
   approvalRequestedEvent,
   approvalRequestNotifications,
-  approvalRequirement,
   changesetTransitionEvent,
   ExecutorUnavailable,
-  isOpaque,
   type ApprovalPlan,
   type AuditLog,
   type Caller,
@@ -117,15 +114,9 @@ export class SubmitService {
     }
 
     // 6. Prepared: the allowing rule decides approval (POL-5, ADR 0066); its role decides limits (ADR 0027).
-    const role = allowingRole(decision.rule);
-    // An operation the engine allowed is in the snapshot; the strictest risk and opaque stand in otherwise.
-    const operation = snapshot.configuration.policy.operations.find((op) => op.id === record.operation);
-    // The allowing grant's rule, or the role's, then the field rule of a touched field (POL-5).
-    const rule = approvalRuleFor(snapshot.configuration, decision.rule, operation, record.args);
-    const risk = operation?.risk ?? 'destructive';
-    const opaque = operation === undefined ? true : isOpaque(operation);
-    const requirement = approvalRequirement({ risk, opaque, ...(rule === undefined ? {} : { rule }), included: record.stats.included });
-    if (role === undefined || (requirement.required && requirement.unroutable === true)) return refused('approval_unroutable');
+    const planned = submissionPlan(snapshot.configuration, decision, record);
+    if (planned.kind === 'unroutable') return refused('approval_unroutable');
+    const { role } = planned;
     const submission: Submission = {
       actor: caller.subject,
       groups: caller.groups,
@@ -135,13 +126,10 @@ export class SubmitService {
       role,
       rule: decision.rule,
     };
-    if (requirement.required) {
-      const { required: _required, unroutable: _unroutable, ...plan } = requirement; // eslint-disable-line @typescript-eslint/no-unused-vars -- not part of the plan
-      return this.sendForApproval(req, record, submission, plan);
-    }
+    if (planned.kind === 'approval') return this.sendForApproval(req, record, submission, planned.plan);
 
     // 7. No approval: start with the role's limits (POL-4); a limit refusal's deny row is written by the start itself.
-    const limits = executionLimits(snapshot.configuration, role);
+    const { limits } = planned;
     let outcome: StartOutcome;
     try {
       outcome = await deps.executor.start({
