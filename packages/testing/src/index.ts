@@ -9,6 +9,8 @@ export {
 } from './config-revision-store-contract.js';
 export { InMemoryChangeSetRepository } from './in-memory-changeset-repository.js';
 export { describeChangeSetRepositoryContract, type ChangeSetRepositoryHarness } from './changeset-repository-contract.js';
+export { InMemoryProcessRunRepository } from './in-memory-process-run-repository.js';
+export { CONTRACT_DEFINITION, contractRun, describeProcessRunRepositoryContract, runEvent, type ProcessRunRepositoryHarness } from './process-run-repository-contract.js';
 export { InMemoryNotificationOutbox } from './in-memory-notification-outbox.js';
 export { describeNotificationOutboxContract, type NotificationOutboxHarness } from './notification-outbox-contract.js';
 export { InMemoryTaskRepository } from './in-memory-task-repository.js';

@@ -31,23 +31,24 @@ describe('PRC-7 stepOutcomeOf', () => {
 });
 
 describe('PRC-8 rollback order inside a run', () => {
-  const step = (stepId: string, position: number, status: ChangeSetStatus, written: number) => ({ stepId, position, status, written });
+  const step = (position: number, status: ChangeSetStatus, written: number) => ({ position, changesetId: `cs-${String(position)}`, status, written });
 
   it('PRC-8 a later step with writes blocks rollback of an earlier one', () => {
-    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'completed', 1)])).toBe(false);
+    expect(runAllowsRollback(0, [step(0, 'completed', 3), step(2, 'completed', 1)])).toBe(false);
   });
   it('PRC-8 a later step that is rolled back no longer blocks', () => {
-    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'rolled_back', 1)])).toBe(true);
+    expect(runAllowsRollback(0, [step(0, 'completed', 3), step(2, 'rolled_back', 1)])).toBe(true);
   });
   it('PRC-8 a later step that is executing or rolling back blocks, whatever it wrote', () => {
-    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'executing', 0)])).toBe(false);
-    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'rolling_back', 1)])).toBe(false);
+    expect(runAllowsRollback(0, [step(0, 'completed', 3), step(2, 'executing', 0)])).toBe(false);
+    expect(runAllowsRollback(0, [step(0, 'completed', 3), step(2, 'rolling_back', 1)])).toBe(false);
+  });
+  it('PRC-8 a step that is not among the steps read is refused: an unreadable run fails closed', () => {
+    expect(runAllowsRollback(0, [])).toBe(false);
+    expect(runAllowsRollback(1, [step(0, 'completed', 3)])).toBe(false);
   });
   it('PRC-8 a later step that wrote nothing, and an earlier step, do not block', () => {
-    expect(runAllowsRollback('b', [step('a', 0, 'completed', 3), step('b', 2, 'completed', 1), step('c', 4, 'failed', 0)])).toBe(true);
-  });
-  it('PRC-8 a step that is not of the run is refused', () => {
-    expect(runAllowsRollback('x', [step('a', 0, 'completed', 3)])).toBe(false);
+    expect(runAllowsRollback(2, [step(0, 'completed', 3), step(2, 'completed', 1), step(4, 'failed', 0)])).toBe(true);
   });
 });
 

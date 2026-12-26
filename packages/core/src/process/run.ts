@@ -53,14 +53,13 @@ export interface ProcessRun {
   readonly progressedAt: Date;
 }
 
+/** A step of a run. The change-set of a write step is found through the change-set's own `processRun`, which moves with an exclusion (CS-5). */
 export interface RunStep {
   readonly runId: string;
   readonly stepId: string;
   /** 0-based position in the definition. */
   readonly position: number;
   readonly status: StepStatus;
-  /** The change-set of a write step, once it exists; after an exclusion, the derived one. */
-  readonly changesetId?: string;
   /** What later steps may refer to: referenced fields of a read, written target IDs of a write. */
   readonly result?: StepResult;
   /** The requirement code or refusal reason of a stopped step. */
@@ -87,9 +86,10 @@ export function stepOutcomeOf(status: ChangeSetStatus): 'wait' | 'completed' | '
   }
 }
 
+/** The change-set of a write step, as the rollback rule sees it. */
 export interface RunStepState {
-  readonly stepId: string;
   readonly position: number;
+  readonly changesetId: string;
   readonly status: ChangeSetStatus;
   readonly written: number;
 }
@@ -97,13 +97,13 @@ export interface RunStepState {
 /**
  * PRC-8: the rule of a plan (CS-9), over the write steps of a run. A later step blocks the
  * rollback of an earlier one while it is `executing` or `rolling_back`, or when it wrote items
- * and is not `rolled_back`. A step that is not among `steps` is refused.
+ * and is not `rolled_back`. The step itself must be among `steps`: a run that cannot be read
+ * allows nothing.
  */
-export function runAllowsRollback(step: string, steps: readonly RunStepState[]): boolean {
-  const own = steps.find((s) => s.stepId === step);
-  if (own === undefined) return false;
+export function runAllowsRollback(position: number, steps: readonly RunStepState[]): boolean {
+  if (!steps.some((s) => s.position === position)) return false;
   return steps.every(
-    (s) => s.position <= own.position || (s.status !== 'executing' && s.status !== 'rolling_back' && (s.written === 0 || s.status === 'rolled_back')),
+    (s) => s.position <= position || (s.status !== 'executing' && s.status !== 'rolling_back' && (s.written === 0 || s.status === 'rolled_back')),
   );
 }
 

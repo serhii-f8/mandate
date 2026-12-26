@@ -8,6 +8,7 @@ import { isTaskId } from '../task.js';
 import { changesetTransitionEvent } from './audit.js';
 import { executionStarted, ROLLBACK_FROM } from './lifecycle.js';
 import type { ChangeSetRecord, RollbackCounts, RollbackRequest } from './model.js';
+import { runAllowsRollback, type RunStepState } from '../process/run.js';
 import { planAllowsRollback, type PlanStepState } from './plan.js';
 import type { ItemOutcome, RollbackItemOutcome } from './ports.js';
 
@@ -23,7 +24,9 @@ export type RollbackReason =
   | 'strategy_none'
   | 'window_closed'
   | 'nothing_written'
-  | 'plan_order';
+  | 'plan_order'
+  /** A later write step of the change-set's process run holds writes that were not rolled back (PRC-8). */
+  | 'process_order';
 
 export type RollbackRefusal =
   | { readonly refusal: 'not_found' | 'hash_mismatch' | 'policy_denied' }
@@ -39,6 +42,8 @@ export interface RollbackReads {
   rollbackableCount(changesetId: string): Promise<number>;
   /** CS-9: the steps of a plan, as `ChangeSetRepository.planSteps`; undefined for an unknown plan. */
   planSteps(planId: string): Promise<{ readonly steps: readonly PlanStepState[] } | undefined>;
+  /** PRC-8: the write steps of a process run, as `ChangeSetRepository.processRunSteps`; empty for an unknown run. */
+  processRunSteps(runId: string): Promise<readonly RunStepState[]>;
 }
 
 export interface RollbackEligibilityDeps {
@@ -102,6 +107,10 @@ export async function rollbackEligibility(
   if (cs.plan !== undefined) {
     const plan = await deps.repository.planSteps(cs.plan.id);
     if (plan === undefined || !planAllowsRollback(cs.plan.step, plan.steps)) return refuse('plan_order');
+  }
+  // PRC-8: the same rule over the write steps of a process run; the request transaction applies it again under the run's lock.
+  if (cs.processRun !== undefined && !runAllowsRollback(cs.processRun.position, await deps.repository.processRunSteps(cs.processRun.id))) {
+    return refuse('process_order');
   }
 
   // 4. POL-6: the policy is evaluated now for the caller with the stored arguments.

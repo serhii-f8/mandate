@@ -36,6 +36,8 @@ export type CreatePlanRefusal =
   | 'not_requester'
   | 'not_prepared'
   | 'already_in_plan'
+  /** The change-set is a step of a process run (PRC-6); a change-set is in a plan or in a run, never both. */
+  | 'in_process_run'
   | 'duplicate_step'
   | 'too_few_steps'
   | 'too_many_steps';

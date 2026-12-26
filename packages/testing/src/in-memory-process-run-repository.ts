@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import type { AuditEventInput, ProcessRun, ProcessRunRepository, RunStatus, RunStep, RunStepChange, StepStatus, StopCode } from '@mandate/core';
+import { InMemoryAuditLog } from './in-memory-audit-log.js';
+
+interface Entry {
+  run: ProcessRun;
+  steps: RunStep[];
+}
+
+/**
+ * Run storage for unit tests (PRC-7), with the behaviour of the PostgreSQL implementation: each
+ * change is applied before the audit append is awaited, so concurrent callers see it, and undone
+ * when the append fails.
+ */
+export class InMemoryProcessRunRepository implements ProcessRunRepository {
+  readonly audit: InMemoryAuditLog;
+  private readonly entries = new Map<string, Entry>();
+  private readonly now: () => Date;
+
+  constructor(audit: InMemoryAuditLog = new InMemoryAuditLog(), options: { readonly now?: () => Date } = {}) {
+    this.audit = audit;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** Whether a run with this ID exists; the in-memory change-set repository asks, as the foreign key does. */
+  has(id: string): boolean {
+    return this.entries.has(id);
+  }
+
+  async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {
+    if (this.entries.has(run.id)) throw new Error(`process run ${run.id} already exists`);
+    const steps = run.definition.steps.map((step, position): RunStep => ({ runId: run.id, stepId: step.id, position, status: 'pending' }));
+    this.entries.set(run.id, { run: structuredClone(run), steps });
+    try {
+      await this.audit.append(audit);
+    } catch (error) {
+      this.entries.delete(run.id);
+      throw error;
+    }
+  }
+
+  get(id: string): Promise<ProcessRun | undefined> {
+    const entry = this.entries.get(id);
+    return Promise.resolve(entry === undefined ? undefined : structuredClone(entry.run));
+  }
+
+  steps(id: string): Promise<readonly RunStep[]> {
+    return Promise.resolve(structuredClone(this.entries.get(id)?.steps ?? []));
+  }
+
+  async recordStep(runId: string, stepId: string, from: readonly StepStatus[], next: RunStepChange, audit: AuditEventInput): Promise<RunStep | undefined> {
+    const entry = this.entries.get(runId);
+    if (entry?.run.status !== 'running') return undefined;
+    const index = entry.steps.findIndex((s) => s.stepId === stepId);
+    const before = entry.steps[index];
+    if (before === undefined || !from.includes(before.status)) return undefined;
+    const runBefore = entry.run;
+    const step: RunStep = {
+      runId,
+      stepId,
+      position: before.position,
+      status: next.status,
+      ...(next.result === undefined ? {} : { result: structuredClone(next.result) }),
+      ...(next.code === undefined ? {} : { code: next.code }),
+    };
+    entry.steps[index] = step;
+    // Later than any earlier mark, also when the clock did not move.
+    entry.run = { ...runBefore, progressedAt: new Date(Math.max(this.now().getTime(), runBefore.progressedAt.getTime() + 1)) };
+    try {
+      await this.audit.append(audit);
+    } catch (error) {
+      entry.steps[index] = before;
+      entry.run = runBefore;
+      throw error;
+    }
+    return structuredClone(step);
+  }
+
+  async end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean> {
+    const entry = this.entries.get(runId);
+    if (entry?.run.status !== 'running') return false;
+    const before = entry.run;
+    // A running run has no stop code, so nothing is carried over.
+    entry.run = { ...before, status, ...(stopCode === undefined ? {} : { stopCode }) };
+    try {
+      await this.audit.append(audit);
+    } catch (error) {
+      entry.run = before;
+      throw error;
+    }
+    return true;
+  }
+
+  requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'> {
+    const entry = this.entries.get(runId);
+    if (entry === undefined) return Promise.resolve('not_found');
+    if (entry.run.status !== 'running') return Promise.resolve('not_running');
+    entry.run = { ...entry.run, cancelRequested: true };
+    return Promise.resolve('requested');
+  }
+
+  expired(before: Date, limit: number): Promise<readonly string[]> {
+    return Promise.resolve(
+      [...this.entries.values()]
+        .map((e) => e.run)
+        .filter((run) => run.status === 'running' && run.progressedAt.getTime() < before.getTime())
+        .sort((a, b) => a.progressedAt.getTime() - b.progressedAt.getTime() || (a.id < b.id ? -1 : 1))
+        .slice(0, Math.max(0, limit))
+        .map((run) => run.id),
+    );
+  }
+}

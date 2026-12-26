@@ -28,6 +28,12 @@ import type {
   ConfigRevisionSummary,
   ExclusionReason,
   ItemStatus,
+  ProcessDefinition,
+  RunStarter,
+  RunStatus,
+  StepResult,
+  StepStatus,
+  StopCode,
   ManifestAction,
   NotificationError,
   NotificationKind,
@@ -187,6 +193,58 @@ export const stagedFile = pgTable(
 );
 
 /**
+ * Process runs (PRC-7, ADR 0080): one row per run of a declared process, with the definition it
+ * started with, and one row per step. The change-set of a write step is found through
+ * `change_set.process_run_id` and `process_step`, which move with an exclusion (CS-5).
+ * `input` and step results are caller and upstream data: they never reach a log or an audit row (SEC-3).
+ */
+export const processRun = pgTable(
+  'process_run',
+  {
+    id: uuid('id').primaryKey(),
+    processId: text('process_id').notNull(),
+    definition: jsonb('definition').$type<ProcessDefinition>().notNull(),
+    starter: jsonb('starter').$type<RunStarter>().notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull(),
+    configHash: text('config_hash').notNull(),
+    correlationId: text('correlation_id').notNull(),
+    status: text('status').$type<RunStatus>().notNull(),
+    stopCode: text('stop_code').$type<StopCode>(),
+    cancelRequested: boolean('cancel_requested').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    progressedAt: timestamp('progressed_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('process_run_status_progressed_at_idx').on(t.status, t.progressedAt),
+    check('process_run_status_check', sql`${t.status} IN ('running', 'completed', 'stopped', 'cancelled')`),
+    check('process_run_stop_code_check', sql`${t.stopCode} IS NULL OR ${t.status} = 'stopped'`),
+  ],
+);
+
+export const processRunStep = pgTable(
+  'process_run_step',
+  {
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => processRun.id),
+    stepId: text('step_id').notNull(),
+    position: integer('position').notNull(),
+    status: text('status').$type<StepStatus>().notNull(),
+    result: jsonb('result').$type<StepResult>(),
+    code: text('code'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.stepId] }),
+    unique('process_run_step_position_key').on(t.runId, t.position),
+    check('process_run_step_position_check', sql`${t.position} >= 0`),
+    check(
+      'process_run_step_status_check',
+      sql`${t.status} IN ('pending', 'read_done', 'skipped_empty', 'waiting', 'completed', 'stopped')`,
+    ),
+  ],
+);
+
+/**
  * Change-sets (CS-2, CS-4, CS-6). Immutability after `prepared` is enforced by triggers of
  * migration `0004_change_set_immutability`; status transitions are compare-and-set in the
  * repository and checked in core.
@@ -253,6 +311,10 @@ export const changeSet = pgTable(
     // written by createPlan and the derive handover only, while the row is `preparing` or `prepared` (the guard).
     planId: uuid('plan_id').references(() => plan.id),
     planStep: integer('plan_step'),
+    // PRC-6 (migration `0019_process_runs`): the process run and the 0-based step position, both set or both NULL,
+    // unique per run, never together with a plan; written at creation and by the derive handover only (the guard).
+    processRunId: uuid('process_run_id').references(() => processRun.id),
+    processStep: integer('process_step'),
   },
   (t) => [
     index('change_set_requester_created_at_idx').on(t.requester, t.createdAt),
@@ -270,6 +332,11 @@ export const changeSet = pgTable(
       sql`(${t.planId} IS NULL AND ${t.planStep} IS NULL) OR (${t.planId} IS NOT NULL AND ${t.planStep} IS NOT NULL AND ${t.planStep} >= 1)`,
     ),
     uniqueIndex('change_set_plan_step_idx').on(t.planId, t.planStep),
+    check(
+      'change_set_process_run_check',
+      sql`(${t.processRunId} IS NULL AND ${t.processStep} IS NULL) OR (${t.processRunId} IS NOT NULL AND ${t.processStep} IS NOT NULL AND ${t.processStep} >= 0 AND ${t.planId} IS NULL)`,
+    ),
+    uniqueIndex('change_set_process_step_idx').on(t.processRunId, t.processStep),
   ],
 );
 

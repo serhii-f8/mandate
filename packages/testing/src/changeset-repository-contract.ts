@@ -14,8 +14,10 @@ import {
   ROLLBACK_REQUEST_MARGIN_MS,
   rollbackRequestEvents,
   startEventFactory,
+  type ProcessRunRepository,
 } from '@mandate/core';
 import { recordApproval, submitChangeSet } from './approval-fixtures.js';
+import { contractRun, runEvent } from './process-run-repository-contract.js';
 import type {
   AuditEventInput,
   BatchSubmission,
@@ -53,6 +55,8 @@ export interface ChangeSetRepositoryHarness {
   readonly notifications: (changesetId: string) => Promise<readonly NotificationRow[]>;
   /** The file store the repository links against (CS-10). */
   readonly files: FileStore;
+  /** The run storage a change-set's run must exist in (PRC-6). */
+  readonly runs: ProcessRunRepository;
   readonly close?: () => Promise<void>;
 }
 
@@ -1815,6 +1819,150 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
           expect(await seal(c, derived)).not.toHaveProperty('plan');
           expect((await c.repository.get(second))?.plan).toEqual({ id: planId, step: 2 });
         }));
+
+      describe('PRC-6 PRC-8 change-sets of a process run', () => {
+        async function runOf(c: Ctx): Promise<string> {
+          const run = contractRun();
+          await c.runs.create(run, runEvent(run, 'process.started'));
+          return run.id;
+        }
+
+        /** A prepared change-set, one item, that holds `position` of the run. */
+        async function stepOf(c: Ctx, runId: string, position: number, owner = requester('alice')): Promise<string> {
+          const id = randomUUID();
+          await preparedSet(c, id, 1, { requester: owner, processRun: { id: runId, position } });
+          return id;
+        }
+
+        async function completedStep(c: Ctx, runId: string, position: number, wrote: number): Promise<string> {
+          const id = await stepOf(c, runId, position);
+          expect((await start(c, id)).ok).toBe(true);
+          if (wrote > 0) await c.repository.recordItemOutcomes(id, written(targets(wrote)));
+          await c.repository.transition(id, ['executing'], 'completed', auditEvent(id));
+          await c.repository.openRollbackWindow(id, new Date(Date.now() + HOUR));
+          return id;
+        }
+
+        it('PRC-6 a change-set created for a run step carries the run and position, and is found by them', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const id = await stepOf(c, runId, 1);
+            expect((await c.repository.get(id))?.processRun).toEqual({ id: runId, position: 1 });
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(id);
+            expect(await c.repository.ofProcessStep(runId, 0)).toBeUndefined();
+            expect(await c.repository.ofProcessStep(randomUUID(), 1)).toBeUndefined();
+            expect(await c.repository.ofProcessStep('not-a-uuid', 1)).toBeUndefined();
+            expect(await c.repository.processRunSteps('not-a-uuid')).toEqual([]);
+            expect(await c.repository.processRunSteps(runId)).toEqual([{ position: 1, changesetId: id, status: 'prepared', written: 0 }]);
+          }));
+
+        it('PRC-6 a change-set outside a run carries no run', async () =>
+          withRepo(async (c) => {
+            await prepared(c);
+            expect(await c.repository.get(c.id)).not.toHaveProperty('processRun');
+          }));
+
+        it('PRC-6 a second change-set for the same run and step is refused by the unique key', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const first = await stepOf(c, runId, 1);
+            const second = randomUUID();
+            await expect(c.repository.create({ ...newChangeSet(second), processRun: { id: runId, position: 1 } }, auditEvent(second))).rejects.toThrow();
+            expect(await c.repository.get(second)).toBeUndefined();
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(first);
+          }));
+
+        it('PRC-6 a change-set for a run that does not exist, or a negative position, is refused', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            for (const processRun of [{ id: randomUUID(), position: 0 }, { id: 'not-a-uuid', position: 0 }, { id: runId, position: -1 }, { id: runId, position: 1.5 }]) {
+              const id = randomUUID();
+              await expect(c.repository.create({ ...newChangeSet(id), processRun }, auditEvent(id))).rejects.toThrow();
+              expect(await c.repository.get(id)).toBeUndefined();
+            }
+          }));
+
+        it('CS-5 a derived change-set takes the run step when it is sealed, and the source leaves the run', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const source = await stepOf(c, runId, 1, owner);
+            const derived = await derivedFrom(c, owner, source);
+            expect(await c.repository.get(derived)).not.toHaveProperty('processRun');
+            expect((await seal(c, derived))?.processRun).toEqual({ id: runId, position: 1 });
+            expect(await c.repository.get(source)).not.toHaveProperty('processRun');
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(derived);
+          }));
+
+        it('CS-5 a derivation that fails, or whose source is no longer prepared, leaves the step with the source', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const source = await stepOf(c, runId, 1, owner);
+            const failed = await derivedFrom(c, owner, source);
+            await c.repository.completePreparation(failed, { status: 'failed', errorCode: 'cancelled' }, auditEvent(failed));
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(source);
+            const late = await derivedFrom(c, owner, source);
+            await c.repository.transition(source, ['prepared'], 'cancelled', auditEvent(source));
+            expect(await seal(c, late)).not.toHaveProperty('processRun');
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(source);
+          }));
+
+        it('CS-5 the seal and the handover of a run step are atomic with the audit event', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const source = await stepOf(c, runId, 1, owner);
+            const derived = await derivedFrom(c, owner, source);
+            c.failNextAudit();
+            await expect(seal(c, derived)).rejects.toThrow();
+            expect((await c.repository.get(derived))?.status).toBe('preparing');
+            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(source);
+          }));
+
+        it('CS-9 a change-set cannot be in a plan and in a run', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const inRun = await stepOf(c, runId, 1, owner);
+            const [free] = await preparedSteps(c, owner, 1);
+            if (free === undefined) throw new Error('a change-set expected');
+            expect(await makePlan(c, [free, inRun], { owner })).toEqual({ ok: false, reason: 'in_process_run', changesetId: inRun });
+            expect(await c.repository.get(free)).not.toHaveProperty('plan');
+            expect(await c.repository.get(inRun)).not.toHaveProperty('plan');
+          }));
+
+        it('PRC-8 rollback of an earlier step is refused with process_order while a later step runs or holds writes, writing nothing', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const first = await completedStep(c, runId, 0, 1);
+            const second = await stepOf(c, runId, 1);
+            // A later step that is only prepared does not block; nothing is requested here.
+            expect((await c.repository.processRunSteps(runId)).map((s) => [s.position, s.status, s.written])).toEqual([[0, 'completed', 1], [1, 'prepared', 0]]);
+            expect((await start(c, second)).ok).toBe(true);
+            const before = (await eventsOf(c, first)).length;
+            expect(await requestRollbackOf(c, first)).toEqual({ ok: false, reason: 'process_order' });
+            expect((await c.repository.get(first))?.status).toBe('completed');
+            expect(await eventsOf(c, first)).toHaveLength(before);
+            await c.repository.recordItemOutcomes(second, written(targets(1)));
+            await c.repository.transition(second, ['executing'], 'completed', auditEvent(second));
+            await c.repository.openRollbackWindow(second, new Date(Date.now() + HOUR));
+            expect(await requestRollbackOf(c, first)).toEqual({ ok: false, reason: 'process_order' });
+            expect((await requestRollbackOf(c, second)).ok).toBe(true);
+            expect(await requestRollbackOf(c, first)).toEqual({ ok: false, reason: 'process_order' });
+            await c.repository.transition(second, ['rolling_back'], 'rolled_back', auditEvent(second));
+            expect((await requestRollbackOf(c, first)).ok).toBe(true);
+          }));
+
+        it('PRC-8 the last step of a run, and a step whose later step wrote nothing, are rolled back as any change-set', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const first = await completedStep(c, runId, 0, 1);
+            const second = await completedStep(c, runId, 1, 0);
+            expect((await requestRollbackOf(c, first)).ok).toBe(true);
+            expect(second).toBeDefined();
+          }));
+      });
     });
 
     describe('NTF-1 outbox rows commit with the event they announce', () => {

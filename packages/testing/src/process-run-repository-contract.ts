@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { processAuditEvent, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
+
+/** One harness per case; a PostgreSQL implementation may share one database, so every case uses fresh UUIDs. */
+export interface ProcessRunRepositoryHarness {
+  readonly repository: ProcessRunRepository;
+  readonly auditEvents: () => Promise<readonly AuditEventInput[]>;
+  /** Makes the audit append of the next state-changing call fail. */
+  readonly failNextAudit: () => void;
+}
+
+const HOUR = 3_600_000;
+
+export const CONTRACT_DEFINITION: ProcessDefinition = {
+  id: 'release.close',
+  title: 'Close a release',
+  inputSchema: { type: 'object' },
+  steps: [
+    { id: 'open', call: 'issues.search', args: { state: 'open' }, require: [], submit: 'manual' },
+    { id: 'label', call: 'issues.set_labels', args: { ids: { from: 'open', items: 'id' } }, require: [], submit: 'auto' },
+  ],
+};
+
+/** A running run of `CONTRACT_DEFINITION`, started by alice, without progress for `idleHours`. */
+export function contractRun(id: string = randomUUID(), idleHours = 0): ProcessRun {
+  const at = new Date(Date.now() - idleHours * HOUR);
+  return {
+    id,
+    processId: CONTRACT_DEFINITION.id,
+    definition: CONTRACT_DEFINITION,
+    starter: { subject: 'alice', groups: ['g1'], clientId: 'cli' },
+    input: { milestone: 'v1' },
+    configHash: 'cfg',
+    correlationId: `corr-${id}`,
+    status: 'running',
+    cancelRequested: false,
+    createdAt: at,
+    progressedAt: at,
+  };
+}
+
+export function runEvent(run: ProcessRun, action: 'process.started' | 'process.step' | 'process.ended', details: Readonly<Record<string, string | number | boolean>> = {}): AuditEventInput {
+  return processAuditEvent({ id: randomUUID(), action, actor: run.starter.subject, runId: run.id, processId: run.processId, correlationId: run.correlationId, details });
+}
+
+export function describeProcessRunRepositoryContract(label: string, setup: () => Promise<ProcessRunRepositoryHarness>): void {
+  describe(`PRC-7 process run repository contract: ${label}`, () => {
+    async function started(h: ProcessRunRepositoryHarness, idleHours = 0): Promise<ProcessRun> {
+      const run = contractRun(randomUUID(), idleHours);
+      await h.repository.create(run, runEvent(run, 'process.started', { steps: 2 }));
+      return run;
+    }
+    const eventsOf = async (h: ProcessRunRepositoryHarness, run: ProcessRun): Promise<readonly AuditEventInput[]> =>
+      (await h.auditEvents()).filter((e) => e.details.run_id === run.id);
+
+    it('PRC-7 create stores the run, one pending step per step of its definition in order, and the started event', async () => {
+      const h = await setup();
+      const run = await started(h);
+      expect(await h.repository.get(run.id)).toEqual(run);
+      expect(await h.repository.steps(run.id)).toEqual([
+        { runId: run.id, stepId: 'open', position: 0, status: 'pending' },
+        { runId: run.id, stepId: 'label', position: 1, status: 'pending' },
+      ]);
+      expect((await eventsOf(h, run)).map((e) => e.action)).toEqual(['process.started']);
+    });
+
+    it('PRC-7 an unknown or malformed run ID is not found, never an error', async () => {
+      const h = await setup();
+      for (const id of [randomUUID(), 'not-a-uuid', "x' OR 1=1 --", '']) {
+        expect(await h.repository.get(id)).toBeUndefined();
+        expect(await h.repository.steps(id)).toEqual([]);
+        expect(await h.repository.requestCancel(id)).toBe('not_found');
+        const ghost = contractRun(randomUUID());
+        expect(await h.repository.recordStep(id, 'open', ['pending'], { status: 'read_done' }, runEvent(ghost, 'process.step'))).toBeUndefined();
+        expect(await h.repository.end(id, 'completed', undefined, runEvent(ghost, 'process.ended'))).toBe(false);
+      }
+    });
+
+    it('PRC-7 create rolls back with its audit event', async () => {
+      const h = await setup();
+      const run = contractRun();
+      h.failNextAudit();
+      await expect(h.repository.create(run, runEvent(run, 'process.started'))).rejects.toThrow();
+      expect(await h.repository.get(run.id)).toBeUndefined();
+      expect(await h.repository.steps(run.id)).toEqual([]);
+    });
+
+    it('PRC-7 recordStep is a compare-and-set on the status: the second writer loses and writes nothing', async () => {
+      const h = await setup();
+      const run = await started(h, 2);
+      const result = { kind: 'list' as const, items: [{ id: '1' }, { id: '2' }] };
+      const first = await h.repository.recordStep(run.id, 'open', ['pending'], { status: 'read_done', result }, runEvent(run, 'process.step', { step: 'open', status: 'read_done' }));
+      expect(first).toEqual({ runId: run.id, stepId: 'open', position: 0, status: 'read_done', result });
+      const second = await h.repository.recordStep(run.id, 'open', ['pending'], { status: 'stopped', code: 'read_failed' }, runEvent(run, 'process.step', { step: 'open', status: 'stopped' }));
+      expect(second).toBeUndefined();
+      expect((await h.repository.steps(run.id))[0]).toEqual(first);
+      expect((await eventsOf(h, run)).map((e) => e.action)).toEqual(['process.started', 'process.step']);
+      // Progress is marked on the run.
+      const after = await h.repository.get(run.id);
+      expect(after?.progressedAt.getTime()).toBeGreaterThan(run.progressedAt.getTime());
+      expect(after?.createdAt).toEqual(run.createdAt);
+    });
+
+    it('PRC-7 two concurrent recordStep calls on one step: exactly one wins', async () => {
+      const h = await setup();
+      const run = await started(h);
+      const attempt = (status: 'read_done' | 'skipped_empty') =>
+        h.repository.recordStep(run.id, 'open', ['pending'], { status }, runEvent(run, 'process.step', { step: 'open', status }));
+      const results = await Promise.all([attempt('read_done'), attempt('skipped_empty')]);
+      expect(results.filter((r) => r !== undefined)).toHaveLength(1);
+      expect((await eventsOf(h, run)).filter((e) => e.action === 'process.step')).toHaveLength(1);
+    });
+
+    it('PRC-7 recordStep replaces result and code, and an unknown step is refused', async () => {
+      const h = await setup();
+      const run = await started(h);
+      await h.repository.recordStep(run.id, 'label', ['pending'], { status: 'waiting' }, runEvent(run, 'process.step'));
+      const done = await h.repository.recordStep(run.id, 'label', ['waiting'], { status: 'completed', result: { kind: 'write', written: ['7'] } }, runEvent(run, 'process.step'));
+      expect(done).toEqual({ runId: run.id, stepId: 'label', position: 1, status: 'completed', result: { kind: 'write', written: ['7'] } });
+      expect(await h.repository.recordStep(run.id, 'nosuch', ['pending'], { status: 'read_done' }, runEvent(run, 'process.step'))).toBeUndefined();
+    });
+
+    it('PRC-7 recordStep rolls back with its audit event', async () => {
+      const h = await setup();
+      const run = await started(h);
+      h.failNextAudit();
+      await expect(h.repository.recordStep(run.id, 'open', ['pending'], { status: 'read_done' }, runEvent(run, 'process.step'))).rejects.toThrow();
+      expect((await h.repository.steps(run.id))[0]?.status).toBe('pending');
+    });
+
+    it('PRC-7 end closes a running run once: the second call answers false and writes nothing; no step changes afterwards', async () => {
+      const h = await setup();
+      const run = await started(h);
+      expect(await h.repository.end(run.id, 'stopped', 'requirement_failed', runEvent(run, 'process.ended', { status: 'stopped', stop_code: 'requirement_failed' }))).toBe(true);
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'stopped', stopCode: 'requirement_failed' });
+      expect(await h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended', { status: 'completed' }))).toBe(false);
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'stopped', stopCode: 'requirement_failed' });
+      expect((await eventsOf(h, run)).filter((e) => e.action === 'process.ended')).toHaveLength(1);
+      expect(await h.repository.recordStep(run.id, 'open', ['pending'], { status: 'read_done' }, runEvent(run, 'process.step'))).toBeUndefined();
+      expect((await h.repository.steps(run.id))[0]?.status).toBe('pending');
+    });
+
+    it('PRC-7 a run that completed carries no stop code', async () => {
+      const h = await setup();
+      const run = await started(h);
+      expect(await h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended'))).toBe(true);
+      const ended = await h.repository.get(run.id);
+      expect(ended?.status).toBe('completed');
+      expect(ended).not.toHaveProperty('stopCode');
+    });
+
+    it('PRC-7 requestCancel marks a running run, repeats without harm, and says not_running once it ended', async () => {
+      const h = await setup();
+      const run = await started(h);
+      expect(await h.repository.requestCancel(run.id)).toBe('requested');
+      expect(await h.repository.requestCancel(run.id)).toBe('requested');
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'running', cancelRequested: true });
+      await h.repository.end(run.id, 'cancelled', undefined, runEvent(run, 'process.ended'));
+      expect(await h.repository.requestCancel(run.id)).toBe('not_running');
+    });
+
+    it('PRC-7 expired lists running runs without progress since the given time, oldest first, up to the limit', async () => {
+      const h = await setup();
+      const old = await started(h, 30);
+      const older = await started(h, 40);
+      const fresh = await started(h, 1);
+      const ended = await started(h, 50);
+      await h.repository.end(ended.id, 'completed', undefined, runEvent(ended, 'process.ended'));
+      const before = new Date(Date.now() - 24 * HOUR);
+      const mine = new Set([old.id, older.id, fresh.id, ended.id]);
+      expect((await h.repository.expired(before, 1000)).filter((id) => mine.has(id))).toEqual([older.id, old.id]);
+      expect(await h.repository.expired(before, 1)).toHaveLength(1);
+      // Progress takes a run off the list.
+      await h.repository.recordStep(old.id, 'open', ['pending'], { status: 'read_done' }, runEvent(old, 'process.step'));
+      expect((await h.repository.expired(before, 1000)).filter((id) => mine.has(id))).toEqual([older.id]);
+    });
+  });
+}

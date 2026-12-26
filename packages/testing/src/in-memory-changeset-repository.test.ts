@@ -5,14 +5,17 @@ import { describeChangeSetRepositoryContract, type ChangeSetRepositoryHarness } 
 import { InMemoryFileStore } from './in-memory-file-store.js';
 import { InMemoryAuditLog } from './in-memory-audit-log.js';
 import { InMemoryChangeSetRepository } from './in-memory-changeset-repository.js';
+import { InMemoryProcessRunRepository } from './in-memory-process-run-repository.js';
 
 function setup(): Promise<ChangeSetRepositoryHarness> {
   const audit = new InMemoryAuditLog();
   const files = new InMemoryFileStore();
-  const repository = new InMemoryChangeSetRepository(audit, undefined, { files });
+  const runs = new InMemoryProcessRunRepository(audit);
+  const repository = new InMemoryChangeSetRepository(audit, undefined, { files, runs });
   return Promise.resolve({
     repository,
     files,
+    runs,
     auditEvents: () => Promise.resolve([...audit.events]),
     failNextAudit: () => {
       audit.failNext = new Error('audit down');

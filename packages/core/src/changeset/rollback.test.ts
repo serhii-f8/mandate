@@ -19,6 +19,7 @@ import {
   rollbackTerminal,
   rollbackWindowEnd,
 } from './rollback.js';
+import type { RunStepState } from '../process/run.js';
 
 const ID = '7d0f8c2e-4b1a-4c3d-9e8f-0a1b2c3d4e5f';
 const HASH = `sha256:${'a'.repeat(64)}`;
@@ -84,7 +85,11 @@ class FakeReads implements RollbackReads {
     private readonly row: ChangeSetRecord | undefined,
     private readonly count = 4,
     private readonly steps?: readonly StartedStep[],
+    private readonly runSteps: readonly RunStepState[] = [],
   ) {}
+  processRunSteps(runId: string): Promise<readonly RunStepState[]> {
+    return Promise.resolve(this.row?.processRun?.id === runId ? this.runSteps : []);
+  }
   planSteps(planId: string): Promise<{ steps: readonly StartedStep[] } | undefined> {
     return Promise.resolve(this.row?.plan?.id === planId && this.steps !== undefined ? { steps: this.steps } : undefined);
   }
@@ -117,11 +122,12 @@ function deps(
     operations?: readonly OperationDefinition[];
     now?: Date;
     steps?: readonly StartedStep[];
+    runSteps?: readonly RunStepState[];
   } = {},
 ): RollbackEligibilityDeps & { repository: FakeReads } {
   const now = opts.now ?? EARLY;
   return {
-    repository: new FakeReads(row, opts.count ?? 4, opts.steps),
+    repository: new FakeReads(row, opts.count ?? 4, opts.steps, opts.runSteps),
     engine: opts.engine ?? new FakeEngine(),
     operations: opts.operations ?? [operation()],
     now: () => now,
@@ -220,6 +226,28 @@ describe('EXE-8 rollback eligibility', () => {
     expect(await ask(deps(record({ rollbackUntil: new Date(Number.NaN) })))).toEqual(notRollbackable('window_closed'));
     expect(await ask(deps(record(), { now: new Date(Number.NaN) }))).toEqual(notRollbackable('window_closed'));
     expect(await ask(deps(record(), { count: Number.NaN }))).toEqual(notRollbackable('nothing_written'));
+  });
+
+  describe('PRC-8 process run order', () => {
+    const stepZero = record({ processRun: { id: 'run-1', position: 0 } });
+    const steps = (status: ChangeSetStatus, written: number): RunStepState[] => [
+      { position: 0, changesetId: ID, status: 'completed', written: 4 },
+      { position: 2, changesetId: 'cs-2', status, written },
+    ];
+
+    it('PRC-8 a step whose later step holds writes is not_rollbackable process_order', async () => {
+      expect(await ask(deps(stepZero, { runSteps: steps('completed', 2) }))).toEqual(notRollbackable('process_order'));
+      expect(await ask(deps(stepZero, { runSteps: steps('executing', 0) }))).toEqual(notRollbackable('process_order'));
+    });
+
+    it('PRC-8 a later step that is rolled back, or wrote nothing, does not block', async () => {
+      expect(await ask(deps(stepZero, { runSteps: steps('rolled_back', 2) }))).toEqual({ ok: true, count: 4, until: UNTIL });
+      expect(await ask(deps(stepZero, { runSteps: steps('prepared', 0) }))).toEqual({ ok: true, count: 4, until: UNTIL });
+    });
+
+    it('PRC-8 a run whose steps cannot be read fails closed', async () => {
+      expect(await ask(deps(stepZero))).toEqual(notRollbackable('process_order'));
+    });
   });
 
   describe('EXE-8 plan order', () => {

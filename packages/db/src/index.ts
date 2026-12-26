@@ -23,6 +23,7 @@ export { PostgresChangeSetRepository, type PostgresChangeSetRepositoryOptions } 
 export { insertNotifications, PostgresNotificationOutbox } from './notification-outbox.js';
 export { PostgresCredentialVault } from './credential-vault.js';
 export { PostgresFileStore } from './file-store.js';
+export { PostgresProcessRunRepository, type PostgresProcessRunRepositoryOptions } from './process-run-repository.js';
 export { PostgresTaskRepository } from './task-repository.js';
 export { PostgresRateCounter } from './rate-counter.js';
 export { PostgresSessionStore, type LoginRow, type SessionRow } from './web-sessions.js';

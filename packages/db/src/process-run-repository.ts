@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import type { AuditEventInput, AuditLog, ProcessRun, ProcessRunRepository, RunStatus, RunStep, RunStepChange, StepStatus, StopCode } from '@mandate/core';
+import { DrizzleAuditLog } from './audit-log.js';
+import type { Db, DbExecutor } from './client.js';
+import { guarded } from './errors.js';
+import { processRun, processRunStep } from './schema.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_EXPIRED = 1000;
+
+type RunRow = typeof processRun.$inferSelect;
+type StepRow = typeof processRunStep.$inferSelect;
+
+export interface PostgresProcessRunRepositoryOptions {
+  /** Test seam: the audit log used inside a transaction. */
+  readonly auditFor?: (tx: DbExecutor) => AuditLog;
+}
+
+function toRun(row: RunRow): ProcessRun {
+  return {
+    id: row.id,
+    processId: row.processId,
+    definition: row.definition,
+    starter: row.starter,
+    input: row.input,
+    configHash: row.configHash,
+    correlationId: row.correlationId,
+    status: row.status,
+    ...(row.stopCode === null ? {} : { stopCode: row.stopCode }),
+    cancelRequested: row.cancelRequested,
+    createdAt: row.createdAt,
+    progressedAt: row.progressedAt,
+  };
+}
+
+function toStep(row: StepRow): RunStep {
+  return {
+    runId: row.runId,
+    stepId: row.stepId,
+    position: row.position,
+    status: row.status,
+    ...(row.result === null ? {} : { result: row.result }),
+    ...(row.code === null ? {} : { code: row.code }),
+  };
+}
+
+/**
+ * PostgreSQL storage of process runs (PRC-7). Every state change and its audit event commit in
+ * one transaction. Error messages carry no input or result values (SEC-3).
+ */
+export class PostgresProcessRunRepository implements ProcessRunRepository {
+  private readonly auditFor: (tx: DbExecutor) => AuditLog;
+
+  constructor(
+    private readonly db: Db,
+    options: PostgresProcessRunRepositoryOptions = {},
+  ) {
+    this.auditFor = options.auditFor ?? ((tx) => new DrizzleAuditLog(tx));
+  }
+
+  async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {
+    if (!UUID.test(run.id)) throw new Error('invalid process run id');
+    await guarded('process run create', () =>
+      this.db.transaction(async (tx) => {
+        await tx.insert(processRun).values({
+          id: run.id,
+          processId: run.processId,
+          definition: run.definition,
+          starter: run.starter,
+          input: { ...run.input },
+          configHash: run.configHash,
+          correlationId: run.correlationId,
+          status: run.status,
+          stopCode: run.stopCode ?? null,
+          cancelRequested: run.cancelRequested,
+          createdAt: run.createdAt,
+          progressedAt: run.progressedAt,
+        });
+        await tx
+          .insert(processRunStep)
+          .values(run.definition.steps.map((step, position) => ({ runId: run.id, stepId: step.id, position, status: 'pending' as const })));
+        await this.auditFor(tx).append(audit);
+      }),
+    );
+  }
+
+  async get(id: string): Promise<ProcessRun | undefined> {
+    if (!UUID.test(id)) return undefined;
+    return guarded('process run read', async () => {
+      const [row] = await this.db.select().from(processRun).where(eq(processRun.id, id));
+      return row === undefined ? undefined : toRun(row);
+    });
+  }
+
+  async steps(id: string): Promise<readonly RunStep[]> {
+    if (!UUID.test(id)) return [];
+    return guarded('process steps read', async () => {
+      const rows = await this.db.select().from(processRunStep).where(eq(processRunStep.runId, id)).orderBy(asc(processRunStep.position));
+      return rows.map(toStep);
+    });
+  }
+
+  async recordStep(runId: string, stepId: string, from: readonly StepStatus[], next: RunStepChange, audit: AuditEventInput): Promise<RunStep | undefined> {
+    if (!UUID.test(runId) || from.length === 0) return undefined;
+    return guarded('process step update', () =>
+      this.db.transaction(async (tx) => {
+        // The run row's lock serializes step changes with the end of the run: nothing is recorded on an ended run.
+        const [run] = await tx
+          .select({ id: processRun.id })
+          .from(processRun)
+          .where(and(eq(processRun.id, runId), eq(processRun.status, 'running')))
+          .for('no key update');
+        if (run === undefined) return undefined;
+        const [row] = await tx
+          .update(processRunStep)
+          .set({ status: next.status, result: next.result ?? null, code: next.code ?? null })
+          .where(and(eq(processRunStep.runId, runId), eq(processRunStep.stepId, stepId), inArray(processRunStep.status, [...from])))
+          .returning();
+        if (row === undefined) return undefined;
+        // The mark of progress is the statement's clock, read after the wait on the lock.
+        await tx.update(processRun).set({ progressedAt: sql`statement_timestamp()` }).where(eq(processRun.id, runId));
+        await this.auditFor(tx).append(audit);
+        return toStep(row);
+      }),
+    );
+  }
+
+  async end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean> {
+    if (!UUID.test(runId)) return false;
+    return guarded('process run end', () =>
+      this.db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(processRun)
+          .set({ status, stopCode: status === 'stopped' ? (stopCode ?? null) : null })
+          .where(and(eq(processRun.id, runId), eq(processRun.status, 'running')))
+          .returning({ id: processRun.id });
+        if (row === undefined) return false;
+        await this.auditFor(tx).append(audit);
+        return true;
+      }),
+    );
+  }
+
+  async requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'> {
+    if (!UUID.test(runId)) return 'not_found';
+    return guarded('process run cancel', async () => {
+      const [row] = await this.db
+        .update(processRun)
+        .set({ cancelRequested: true })
+        .where(and(eq(processRun.id, runId), eq(processRun.status, 'running')))
+        .returning({ id: processRun.id });
+      if (row !== undefined) return 'requested';
+      const [known] = await this.db.select({ id: processRun.id }).from(processRun).where(eq(processRun.id, runId));
+      return known === undefined ? 'not_found' : 'not_running';
+    });
+  }
+
+  async expired(before: Date, limit: number): Promise<readonly string[]> {
+    if (Number.isNaN(before.getTime()) || !Number.isInteger(limit) || limit < 1) return [];
+    return guarded('process runs expired', async () => {
+      const rows = await this.db
+        .select({ id: processRun.id })
+        .from(processRun)
+        .where(and(eq(processRun.status, 'running'), lt(processRun.progressedAt, before)))
+        .orderBy(asc(processRun.progressedAt), asc(processRun.id))
+        .limit(Math.min(limit, MAX_EXPIRED));
+      return rows.map((r) => r.id);
+    });
+  }
+}

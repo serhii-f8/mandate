@@ -144,6 +144,7 @@ describe('MCP-10 create_plan', () => {
       not_requester: `Change-set ${B} was not found.`,
       not_prepared: `Change-set ${B} is not prepared, or has expired; only prepared change-sets can be put in a plan.`,
       already_in_plan: `Change-set ${B} is already in a plan.`,
+      in_process_run: `Change-set ${B} is a step of a process run and cannot be put in a plan.`,
       duplicate_step: 'Each change-set can be listed only once.',
       too_few_steps: 'A plan needs at least 2 change-sets.',
       too_many_steps: 'A plan holds at most 20 change-sets.',

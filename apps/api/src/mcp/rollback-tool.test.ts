@@ -23,6 +23,8 @@ import type { Snapshot } from './tool-pipeline.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const UNKNOWN = '99999999-9999-4999-8999-999999999999';
+const RUN = '22222222-2222-4222-8222-222222222222';
+const LATER = '33333333-3333-4333-8333-333333333333';
 const HASH = `sha256:${'a'.repeat(64)}`;
 const OTHER_HASH = `sha256:${'b'.repeat(64)}`;
 const NOW = new Date('2026-11-19T10:00:00.000Z');
@@ -61,6 +63,8 @@ interface Setup {
   written?: number;
   window?: boolean;
   rollbackRequest?: boolean;
+  /** PRC-8: the change-set is step 0 of a process run whose step 1 is executing. */
+  laterRunStep?: boolean;
 }
 
 /** alice's change-set of three items, `written` of them written, finished in `status` with its window open until UNTIL. */
@@ -68,7 +72,7 @@ async function setup(o: Setup = {}) {
   const repository = new InMemoryChangeSetRepository(undefined, undefined, { now: () => NOW });
   const event = { id: 'e0', actor: 'alice', action: 'changeset.transition' as const, outcome: 'ok' as const, correlationId: 'c0', details: {} };
   await repository.create(
-    { id: ID, operation: OPERATION, connection: 'shop', requester: 'alice', args: { brand: 'acme' }, configHash: 'h', correlationId: 'c0', createdAt: NOW, expiresAt: UNTIL },
+    { id: ID, operation: OPERATION, connection: 'shop', requester: 'alice', args: { brand: 'acme' }, configHash: 'h', correlationId: 'c0', createdAt: NOW, expiresAt: UNTIL, ...(o.laterRunStep === true ? { processRun: { id: RUN, position: 0 } } : {}) },
     event,
   );
   const targets = ['a', 'b', 'c'];
@@ -87,6 +91,11 @@ async function setup(o: Setup = {}) {
     if (status !== 'executing') await repository.transition(ID, ['executing'], status, { ...event, id: 'e3' });
   }
   if (o.window ?? true) await repository.openRollbackWindow(ID, UNTIL);
+  if (o.laterRunStep === true) {
+    await repository.create({ id: LATER, operation: OPERATION, connection: 'shop', requester: 'alice', args: {}, configHash: 'h', correlationId: 'c0', createdAt: NOW, expiresAt: UNTIL, processRun: { id: RUN, position: 1 } }, { ...event, id: 'l0' });
+    await repository.completePreparation(LATER, { status: 'prepared', hashVersion: 1, hash: HASH, stats: { total: 0, included: 0, excluded: {}, written: 0, failed: 0, skipped: 0 }, preparedAt: NOW }, { ...event, id: 'l1' });
+    await repository.transition(LATER, ['prepared'], 'executing', { ...event, id: 'l2' });
+  }
   if (o.rollbackRequest === true) {
     const request: RollbackRequest = { actor: 'alice', correlationId: 'c-rb', requestedAt: NOW };
     const r = await repository.requestRollback({ changesetId: ID, request, marginMs: 60_000, audit: [{ ...event, id: 'e4' }] });
@@ -158,6 +167,7 @@ describe('MCP-8 rollback_changeset', () => {
       },
       { name: 'window', setup: { window: false }, code: 'not_rollbackable', reason: 'window_closed', text: `The rollback window of change-set ${ID} has closed.` },
       { name: 'nothing', setup: { written: 0 }, code: 'not_rollbackable', reason: 'nothing_written', text: `Change-set ${ID} wrote no item that can be rolled back.` },
+      { name: 'process', setup: { laterRunStep: true }, code: 'not_rollbackable', reason: 'process_order', text: `A later step of the process run of change-set ${ID} is running or holds writes; roll that step back first.` },
       {
         name: 'policy',
         setup: {},

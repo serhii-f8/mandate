@@ -16,8 +16,6 @@ export interface ProcessRunRepository {
   get(id: string): Promise<ProcessRun | undefined>;
   /** In position order. */
   steps(id: string): Promise<readonly RunStep[]>;
-  /** The run and step a change-set belongs to, if any. */
-  ofChangeSet(changesetId: string): Promise<{ readonly runId: string; readonly stepId: string } | undefined>;
   /**
    * Compare-and-set on the step's status, only while the run is `running`; undefined when another
    * writer was first or the run ended. Marks progress on the run.

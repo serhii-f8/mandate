@@ -52,6 +52,7 @@ const REFUSAL_TEXT: Readonly<Record<AnsweredRefusal, (id: string) => string>> = 
   not_found: (id) => `Change-set ${id} was not found.`,
   not_prepared: (id) => `Change-set ${id} is not prepared, or has expired; only prepared change-sets can be put in a plan.`,
   already_in_plan: (id) => `Change-set ${id} is already in a plan.`,
+  in_process_run: (id) => `Change-set ${id} is a step of a process run and cannot be put in a plan.`,
   duplicate_step: () => 'Each change-set can be listed only once.',
   too_few_steps: () => `A plan needs at least ${String(PLAN_MIN_STEPS)} change-sets.`,
   too_many_steps: () => `A plan holds at most ${String(PLAN_MAX_STEPS)} change-sets.`,

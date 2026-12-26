@@ -26,6 +26,7 @@ import type {
   NewNotification,
   PlanRecord,
   PlanStepState,
+  RunStepState,
   PreparationCompletion,
   RollbackCounts,
   RollbackItemOutcome,
@@ -43,6 +44,7 @@ import {
   FileUnavailableError,
   isExpiryDue,
   planAllowsRollback,
+  runAllowsRollback,
   planShapeRefusal,
   planStepMayStart,
   rollbackFromFinished,
@@ -55,7 +57,7 @@ import { guarded, isUniqueViolation } from './errors.js';
 import type { Db, DbExecutor } from './client.js';
 import { START_LOCK_NAMESPACE } from './locks.js';
 import { insertNotifications } from './notification-outbox.js';
-import { approval, changeBatch, changeItem, changeRollbackBatch, changeSet, changeSetFile, plan, stagedFile, type StoredSubmission } from './schema.js';
+import { approval, changeBatch, changeItem, changeRollbackBatch, changeSet, changeSetFile, plan, processRun, stagedFile, type StoredSubmission } from './schema.js';
 
 const MAX_PAGE = 500;
 const MAX_BATCH = 1000;
@@ -204,6 +206,7 @@ function toRecord(row: ChangeSetRow, files: readonly FileLink[] = []): ChangeSet
         }),
     ...(row.verificationUntil === null ? {} : { verificationUntil: row.verificationUntil }),
     ...(row.planId === null || row.planStep === null ? {} : { plan: { id: row.planId, step: row.planStep } }),
+    ...(row.processRunId === null || row.processStep === null ? {} : { processRun: { id: row.processRunId, position: row.processStep } }),
   };
 }
 
@@ -317,6 +320,12 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
   async create(cs: NewChangeSet, audit: AuditEventInput): Promise<ChangeSetRecord> {
     return guarded('change-set create', () =>
       this.db.transaction(async (tx) => {
+        // PRC-6: a malformed run ID or position is refused here, never a 22P02 from the database. An unknown run is
+        // refused by the foreign key, a second change-set for the step by the unique index.
+        const processRun = cs.processRun;
+        if (processRun !== undefined && (!UUID.test(processRun.id) || !Number.isInteger(processRun.position) || processRun.position < 0)) {
+          throw new Error('invalid process run step');
+        }
         const links = (cs.files ?? []).map((l) => ({ pointer: l.pointer, fileId: l.fileId.toLowerCase() }));
         // A malformed ID is an unavailable file, never a 22P02 from the database.
         const malformed = links.find((l) => !UUID.test(l.fileId));
@@ -352,6 +361,8 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
             createdAt: cs.createdAt,
             expiresAt: cs.expiresAt,
             derivedFrom: cs.derivedFrom ?? null,
+            processRunId: processRun?.id ?? null,
+            processStep: processRun?.position ?? null,
           })
           .returning();
         if (row === undefined) throw new Error('change-set insert returned no row');
@@ -575,23 +586,25 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
     if (outcome.status !== 'prepared') return this.compareAndSet(changesetId, ['preparing'], set, audit);
     return guarded('change-set update', () =>
       this.db.transaction(async (tx) => {
-        // CS-5, CS-9: a derived change-set takes its source's plan slot in the transaction that seals it.
-        const slot = await lockPlanHandover(tx, changesetId);
-        // The source leaves the plan first, so the unique (plan_id, plan_step) index holds after each statement.
+        // CS-5, CS-9, PRC-6: a derived change-set takes its source's plan slot, or its step of a process run, in the
+        // transaction that seals it.
+        const slot = await lockHandover(tx, changesetId);
+        // The source leaves first, so the unique (plan_id, plan_step) and (process_run_id, process_step) indexes hold
+        // after each statement.
         if (slot !== undefined) {
           await tx
             .update(changeSet)
-            .set({ planId: null, planStep: null, updatedAt: sql`now()` })
+            .set({ planId: null, planStep: null, processRunId: null, processStep: null, updatedAt: sql`now()` })
             .where(eq(changeSet.id, slot.sourceId));
         }
         const [row] = await tx
           .update(changeSet)
-          .set({ ...set, ...(slot === undefined ? {} : { planId: slot.planId, planStep: slot.planStep }) })
+          .set({ ...set, ...(slot === undefined ? {} : slot.membership) })
           .where(and(eq(changeSet.id, changesetId), eq(changeSet.status, 'preparing')))
           .returning();
         if (row === undefined) {
           // Unreachable with a slot: the row was locked `preparing`. Throwing rolls the source's change back.
-          if (slot !== undefined) throw new Error('change-set left preparing during the plan handover');
+          if (slot !== undefined) throw new Error('change-set left preparing during the handover');
           return undefined;
         }
         await this.auditFor(tx).append(audit);
@@ -818,6 +831,8 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
           // ADR 0074: a plan step's start excludes a rollback request of an earlier step through the plan row's lock,
           // taken before the change-set's own. Outside a plan nothing more is locked.
           const lockedPlan = await lockPlanOf(tx, req.changesetId);
+          // PRC-8: likewise the run row's lock for a step of a process run; a change-set is in one of the two at most.
+          await lockRunOf(tx, req.changesetId);
           // The row lock serializes starts of one change-set: a second start finds it executing.
           const [row] = await tx.select().from(changeSet).where(eq(changeSet.id, req.changesetId)).for('update');
           if (row === undefined) return { ok: false, reason: 'not_found' };
@@ -911,6 +926,7 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
               status: changeSet.status,
               expiresAt: changeSet.expiresAt,
               planId: changeSet.planId,
+              processRunId: changeSet.processRunId,
             })
             .from(changeSet)
             .where(inArray(changeSet.id, ids))
@@ -927,7 +943,9 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
             refusal('not_found', () => false) ??
             refusal('not_requester', (r) => r.requester !== req.requester) ??
             refusal('not_prepared', (r) => r.status !== 'prepared' || r.expiresAt.getTime() <= req.now.getTime()) ??
-            refusal('already_in_plan', (r) => r.planId !== null);
+            refusal('already_in_plan', (r) => r.planId !== null) ??
+            // PRC-6: a step of a process run stays out of every plan (also the check constraint of migration 0019).
+            refusal('in_process_run', (r) => r.processRunId !== null);
           if (refused !== undefined) return refused;
           const [created] = await tx
             .insert(plan)
@@ -946,6 +964,22 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
         { isolationLevel: 'read committed' },
       ),
     );
+  }
+
+  async ofProcessStep(runId: string, position: number): Promise<ChangeSetRecord | undefined> {
+    if (!UUID.test(runId) || !Number.isInteger(position) || position < 0) return undefined;
+    return guarded('process step read', async () => {
+      const [row] = await this.db
+        .select()
+        .from(changeSet)
+        .where(and(eq(changeSet.processRunId, runId), eq(changeSet.processStep, position)));
+      return row === undefined ? undefined : await recordOf(this.db, row);
+    });
+  }
+
+  async processRunSteps(runId: string): Promise<readonly RunStepState[]> {
+    if (!UUID.test(runId)) return [];
+    return guarded('process steps read', () => stepsOfRun(this.db, runId));
   }
 
   async planSteps(planId: string): Promise<PlanStepsResult> {
@@ -1189,6 +1223,8 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
         async (tx): Promise<RollbackResult> => {
           // ADR 0074: the plan row's lock, before the change-set's own, excludes the start of a later step meanwhile.
           const lockedPlan = await lockPlanOf(tx, req.changesetId);
+          // PRC-8: the run row's lock, likewise, excludes the start of a later step of the process run.
+          const lockedRun = await lockRunOf(tx, req.changesetId);
           // The row lock serializes requests: a second one finds the first one's status and request.
           const [row] = await tx.select().from(changeSet).where(eq(changeSet.id, req.changesetId)).for('update');
           if (row === undefined) return { ok: false, reason: 'not_found' };
@@ -1210,6 +1246,13 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
           if (record.plan !== undefined) {
             if (record.plan.id !== lockedPlan || !planAllowsRollback(record.plan.step, await stepsOfPlan(tx, record.plan.id))) {
               return { ok: false, reason: 'plan_order' };
+            }
+          }
+          // PRC-8: the same rule over the write steps of a process run, read under the run lock. Membership is frozen
+          // once a change-set left `prepared` (migration 0019); another run than the locked one is refused.
+          if (record.processRun !== undefined) {
+            if (record.processRun.id !== lockedRun || !runAllowsRollback(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) {
+              return { ok: false, reason: 'process_order' };
             }
           }
           const [updated] = await tx
@@ -1629,6 +1672,28 @@ async function lockPlanOf(tx: DbExecutor, changesetId: string): Promise<string |
   return planId;
 }
 
+/**
+ * PRC-8: locks the process run row of a change-set FOR NO KEY UPDATE, before the change-set's own lock, and answers
+ * its ID; undefined, and nothing locked, outside a run. As `lockPlanOf`.
+ */
+async function lockRunOf(tx: DbExecutor, changesetId: string): Promise<string | undefined> {
+  const [unlocked] = await tx.select({ runId: changeSet.processRunId }).from(changeSet).where(eq(changeSet.id, changesetId));
+  const runId = unlocked?.runId ?? null;
+  if (runId === null) return undefined;
+  await tx.select({ id: processRun.id }).from(processRun).where(eq(processRun.id, runId)).for('no key update');
+  return runId;
+}
+
+/** PRC-8: the write steps of a process run that have a change-set, in position order, with what each wrote. */
+async function stepsOfRun(db: Db | DbExecutor, runId: string): Promise<RunStepState[]> {
+  const rows = await db
+    .select({ position: changeSet.processStep, changesetId: changeSet.id, status: changeSet.status, stats: changeSet.stats })
+    .from(changeSet)
+    .where(eq(changeSet.processRunId, runId))
+    .orderBy(asc(changeSet.processStep));
+  return rows.map((s) => ({ position: s.position ?? 0, changesetId: s.changesetId, status: s.status, written: s.stats.written }));
+}
+
 /** CS-9: the steps of a plan in step order, with whether each one's execution was requested and what it wrote. */
 async function stepsOfPlan(db: Db | DbExecutor, planId: string): Promise<PlanStepState[]> {
   const rows = await db
@@ -1654,34 +1719,55 @@ async function stepsOfPlan(db: Db | DbExecutor, planId: string): Promise<PlanSte
 }
 
 /**
- * CS-5, CS-9 (ADR 0074): the plan slot a change-set being sealed takes over from its source, with the locks
- * held: the `plan` row FOR NO KEY UPDATE first (it does not conflict with the KEY SHARE of foreign-key checks),
- * then both change_set rows in ID order. Undefined unless the change-set is derived and still `preparing`, and its
- * source is, under the lock, still `prepared` in the same plan.
+ * CS-5, CS-9, PRC-6 (ADR 0074, ADR 0080): the place a change-set being sealed takes over from its source, with the
+ * locks held: the `plan` or `process_run` row FOR NO KEY UPDATE first (it does not conflict with the KEY SHARE of
+ * foreign-key checks), then both change_set rows in ID order. Undefined unless the change-set is derived and still
+ * `preparing`, and its source is, under the lock, still `prepared` in the same plan or run. A change-set is in a
+ * plan or in a run, never both (migration 0019).
  */
-async function lockPlanHandover(
+async function lockHandover(
   tx: DbExecutor,
   changesetId: string,
-): Promise<{ sourceId: string; planId: string; planStep: number } | undefined> {
+): Promise<
+  | { sourceId: string; membership: { planId: string; planStep: number } | { processRunId: string; processStep: number } }
+  | undefined
+> {
   const [own] = await tx.select({ derivedFrom: changeSet.derivedFrom }).from(changeSet).where(eq(changeSet.id, changesetId));
   const sourceId = own?.derivedFrom ?? null;
   if (sourceId === null) return undefined;
-  const [unlocked] = await tx.select({ planId: changeSet.planId }).from(changeSet).where(eq(changeSet.id, sourceId));
+  const [unlocked] = await tx
+    .select({ planId: changeSet.planId, runId: changeSet.processRunId })
+    .from(changeSet)
+    .where(eq(changeSet.id, sourceId));
   const planId = unlocked?.planId ?? null;
-  if (planId === null) return undefined;
-  await tx.select({ id: plan.id }).from(plan).where(eq(plan.id, planId)).for('no key update');
+  const runId = unlocked?.runId ?? null;
+  if (planId !== null) await tx.select({ id: plan.id }).from(plan).where(eq(plan.id, planId)).for('no key update');
+  else if (runId !== null) await tx.select({ id: processRun.id }).from(processRun).where(eq(processRun.id, runId)).for('no key update');
+  else return undefined;
   const locked = await tx
-    .select({ id: changeSet.id, status: changeSet.status, planId: changeSet.planId, planStep: changeSet.planStep })
+    .select({
+      id: changeSet.id,
+      status: changeSet.status,
+      planId: changeSet.planId,
+      planStep: changeSet.planStep,
+      runId: changeSet.processRunId,
+      processStep: changeSet.processStep,
+    })
     .from(changeSet)
     .where(inArray(changeSet.id, [changesetId, sourceId]))
     .orderBy(asc(changeSet.id))
     .for('update');
   const self = locked.find((r) => r.id === changesetId.toLowerCase());
   const source = locked.find((r) => r.id === sourceId);
-  if (self?.status !== 'preparing' || source?.status !== 'prepared' || source.planId !== planId || source.planStep === null) {
-    return undefined;
+  if (self?.status !== 'preparing' || source?.status !== 'prepared') return undefined;
+  if (planId !== null) {
+    return source.planId !== planId || source.planStep === null
+      ? undefined
+      : { sourceId, membership: { planId, planStep: source.planStep } };
   }
-  return { sourceId, planId, planStep: source.planStep };
+  return source.runId !== runId || runId === null || source.processStep === null
+    ? undefined
+    : { sourceId, membership: { processRunId: runId, processStep: source.processStep } };
 }
 
 function assertRound(round: number): void {

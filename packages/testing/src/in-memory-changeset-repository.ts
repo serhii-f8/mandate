@@ -39,6 +39,8 @@ import {
   FileUnavailableError,
   isExpiryDue,
   planAllowsRollback,
+  runAllowsRollback,
+  type RunStepState,
   planShapeRefusal,
   planStepMayStart,
   rollbackFromFinished,
@@ -108,6 +110,8 @@ export interface InMemoryChangeSetRepositoryOptions {
   readonly now?: () => Date;
   /** CS-10: where `create` checks and records file links. Without it, `files` on a new change-set are refused. */
   readonly files?: InMemoryFileStore;
+  /** PRC-6: where `create` checks that a change-set's process run exists, as the foreign key does. Without it, any run ID is taken. */
+  readonly runs?: { has(id: string): boolean };
 }
 
 function copyDate(d: Date): Date {
@@ -143,6 +147,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
 
   private readonly now: () => Date;
   private readonly fileStore: InMemoryFileStore | undefined;
+  private readonly runs: { has(id: string): boolean } | undefined;
 
   constructor(
     audit: InMemoryAuditLog = new InMemoryAuditLog(),
@@ -153,6 +158,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     this.outbox = outbox;
     this.now = options.now ?? (() => new Date());
     this.fileStore = options.files;
+    this.runs = options.runs;
   }
 
   async create(cs: NewChangeSet, audit: AuditEventInput): Promise<ChangeSetRecord> {
@@ -165,6 +171,13 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
       if (this.fileStore === undefined) throw new Error('file links need an InMemoryFileStore');
       const pointer = this.fileStore.unavailable(cs.requester, links);
       if (pointer !== undefined) throw new FileUnavailableError(pointer);
+    }
+    const processRun = cs.processRun;
+    if (processRun !== undefined) {
+      // PRC-6: as the foreign key, the check constraint and the unique (run, position) index.
+      if (this.runs !== undefined && !this.runs.has(processRun.id)) throw new Error('process run does not exist');
+      if (!Number.isInteger(processRun.position) || processRun.position < 0) throw new Error('invalid process step position');
+      if (this.holderOf(processRun.id, processRun.position) !== undefined) throw new Error('the process step already has a change-set');
     }
     const record: ChangeSetRecord = {
       id: cs.id,
@@ -185,6 +198,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
       approvalRound: 0,
       ...(cs.derivedFrom === undefined ? {} : { derivedFrom: cs.derivedFrom }),
       ...(links.length === 0 ? {} : { files: links }),
+      ...(processRun === undefined ? {} : { processRun: { ...processRun } }),
     };
     // Apply before awaiting the audit append so concurrent callers see the change; undo if the append fails.
     this.entries.set(cs.id, {
@@ -355,9 +369,11 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     // CS-5, CS-9: a derived change-set takes a still-prepared source's plan slot when it is sealed.
     const sourceEntry = entry.record.derivedFrom === undefined ? undefined : this.entries.get(entry.record.derivedFrom);
     const sourcePlan = sourceEntry?.record.status === 'prepared' ? sourceEntry.record.plan : undefined;
+    // CS-5, PRC-6: likewise the step of a process run; a change-set is in one of the two at most.
+    const sourceRun = sourceEntry?.record.status === 'prepared' ? sourceEntry.record.processRun : undefined;
     const handover =
-      outcome.status === 'prepared' && sourceEntry !== undefined && sourcePlan !== undefined
-        ? { source: sourceEntry, before: sourceEntry.record, plan: sourcePlan }
+      outcome.status === 'prepared' && sourceEntry !== undefined && (sourcePlan !== undefined || sourceRun !== undefined)
+        ? { source: sourceEntry, before: sourceEntry.record, plan: sourcePlan, processRun: sourceRun }
         : undefined;
     // Check and apply synchronously (compare-and-set); undo if the audit append fails.
     const next: ChangeSetRecord =
@@ -372,7 +388,8 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
             stats: structuredClone(outcome.stats),
             preparedAt: copyDate(outcome.preparedAt),
             updatedAt: new Date(),
-            ...(handover === undefined ? {} : { plan: { ...handover.plan } }),
+            ...(handover?.plan === undefined ? {} : { plan: { ...handover.plan } }),
+            ...(handover?.processRun === undefined ? {} : { processRun: { ...handover.processRun } }),
           }
         : {
             ...entry.record,
@@ -384,6 +401,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     if (handover !== undefined) {
       const left: { -readonly [K in keyof ChangeSetRecord]: ChangeSetRecord[K] } = { ...handover.before, updatedAt: new Date() };
       delete left.plan;
+      delete left.processRun;
       handover.source.record = left;
     }
     try {
@@ -601,7 +619,8 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
       refusal('not_found', () => false) ??
       refusal('not_requester', (e) => e.record.requester !== req.requester) ??
       refusal('not_prepared', (e) => e.record.status !== 'prepared' || e.record.expiresAt.getTime() <= req.now.getTime()) ??
-      refusal('already_in_plan', (e) => e.record.plan !== undefined);
+      refusal('already_in_plan', (e) => e.record.plan !== undefined) ??
+      refusal('in_process_run', (e) => e.record.processRun !== undefined);
     if (refused !== undefined) return refused;
     const plan: PlanRecord = { id: req.id, title: req.title, requester: req.requester, createdAt: copyDate(req.now) };
     if (this.plans.has(plan.id)) throw new Error('plan already exists');
@@ -627,6 +646,26 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     const plan = this.plans.get(planId);
     if (plan === undefined) return Promise.resolve(undefined);
     return Promise.resolve({ plan: structuredClone(plan), steps: this.startedStepsOf(planId) });
+  }
+
+  private holderOf(runId: string, position: number): ChangeSetRecord | undefined {
+    return [...this.entries.values()].map((e) => e.record).find((r) => r.processRun?.id === runId && r.processRun.position === position);
+  }
+
+  ofProcessStep(runId: string, position: number): Promise<ChangeSetRecord | undefined> {
+    const record = this.holderOf(runId, position);
+    return Promise.resolve(record === undefined ? undefined : copyRecord(record));
+  }
+
+  processRunSteps(runId: string): Promise<readonly RunStepState[]> {
+    return Promise.resolve(this.runStepsOf(runId));
+  }
+
+  private runStepsOf(runId: string): RunStepState[] {
+    return [...this.entries.values()]
+      .map((e) => e.record)
+      .flatMap((r) => (r.processRun?.id === runId ? [{ position: r.processRun.position, changesetId: r.id, status: r.status, written: r.stats.written }] : []))
+      .sort((a, b) => a.position - b.position);
   }
 
   /** The steps of a plan in step order, with whether each one's execution was requested and what it wrote. */
@@ -772,6 +811,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     // synchronously with the start's own check, so a start and a request never both pass (ADR 0074's plan lock).
     if (record.plan !== undefined && !planAllowsRollback(record.plan.step, this.startedStepsOf(record.plan.id))) {
       return { ok: false, reason: 'plan_order' };
+    }
+    // PRC-8: the same rule over the write steps of a process run.
+    if (record.processRun !== undefined && !runAllowsRollback(record.processRun.position, this.runStepsOf(record.processRun.id))) {
+      return { ok: false, reason: 'process_order' };
     }
     const next: ChangeSetRecord = {
       ...record,

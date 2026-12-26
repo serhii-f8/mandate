@@ -20,6 +20,7 @@ import type {
   VerificationCounts,
   VerificationFilter,
 } from './model.js';
+import type { RunStepState } from '../process/run.js';
 import type { CreatePlanRefusal, PlanRecord, PlanStepState } from './plan.js';
 import type { VerificationOutcome } from './verification.js';
 
@@ -54,6 +55,11 @@ export interface NewChangeSet {
    * `FileUnavailableError` when one is not the requester's, unknown or purged.
    */
   readonly files?: readonly FileLink[];
+  /**
+   * PRC-6: the process run and the 0-based step position this change-set is created for. A second
+   * change-set for the same run and position is refused by a unique key.
+   */
+  readonly processRun?: { readonly id: string; readonly position: number };
 }
 
 /** The outcome `completePreparation` stores. */
@@ -236,6 +242,13 @@ export interface ChangeSetRepository {
     planId: string,
   ): Promise<{ plan: PlanRecord; steps: readonly PlanStepState[] } | undefined>;
   /**
+   * PRC-6: the change-set that holds a step of a process run now (after an exclusion, the derived
+   * one); undefined when the step has none, or for a non-UUID run ID.
+   */
+  ofProcessStep(runId: string, position: number): Promise<ChangeSetRecord | undefined>;
+  /** PRC-8: the write steps of a process run that have a change-set, in position order; empty for an unknown or non-UUID ID. */
+  processRunSteps(runId: string): Promise<readonly RunStepState[]>;
+  /**
    * Stores the cancel request only while executing and only the first one (EXE-7). `ok: true`
    * with the record (an earlier request kept) while executing; otherwise the current status
    * (undefined when not found).
@@ -288,7 +301,7 @@ export interface ChangeSetRepository {
    * (status not in ROLLBACK_FROM, or cancelled/failed without execution); `window_closed` (rollback_until NULL or
    * `now() >= rollback_until − marginMs`); `plan_order` for a plan step when a later step of its plan is
    * `executing` or `rolling_back`, or wrote items and is not `rolled_back` (`planAllowsRollback`), read under the plan row's lock taken before the change-set's own (EXE-8, EXE-13,
-   * ADR 0074). Then sets status `rolling_back` with the four request columns and `updated_at`, appends `audit` in
+   * ADR 0074); `process_order` by the same rule over the write steps of its process run, under the run row's lock (PRC-8). Then sets status `rolling_back` with the four request columns and `updated_at`, appends `audit` in
    * order, and answers the record. A refusal writes nothing.
    */
   requestRollback(req: {
@@ -298,7 +311,7 @@ export interface ChangeSetRepository {
     readonly audit: readonly AuditEventInput[];
   }): Promise<
     | { ok: true; changeset: ChangeSetRecord }
-    | { ok: false; reason: 'not_found' | 'already_rolled_back' | 'not_finished' | 'window_closed' | 'plan_order' }
+    | { ok: false; reason: 'not_found' | 'already_rolled_back' | 'not_finished' | 'window_closed' | 'plan_order' | 'process_order' }
   >;
   /**
    * EXE-8: the open rollback batch's number, else the highest done batch + 1, else 1 (ruling R12); 1 for an
@@ -575,7 +588,7 @@ export type RollbackRequestOutcome =
   | {
       readonly ok: false;
       readonly reason: 'not_found' | 'not_rollbackable';
-      readonly detail?: 'already_rolled_back' | 'not_finished' | 'window_closed' | 'plan_order';
+      readonly detail?: 'already_rolled_back' | 'not_finished' | 'window_closed' | 'plan_order' | 'process_order';
     };
 
 /** `plan_blocked`: a plan step whose predecessor is not `completed` (EXE-13). */
