@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProcessRunPage, STOP_CODE_TEXT } from './ProcessRunPage.js';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const ID = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
+const CS = '44444444-4444-4444-8444-444444444444';
+const run = {
+  id: ID,
+  processId: 'release.close',
+  title: 'Close a release',
+  status: 'running',
+  startedAt: '2030-01-01T00:00:00.000Z',
+  steps: [
+    { id: 'found', operation: 'issues.search', status: 'read_done' },
+    { id: 'rename', operation: 'issues.update', status: 'waiting', changeset: { id: CS, status: 'pending_approval', visible: true } },
+    { id: 'after', operation: 'issues.comment', status: 'pending' },
+  ],
+};
+
+function stub(status: number, body: unknown): string[] {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response(JSON.stringify(body), { status }));
+    }),
+  );
+  return urls;
+}
+
+describe('UI-8 the page of a process run', () => {
+  it('UI-8 shows the process, the status and the steps in order with their status in words', async () => {
+    const urls = stub(200, run);
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    expect(urls).toEqual([`/api/v1/process-runs/${ID}`]);
+    expect(screen.getByText('release.close')).toBeTruthy();
+    const steps = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(steps).toEqual(['1found issues.search Read', '2rename issues.update Waiting for its change-set pending_approval', '3after issues.comment Not reached']);
+  });
+
+  it('UI-8 a write step links to its change-set only when the server marked it visible', async () => {
+    stub(200, run);
+    render(<ProcessRunPage id={ID} />);
+    const link = await screen.findByRole('link', { name: 'pending_approval' });
+    expect(link.getAttribute('href')).toBe(`/app/changesets/${CS}`);
+    cleanup();
+    stub(200, { ...run, steps: [{ id: 'rename', operation: 'issues.update', status: 'waiting', changeset: { id: CS, status: 'pending_approval', visible: false } }] });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByText('pending_approval');
+    expect(screen.queryByRole('link', { name: 'pending_approval' })).toBeNull();
+  });
+
+  it('UI-8 a stopped run says why in words, and names the code of the step that stopped it', async () => {
+    stub(200, { ...run, status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', operation: 'issues.search', status: 'stopped', code: 'issues_still_open' }] });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByText('Stopped: a requirement of a step did not hold.');
+    expect(screen.getByText('issues_still_open')).toBeTruthy();
+  });
+
+  it('UI-8 every stop code has its text', () => {
+    expect(STOP_CODE_TEXT).toEqual({
+      step_not_completed: "a step's change-set did not complete.",
+      policy_denied: 'policy denied a step.',
+      invalid_arguments: 'the arguments of a step were not valid.',
+      requirement_failed: 'a requirement of a step did not hold.',
+      read_truncated: 'a step read more than a run may hold, or only part of a list.',
+      read_failed: 'a step could not read from the upstream system.',
+      operation_missing: 'the operation of a step is no longer configured.',
+      preparation_failed: 'a step could not be prepared.',
+      expired: 'the run made no progress for too long.',
+    });
+  });
+
+  it('UI-8 a 404 shows not found; a code the page does not know is shown as it is (SEC-5: as text)', async () => {
+    stub(404, { error: 'not_found' });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByText('Process run not found.');
+    cleanup();
+    stub(200, { ...run, status: 'stopped', stopCode: '<b>new_code</b>', steps: [] });
+    const { container } = render(<ProcessRunPage id={ID} />);
+    await screen.findByText('Stopped: <b>new_code</b>');
+    expect(container.querySelector('b')).toBeNull();
+  });
+
+  it('UI-8 a 401 starts a login that returns to the page', async () => {
+    stub(401, {});
+    const assign = vi.fn();
+    // The pages only call location.assign; jsdom's own assign cannot be spied on.
+    const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ assign } as unknown as Location);
+    render(<ProcessRunPage id={ID} />);
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(`/auth/login?return_to=${encodeURIComponent(`/app/processes/${ID}`)}`);
+    });
+    spy.mockRestore();
+  });
+});

@@ -9,9 +9,10 @@ import type {
   ItemRowModel,
   ItemsPageModel,
   PlanModel,
+  RunModel,
 } from '@mandate/widgets';
 import type { ChangeSetDetail, ItemRow, ItemsPage, Sample } from './api.js';
-import { changesetPath } from './routes.js';
+import { changesetPath, processRunPath } from './routes.js';
 
 /** The page entry's mapping from the typed REST answers to the shared view models (UI-1). */
 
@@ -80,6 +81,13 @@ function filesOf(detail: ChangeSetDetail): { files?: FileItem[] } {
   return detail.files === undefined || detail.files.length === 0 ? {} : { files: detail.files };
 }
 
+/** APR-2, UI-8: the run; it links to the run's page only when the server marked it `visible` (SEC-1). */
+function runOf(detail: ChangeSetDetail): { run?: RunModel } {
+  const run = detail.run;
+  if (run === undefined) return {};
+  return { run: { title: run.title, step: run.step, position: run.position, of: run.of, ...(run.visible === true ? { href: processRunPath(run.id) } : {}) } };
+}
+
 /** CS-9, UI-4: the plan; a step links to its page only when the server marked it `visible` (SEC-1). */
 function planOf(detail: ChangeSetDetail): { plan?: PlanModel } {
   const plan = detail.plan;
@@ -115,6 +123,7 @@ export function toChangeSetModel(detail: ChangeSetDetail, items: ItemsPage, filt
     ...reasonTitlesOf(detail),
     ...verificationTitlesOf(detail),
     ...planOf(detail),
+    ...runOf(detail),
     ...filesOf(detail),
     ...(kind === 'opaque' ? { args: detail.request.args } : {}),
     operation: { id: operation.id, ...(operation.title === undefined ? {} : { title: operation.title }) },
@@ -158,6 +167,7 @@ export function toApprovalModel(
     ...actionOf(detail),
     ...reasonTitlesOf(detail),
     ...planOf(detail),
+    ...runOf(detail),
     ...filesOf(detail),
     status: detail.status,
     ...(detail.hash === undefined ? {} : { hash: detail.hash }),

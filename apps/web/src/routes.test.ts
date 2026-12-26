@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { changesetPath, route } from './routes.js';
+import { changesetPath, processRunPath, route } from './routes.js';
 
 const ID = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
 
@@ -19,5 +19,13 @@ describe('UI-2 routes', () => {
     expect(route('/app/changesets/x')).toEqual({ kind: 'not_found' });
     expect(route('/app/other')).toEqual({ kind: 'not_found' });
     expect(changesetPath(ID)).toBe(`/app/changesets/${ID}`);
+  });
+
+  it('UI-8 a process run has its page; a malformed run ID is not found', () => {
+    expect(route(`/app/processes/${ID}`)).toEqual({ kind: 'process', id: ID });
+    expect(route(`/app/processes/${ID}/`)).toEqual({ kind: 'process', id: ID });
+    expect(route('/app/processes/x')).toEqual({ kind: 'not_found' });
+    expect(route('/app/processes')).toEqual({ kind: 'not_found' });
+    expect(processRunPath(ID)).toBe(`/app/processes/${ID}`);
   });
 });

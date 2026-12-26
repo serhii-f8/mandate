@@ -6,7 +6,8 @@
  * link, never a crash (Review Focus 1).
  */
 import type { CallToolResult } from '@modelcontextprotocol/client';
-import type { ApprovalStateModel, ApprovalViewModel, ChangeSetViewModel, ItemFilter, ItemRowModel, ItemsPageModel, PlanModel, StatsModel } from '../model.js';
+import type { ApprovalStateModel, ApprovalViewModel, ChangeSetViewModel, ItemFilter, ItemRowModel, ItemsPageModel, PlanModel,
+  RunModel, StatsModel } from '../model.js';
 import { changeSetAnswerSchema, isPageUrl, reviewAnswerSchema, uuidSchema, type ChangeSetAnswer, type ItemAnswer, type ReviewAnswer } from './schemas.js';
 
 export type ChangeSetTrigger =
@@ -34,6 +35,11 @@ function reasonTitlesOf(titles: Record<string, string> | undefined): { reasonTit
 /** EXE-12: the verification texts only when there are any, so an unverified model is unchanged. */
 function verificationTitlesOf(titles: Record<string, string> | undefined): { verificationTitles?: Record<string, string> } {
   return titles === undefined || Object.keys(titles).length === 0 ? {} : { verificationTitles: titles };
+}
+
+/** APR-2: the run as the model. A widget cannot open a page of its own accord, so it carries no link. */
+function toRun(run: ChangeSetAnswer['run']): { run?: RunModel } {
+  return run === undefined ? {} : { run: { title: run.title, step: run.step, position: run.position, of: run.of } };
 }
 
 /**
@@ -118,6 +124,7 @@ export function fromGetChangeset(structured: unknown, filter?: ItemFilter): Chan
     ...actionOf(cs.action),
     ...verificationTitlesOf(a.verificationTitles),
     ...toPlan(a.plan),
+    ...toRun(a.run),
     ...(a.files === undefined || a.files.length === 0 ? {} : { files: a.files }),
     ...(kind === 'opaque' && cs.args !== undefined ? { args: cs.args } : {}),
     operation: { id: cs.operation.id, ...(cs.operation.title === undefined ? {} : { title: cs.operation.title }) },
@@ -183,6 +190,7 @@ export function fromReviewChangeset(structured: unknown, filter?: ItemFilter): A
     ...actionOf(detail.action),
     ...reasonTitlesOf(detail.reasonTitles),
     ...toPlan(detail.plan),
+    ...toRun(detail.run),
     ...(detail.files === undefined || detail.files.length === 0 ? {} : { files: detail.files }),
     status: detail.status,
     ...(detail.hash === undefined ? {} : { hash: detail.hash }),

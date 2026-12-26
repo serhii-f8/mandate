@@ -9,6 +9,7 @@ import { RawArguments } from '../components/RawArguments.js';
 import { Pager } from '../components/Pager.js';
 import { StatsSummary } from '../components/StatsSummary.js';
 import { PlanSection } from '../components/PlanSection.js';
+import { RunSection } from '../components/RunSection.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { formatDateTime, plural, shortId } from '../format.js';
 import type { ChangeSetActions, ChangeSetViewModel, ItemFilter, ItemRowModel } from '../model.js';
@@ -120,6 +121,7 @@ export function PreviewView({ data, actions, onData }: ViewProps<ChangeSetViewMo
         <span className="expires">{` Expires ${formatDateTime(data.expiresAt)}`}</span>
       </header>
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       <StatsSummary stats={data.stats} {...(hash === undefined ? {} : { hash })} />
       {opaque ? <FilesSection files={data.files ?? []} {...(actions.filesSource === undefined ? {} : { source: actions.filesSource })} /> : null}
       {opaque ? <RawArguments args={data.args ?? {}} /> : null}

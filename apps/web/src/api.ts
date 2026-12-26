@@ -43,6 +43,17 @@ export class BadQuery extends Error {
   }
 }
 
+/** UI-8: a process run as its page shows it: identifiers, statuses and codes only. */
+export interface ProcessRunDetail {
+  id: string;
+  processId: string;
+  title: string;
+  status: string;
+  stopCode?: string;
+  startedAt: string;
+  steps: { id: string; operation: string; status: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
+}
+
 export interface AuditPage {
   events: AuditEventModel[];
   nextCursor?: string;
@@ -124,6 +135,8 @@ export interface ChangeSetDetail {
     /** EXE-13: what this step waits for, worded by the server. */
     startLine?: string;
   };
+  /** APR-2: the process run this change-set is a step of; `visible` when the viewer may open the run's page. */
+  run?: { id: string; processId: string; title: string; step: string; position: number; of: number; visible?: boolean };
   operation: { id: string; title?: string; description?: string; risk?: string };
   connection: string;
   request: { args: Record<string, unknown>; requester: string; clientId?: string; createdAt: string; submittedAt?: string };
@@ -225,6 +238,7 @@ export function createApi(fetcher: typeof fetch = (input, init) => fetch(input, 
   return {
     approvals: (after?: string): Promise<ApprovalQueue> =>
       get('approvals', `/api/v1/approvals${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`),
+    processRun: (id: string): Promise<ProcessRunDetail> => get('process run', `/api/v1/process-runs/${encodeURIComponent(id)}`),
     changeset: (id: string): Promise<ChangeSetDetail> => get('changeset', `/api/v1/changesets/${encodeURIComponent(id)}`),
     items(id: string, q: { after?: string; status?: string; verification?: string }): Promise<ItemsPage> {
       const params = new URLSearchParams();

@@ -8,6 +8,7 @@ import { ChangeSetPage } from './pages/ChangeSetPage.js';
 import { FilesPage } from './pages/FilesPage.js';
 import { CredentialsPage } from './pages/CredentialsPage.js';
 import { IndexPage } from './pages/IndexPage.js';
+import { ProcessRunPage } from './pages/ProcessRunPage.js';
 import { route, type Route } from './routes.js';
 import '@fontsource-variable/public-sans/wght.css';
 import '@mandate/widgets/styles.css';
@@ -33,6 +34,8 @@ function Page({ r }: { r: Route }): ReactElement {
       return <FilesPage />;
     case 'changeset':
       return <ChangeSetPage id={r.id} />;
+    case 'process':
+      return <ProcessRunPage id={r.id} />;
     case 'not_found':
       return <p>Page not found.</p>;
   }

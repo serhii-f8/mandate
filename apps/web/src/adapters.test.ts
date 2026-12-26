@@ -134,6 +134,16 @@ describe('page adapters', () => {
     expect(Object.keys(toItemsPage({ items: [{ targetId: 'A', status: 'written', before: 1, after: 2 }] }).items[0] ?? {})).not.toContain('verificationStatus');
   });
 
+  it('APR-2 UI-8 the run reaches both models; it links to the run page only when the answer marked it visible; none adds nothing', () => {
+    const run = { id: '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b', processId: 'release.close', title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const model = { title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    expect(toChangeSetModel({ ...requester, run: { ...run, visible: true } }, items).run).toEqual({ ...model, href: '/app/processes/3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b' });
+    expect(toApprovalModel({ ...approver, run: { ...run, visible: false } }, items, sample, FRESH).run).toEqual(model);
+    expect(toApprovalModel({ ...approver, run }, items, sample, FRESH).run).toEqual(model);
+    expect('run' in toChangeSetModel(requester, items)).toBe(false);
+    expect('run' in toApprovalModel(approver, items, sample, FRESH)).toBe(false);
+  });
+
   it('UI-4 CS-9 the plan reaches both models; a step links only when the answer marked it visible; none adds nothing', () => {
     const A = '22222222-2222-4222-8222-222222222222';
     const plan = {

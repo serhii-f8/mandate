@@ -6,6 +6,7 @@ import { Notice } from '../components/Notice.js';
 import { FilesSection } from '../components/FilesSection.js';
 import { RawArguments } from '../components/RawArguments.js';
 import { PlanSection } from '../components/PlanSection.js';
+import { RunSection } from '../components/RunSection.js';
 import { Pager } from '../components/Pager.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { formatDateTime, plural } from '../format.js';
@@ -194,6 +195,7 @@ export function ApprovalView({ data, actions, onData }: Props): ReactElement {
           <Time iso={data.expiresAt} />
         </p>
         <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       </section>
       <section aria-label="Request">
         <h2>Request</h2>

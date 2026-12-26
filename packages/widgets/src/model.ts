@@ -70,6 +70,15 @@ export interface PlanModel {
   /** EXE-13: what this step waits for (`Runs after ...`, `Blocked: ...`, `Ready to start`), worded by the server. */
   startLine?: string;
 }
+/** APR-2, UI-8: the process run a change-set is a step of. `href` only when the viewer may open the run's page. */
+export interface RunModel {
+  title: string;
+  /** The step's ID in the process. */
+  step: string;
+  position: number;
+  of: number;
+  href?: string;
+}
 /** APR-5, UI-2: a file a call sends, as the server's detail describes it. */
 export interface FileItem {
   pointer: string;
@@ -113,6 +122,8 @@ export interface ChangeSetViewModel {
   verificationTitles?: Record<string, string>;
   /** CS-9: the plan this change-set belongs to. */
   plan?: PlanModel;
+  /** APR-2: the process run this change-set is a step of. */
+  run?: RunModel;
   /** CS-10, APR-5: the files the call sends. */
   files?: FileItem[];
   pageUrl?: string;
@@ -146,6 +157,8 @@ export interface ApprovalViewModel {
   reasonTitles?: Record<string, string>;
   /** CS-9: the plan this change-set belongs to. */
   plan?: PlanModel;
+  /** APR-2: the process run this change-set is a step of. */
+  run?: RunModel;
   /** CS-10, APR-5: the files the call sends. */
   files?: FileItem[];
   itemFilter?: ItemFilter;

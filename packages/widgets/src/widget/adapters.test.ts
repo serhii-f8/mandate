@@ -83,6 +83,19 @@ describe('widget adapters', () => {
     expect(old.kind === 'view' && ('verificationTitles' in old.model || 'verification' in old.model.stats)).toBe(false);
   });
 
+  it('APR-2 the run of a get_changeset answer and of a review detail reaches the models without a link; older answers still parse', () => {
+    const run = { id: '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b', processId: 'release.close', title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const expected = { title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const base = getPrepared.structuredContent as Record<string, unknown>;
+    const t = parseChangeSetTrigger({ ...answer(getPrepared), structuredContent: { ...base, run } });
+    expect(t.kind === 'view' && t.model.run).toEqual(expected);
+    const rv = review.structuredContent as { detail: Record<string, unknown> };
+    const a = parseApprovalTrigger({ ...answer(review), structuredContent: { ...rv, detail: { ...rv.detail, run: { ...run, visible: true } } } });
+    expect(a.kind === 'view' && a.model.run).toEqual(expected);
+    const old = parseChangeSetTrigger(answer(getPrepared));
+    expect(old.kind === 'view' && 'run' in old.model).toBe(false);
+  });
+
   it('UI-4 CS-9 the plan of a get_changeset answer and of a review detail reaches the models without links; older answers still parse', () => {
     const plan = {
       id: B,

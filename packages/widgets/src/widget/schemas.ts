@@ -40,6 +40,9 @@ export const statsSchema = z.object({
 
 const progressSchema = z.object({ total: z.number(), done: z.number(), failed: z.number(), skipped: z.number() });
 
+/** APR-2: the run block of `get_changeset` and of the review detail; `visible` is on the detail only and unused here. */
+const runSchema = z.object({ title: z.string(), step: z.string(), position: z.number(), of: z.number() });
+
 /** CS-9, UI-4: the plan block of `get_changeset` and of the review detail; `visible` is on the detail only and unused here. */
 const planSchema = z.object({
   id: z.string(),
@@ -116,6 +119,8 @@ export const changeSetAnswerSchema = z.object({
   verificationTitles: z.record(z.string(), z.string()).optional(),
   /** CS-9: absent for a change-set outside a plan, and in answers from before 1.3.0. */
   plan: planSchema.optional(),
+  /** APR-2: absent for a change-set outside a process run, and in answers from before 1.5.0. */
+  run: runSchema.optional(),
   /** CS-10: absent unless the call sends files. */
   files: z.array(fileRowSchema).optional(),
   pageUrl: pageUrlSchema,
@@ -131,6 +136,8 @@ const detailSchema = z.object({
   /** CS-3: absent in answers from before 1.2.0. */
   reasonTitles: z.record(z.string(), z.string()).optional(),
   plan: planSchema.optional(),
+  /** APR-2: absent for a change-set outside a process run, and in answers from before 1.5.0. */
+  run: runSchema.optional(),
   /** CS-10: absent unless the call sends files. */
   files: z.array(fileRowSchema).optional(),
   operation: z.object({ id: z.string(), title: z.string().optional(), description: z.string().optional(), risk: z.string().optional() }),

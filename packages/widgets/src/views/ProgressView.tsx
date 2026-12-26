@@ -5,6 +5,7 @@ import { ActionBar } from '../components/ActionBar.js';
 import { Notice } from '../components/Notice.js';
 import { RollbackCounts } from '../components/RollbackCounts.js';
 import { PlanSection } from '../components/PlanSection.js';
+import { RunSection } from '../components/RunSection.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import type { ChangeSetActions, ChangeSetViewModel, ProgressModel } from '../model.js';
 import type { ViewProps } from './PreviewView.js';
@@ -37,6 +38,7 @@ export function ProgressView({ data, actions, onData }: ViewProps<ChangeSetViewM
         <StatusBadge status={data.status} />
       </header>
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       <progress max={total} value={done + failed + skipped} />
       <p className="counts">{counts}</p>
       <RollbackCounts stats={data.rollback.stats} />

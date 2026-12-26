@@ -9,6 +9,7 @@ import { RawArguments } from '../components/RawArguments.js';
 import { Pager } from '../components/Pager.js';
 import { RollbackCounts } from '../components/RollbackCounts.js';
 import { PlanSection } from '../components/PlanSection.js';
+import { RunSection } from '../components/RunSection.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import type { ChangeSetActions, ChangeSetViewModel, ItemsPageModel } from '../model.js';
 import { type ItemPages, useItemPages } from '../paging.js';
@@ -97,6 +98,7 @@ export function ResultView({ data, actions, onData }: ViewProps<ChangeSetViewMod
           <StatusBadge status={data.status} />
         </header>
         <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
         <FilesSection files={data.files ?? []} {...(actions.filesSource === undefined ? {} : { source: actions.filesSource })} />
         <RawArguments args={data.args ?? {}} />
         <p className="outcome">{callOutcome(data)}</p>
@@ -111,6 +113,7 @@ export function ResultView({ data, actions, onData }: ViewProps<ChangeSetViewMod
         <StatusBadge status={data.status} />
       </header>
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       <p className="counts">{summary(data)}</p>
       {verification === undefined ? null : <p className="verification">{verification}</p>}
       <RollbackCounts stats={data.rollback.stats} />

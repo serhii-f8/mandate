@@ -4,6 +4,7 @@ import { Fragment, type ReactElement } from 'react';
 import { ActionBar } from '../components/ActionBar.js';
 import { Notice } from '../components/Notice.js';
 import { PlanSection } from '../components/PlanSection.js';
+import { RunSection } from '../components/RunSection.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { formatDateTime } from '../format.js';
 import type { ApprovalStateModel, ChangeSetActions, ChangeSetViewModel, StepDecisionModel } from '../model.js';
@@ -43,6 +44,7 @@ function PendingView({ data, actions }: Props): ReactElement {
     <section className="view pending">
       <Title data={data} />
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       {data.approval ? (
         <>
           <p className="round">{`Round ${String(data.approval.round)}`}</p>
@@ -88,6 +90,7 @@ function ClosedView({ data }: { data: ChangeSetViewModel }): ReactElement {
     <section className="view closed">
       <Title data={data} />
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       {decision?.comment === undefined ? null : (
         <p>
           {`${decision.by}: `}
@@ -103,6 +106,7 @@ function Preparing({ data }: { data: ChangeSetViewModel }): ReactElement {
     <section className="view preparing">
       <Title data={data} />
       <PlanSection plan={data.plan} />
+      <RunSection run={data.run} />
       <p>Being prepared…</p>
     </section>
   );

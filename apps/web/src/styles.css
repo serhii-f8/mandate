@@ -413,3 +413,24 @@ body {
 .page-approvals table td:nth-child(5) {
   white-space: nowrap;
 }
+
+/* UI-8: the page of a process run. */
+.run-meta {
+  color: var(--color-text-secondary, #6b7280);
+}
+.run-steps {
+  list-style: none;
+  padding: 0;
+}
+.run-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-border, #e5e7eb);
+}
+.run-steps li > span:first-child {
+  min-width: 1.5rem;
+  color: var(--color-text-secondary, #6b7280);
+}
