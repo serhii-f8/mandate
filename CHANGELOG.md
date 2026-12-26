@@ -13,9 +13,11 @@ All notable changes are recorded here. The project follows [semantic versioning]
 - `pnpm preset:check` requires an array bound in input schemas and the presence of `test/contract.unit.test.ts`, and notes that files git ignores are not checked for scope (NFR-19).
 
 - The configuration may declare processes (`processes`), a role may list the processes it may start (`processes`), and a read operation may declare how it pages (`paging`). The loader checks them, the configuration diff lists them and `mandate config explain --process <id>` says who may start one. Processes are not run yet. The configuration schema, the connector SDK and the product are 1.5.0 (PRC-1, PRC-2, PRC-3, PRC-5, NFR-18, ADR 0080). **Action needed before upgrading:** a configuration with an operation whose tool name is exactly `get_process_run` or `cancel_process_run` no longer loads; rename it.
+- A declared process can be run. A role's process is a tool named by its ID; starting it creates a run that prepares each step when it is reached, as the starter, through the same authorization as a tool call. A read step is walked to its end; a write step is an ordinary change-set with its own approval, execution, audit and rollback. `get_process_run` and `cancel_process_run` show a run to its starter and take its cancellation. New audit actions `process.started`, `process.step` and `process.ended`; migration `0019_process_runs`; a second workflow type, `processWorkflow` (PRC-4 to PRC-9, ADR 0080).
 
 ### Changed
 
+- A change-set that is a step of a process run tells the run when its execution finished, behind the workflow patch `changeset-workflow-process-notify-20261226`. A change-set outside a run records nothing new.
 - The authorization of an operation call, the opening of a change-set and the calculation of what a submission needs moved from `apps/api` to `packages/upstream`, so the worker can use the same code. A tool call behaves as before (ADR 0079).
 
 ## 1.4.0

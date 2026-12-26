@@ -72,6 +72,25 @@ follows.
 - No shipped preset declares `paging`, and `overrides` cannot add it. Until a preset declares it
   (a minor version of the preset, with `"sdk": "^1.5.0"`), a process can take the items or the
   count only of a read operation the configuration itself declares.
+- A run is told of a change by the change-set's own workflow. Its execution end is one new
+  command behind `changeset-workflow-process-notify-20261226`, reached only when the change-set
+  is a step of a run. The end of its preparation, an expiry, and a look that finds it rejected
+  or cancelled tell the run from the activity body, which adds no command; the api therefore
+  needs no hook where a rejection or a cancellation is recorded, because both already wake that
+  workflow. The run's own look every 15 minutes covers every signal that was lost.
+- The waits of a run travel with the answer of `advanceStep`, so they are not workflow code and
+  a test can shorten them.
+- The step logic lives in `packages/upstream` and has no Temporal in it. The worker's activity
+  wraps it; the api's end-to-end tests drive a run with it in process.
+- An operation bound to an upstream MCP tool cannot be a step in this release: the worker has no
+  view of pinned tools, so a step whose schema comes from one stops the run
+  (`preparation_failed`), and a read of one answers `read_failed`.
+- `get_process_run` and `cancel_process_run` are listed only to a caller a role of whom lists a
+  process. A starter whose role no longer does can reach neither; the run stops at its next step.
+- Cancelling a run does not cancel a change-set it prepared. That stays the starter's, by
+  `cancel_changeset`.
+- `advanceStep` sends no heartbeat. A worker that dies during a long read delays the step by up
+  to 15 minutes.
 
 ## Verified
 
@@ -79,3 +98,14 @@ follows.
 its own message; `pnpm build`, `pnpm lint`, `pnpm typecheck` and the unit tests of every package
 pass; the three API reports are current and the version gate accepts 1.4.0 to 1.5.0 as additive
 against `main`. Integration and end-to-end tests were not rerun for this part.
+
+2026-12-26, in Docker, for running a process (PRC-4 to PRC-9): `pnpm build`, `pnpm lint`,
+`pnpm typecheck` and the unit tests of every package pass. `pnpm test:int` passes (worker 354
+tests, including the replay of every committed history with the nine new ones and ten cases of
+`processWorkflow` on a Temporal test server and PostgreSQL; db 379; adapters 35). `pnpm test:e2e`
+passes 392 tests, including 13 that start, follow, change, cancel and deny a run through the MCP
+endpoint; the 2 that fail (`keycloak.e2e.test.ts`, AUTH-8) fail the same way without this change.
+Not exercised end to end here: the rollback of a step (the in-memory executor of the api tests
+opens no rollback window; the order rule is tested against PostgreSQL), and a run on the composed
+stack with a real tracker.
+

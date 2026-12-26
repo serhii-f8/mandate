@@ -76,6 +76,13 @@ New and optional: `processes`, `process_runs`, the role key `processes` and the 
 `paging` ([Configuration](configuration.md#processes)). A preset of your own that declares
 `paging` declares `"sdk": "^1.5.0"`.
 
+Upgrade every `worker` and `api` instance before you add a process to the configuration. A run is
+a workflow of a new type, `processWorkflow`, which only a 1.5 worker runs, and a 1.4 process does
+not know the configuration keys. Migration `0019_process_runs` adds two tables and two columns on
+change-sets; it runs on start and does not touch existing rows. A change-set workflow that is
+running during the upgrade is not affected: the one new command of `changesetWorkflow` is behind a
+patch and is reached only by a change-set that is a step of a run.
+
 ## Upgrading to 1.4.0
 
 1.4.0 is additive: the configuration schema and the connector SDK are 1.4.0, and a
