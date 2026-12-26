@@ -59,8 +59,15 @@ operations:
       scope_args: { brand: brand }
       read_before: { operation: catalog.get_products, ids_arg: skus, args: { brand: { arg: brand } } }
       rollback: { strategy: replay_previous_state }
+processes:
+  - id: release.close
+    title: Close
+    input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string } } }
+    steps:
+      - { id: declared, call: issues.search, args: { state: { input: state }, fields: [id] } }
 roles:
   - id: releaser
+    processes: [release.close]
     ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
     grants:
       - { operation: issues.search, scope: { state: [open, closed] } }
@@ -69,7 +76,12 @@ roles:
     approval: { required: ${options.approval ?? 'always'}, steps: [{ role: lead }] }
   - id: lead
     grants: []
+  # Lists the process without a grant for any operation.
+  - id: onlooker
+    grants: []
+    processes: [release.close]
 role_mapping:
+  - { group: onlookers, roles: [onlooker] }
   - { group: release, roles: [releaser] }
   - { group: leads, roles: [lead] }
 `;
@@ -195,7 +207,7 @@ describe('PRC-4 a step is authorized as the starter, when it is reached', () => 
   });
 
   it('PRC-4 PRC-7 a starter who lost the grant is denied: the run stops policy_denied with the decision audited and nothing later is prepared', async () => {
-    const t = await setup({ groups: ['other'] });
+    const t = await setup({ groups: ['onlookers'] });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
     expect(t.rows('policy.decision')[0]).toMatchObject({ decision: 'deny' });
     expect(await t.runs.get(RUN)).toMatchObject({ status: 'stopped', stopCode: 'policy_denied' });
@@ -231,8 +243,8 @@ describe('PRC-4 a step is authorized as the starter, when it is reached', () => 
 
   it('PRC-4 a step is evaluated against the current configuration, the definition against the stored one', async () => {
     const t = await setup();
-    // The configuration declares no process at all: the steps come from the run.
-    expect(t.state.configuration.processes.size).toBe(0);
+    // The process as the configuration declares it now has other steps: those of the run are the stored ones.
+    expect(t.state.configuration.processes.get('release.close')?.steps.map((s) => s.id)).toEqual(['declared']);
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
     // The operation of the next step is gone from the configuration that is current when it is reached.
     const current = await config();
@@ -242,7 +254,35 @@ describe('PRC-4 a step is authorized as the starter, when it is reached', () => 
   });
 });
 
+describe('PRC-3 PRC-7 a run goes on only while a role of its starter lists the process', () => {
+  it('PRC-3 PRC-7 a process no role of the starter lists any more stops the run policy_denied before the step, without a call', async () => {
+    const t = await setup();
+    t.state.configuration = { ...t.state.configuration, processGrants: new Map() };
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'process_not_granted' });
+    expect(t.reader.calls).toHaveLength(0);
+  });
+
+  it('PRC-3 PRC-7 a waiting step is stopped the same way; its change-set is left as it is', async () => {
+    const t = await setup();
+    await t.activities.advanceStep(RUN, 0, CS);
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    t.state.configuration = { ...t.state.configuration, processGrants: new Map() };
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+  });
+});
+
 describe('PRC-5 read steps', () => {
+  it('PRC-5 PRC-7 a read whose operation no longer declares its paging, and whose items a later step takes, stops the run instead of reading one page', async () => {
+    const t = await setup();
+    t.state.configuration = { ...t.state.configuration, paging: new Map() };
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'paging_undeclared' });
+    expect(t.reader.calls).toHaveLength(0);
+  });
+
   it('PRC-5 a paged read is walked to its end and kept reduced to the referenced fields', async () => {
     const t = await setup({ reader: new FakeReader(paged(issues(5))) });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
@@ -360,6 +400,37 @@ describe('PRC-6 write steps', () => {
     expect(t.rows('approval.requested')).toHaveLength(1);
     const decisions = t.rows('policy.decision').length;
     expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+  });
+
+  it('PRC-6 submit: auto does not submit again a change-set an approver returned, also when the first look died before it was recorded', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await t.activities.advanceStep(RUN, 1, CS);
+    expect(await t.repository.get(CS)).toMatchObject({ status: 'pending_approval', approvalRound: 1 });
+    // The look that submitted died before it recorded that it had looked.
+    await t.runs.recordStep(RUN, 'rename', ['waiting'], { status: 'waiting' }, { id: 'e-lost', actor: 'alice-id', action: 'process.step', outcome: 'ok', correlationId: 'corr-run', details: {} });
+    expect(await t.stepRow(1)).not.toHaveProperty('code');
+    // An approver returns it: it is the starter's again.
+    await t.repository.transition(CS, ['pending_approval'], 'prepared', t.event('returned'));
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect(t.rows('approval.requested')).toHaveLength(1);
+  });
+
+  it('PRC-8 a step is not prepared after an earlier step of the run was rolled back: the run stops step_not_completed', async () => {
+    const after = step('after', 'catalog.update_content', { brand: 'acme', skus: { from: 'rename', targets: 'written' }, changes: { name: 'newer' } });
+    const t = await atWrite({ steps: [SEARCH, UPDATE, after] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await t.finish();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    await t.repository.transition(CS, ['completed'], 'rolling_back', t.event('rb'));
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 2, '33333333-3333-4333-8333-333333333333')).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'step_not_completed' });
+    expect(await t.stepRow(2)).toMatchObject({ status: 'stopped', code: 'earlier_step_not_completed' });
+    expect(await t.repository.ofProcessStep(RUN, 2)).toBeUndefined();
     expect(t.rows('policy.decision')).toHaveLength(decisions);
   });
 

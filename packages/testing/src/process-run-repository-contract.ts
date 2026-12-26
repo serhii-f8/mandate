@@ -174,6 +174,15 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       expect(ended).not.toHaveProperty('stopCode');
     });
 
+    it('PRC-7 only a stopped run keeps a stop code: one handed in with completed or cancelled is dropped', async () => {
+      for (const status of ['completed', 'cancelled'] as const) {
+        const h = await setup();
+        const run = await started(h);
+        expect(await h.repository.end(run.id, status, 'expired', runEvent(run, 'process.ended'))).toBe(true);
+        expect(await h.repository.get(run.id)).not.toHaveProperty('stopCode');
+      }
+    });
+
     it('PRC-7 requestCancel marks a running run, repeats without harm, and says not_running once it ended', async () => {
       const h = await setup();
       const run = await started(h);

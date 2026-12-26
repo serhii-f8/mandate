@@ -1959,8 +1959,34 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
             const runId = await runOf(c);
             const first = await completedStep(c, runId, 0, 1);
             const second = await completedStep(c, runId, 1, 0);
+            const last = await completedStep(c, runId, 2, 1);
+            expect((await requestRollbackOf(c, last)).ok).toBe(true);
+            await c.repository.transition(last, ['rolling_back'], 'rolled_back', auditEvent(last));
+            expect((await c.repository.get(second))?.status).toBe('completed');
             expect((await requestRollbackOf(c, first)).ok).toBe(true);
-            expect(second).toBeDefined();
+          }));
+
+        it('PRC-8 a step does not start while an earlier step of its run is not completed: process_blocked, nothing written', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const first = await completedStep(c, runId, 0, 1);
+            const second = await stepOf(c, runId, 1);
+            expect((await requestRollbackOf(c, first)).ok).toBe(true);
+            const before = (await eventsOf(c, second)).length;
+            expect(await start(c, second)).toEqual({ ok: false, reason: 'process_blocked' });
+            await c.repository.transition(first, ['rolling_back'], 'rolled_back', auditEvent(first));
+            expect(await start(c, second)).toEqual({ ok: false, reason: 'process_blocked' });
+            expect((await c.repository.get(second))?.status).toBe('prepared');
+            expect(await eventsOf(c, second)).toHaveLength(before);
+          }));
+
+        it('PRC-8 a start and a rollback request of the earlier step at once: never both', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const first = await completedStep(c, runId, 0, 1);
+            const second = await stepOf(c, runId, 1);
+            const [started, rolled] = await Promise.all([start(c, second), requestRollbackOf(c, first)]);
+            expect([started.ok, rolled.ok].filter(Boolean)).toHaveLength(1);
           }));
       });
     });

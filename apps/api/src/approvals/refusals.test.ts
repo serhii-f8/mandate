@@ -90,6 +90,7 @@ describe('AUD-1 refusal answers', () => {
       policy_denied: 403,
       not_rollbackable: 409,
       plan_blocked: 409,
+      process_blocked: 409,
     });
   });
 

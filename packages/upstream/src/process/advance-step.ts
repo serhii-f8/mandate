@@ -16,7 +16,9 @@ import {
   processAuditEvent,
   referencedFields,
   resolveArgs,
+  rolesOf,
   stepOutcomeOf,
+  stepReferences,
   type AuditEventInput,
   type AuditLog,
   type Caller,
@@ -124,6 +126,11 @@ export async function readStep(
   // An operation that declares no paging answers one record; anything else is kept as a list, which a `value` reference does not resolve.
   if (paging === undefined && items.length === 1 && only !== undefined) return { ok: true, result: { kind: 'record', value: only }, items: 1 };
   return { ok: true, result: { kind: 'list', items }, items: items.length };
+}
+
+/** Whether a step after `stepId` takes its items or their count: only then must the read be the whole list. */
+function takesList(steps: readonly ProcessStep[], stepId: string): boolean {
+  return steps.some((s) => stepReferences(s).some((ref) => 'from' in ref && ref.from === stepId && ('items' in ref || 'count' in ref)));
 }
 
 export interface StepAdvancer {
@@ -241,7 +248,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     }
     // Looked at once per change-set: after an exclusion the derived one is looked at in its turn.
     const looked = `auto:${changeset.id}`;
-    if (step.submit === 'auto' && changeset.status === 'prepared' && row.code !== looked) {
+    // A change-set that was submitted before (an approver returned it) is the starter's again, whatever was recorded here.
+    if (step.submit === 'auto' && changeset.status === 'prepared' && changeset.approvalRound === 0 && row.code !== looked) {
       const submitted = await autoSubmit(run, row, changeset);
       if (typeof submitted !== 'string') return submitted;
       await record(run, row, 'waiting', { status: 'waiting', code: looked }, { submitted: submitted === 'submitted' }, changeset.id);
@@ -296,6 +304,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     if (authorization.derivedFrom !== undefined && authorization.derivedFrom.state !== 'ok') return stop(run, row, 'preparation_failed', 'upstream_unavailable');
 
     if (operation.risk === 'read') {
+      // PRC-5: the loader checked the paging declaration when the run started; without one now, a list would be one page.
+      if (configuration.paging.get(operation.id) === undefined && takesList(run.definition.steps, step.id)) return stop(run, row, 'read_truncated', 'paging_undeclared');
       const fields = referencedFields(run.definition.steps).get(step.id) ?? new Set<string>();
       const read = await readStep(deps.readerFor(configuration, run.correlationId), operation.id, authorization.args, configuration.paging.get(operation.id), fields);
       if (!read.ok) return stop(run, row, read.stopCode, read.code);
@@ -328,6 +338,17 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
         // Past the last step: every step is done or skipped.
         if (Number.isInteger(position) && position >= run.definition.steps.length) return end(run, 'completed');
         throw new ProcessRunMissingError('process_step_not_found');
+      }
+      if (row.status === 'pending' || row.status === 'waiting') {
+        // PRC-3: a run goes on only while a role of its starter lists the process.
+        const configuration = deps.configuration();
+        const listed = rolesOf(callerOf(run), configuration.policy).some((role) => configuration.processGrants.get(role)?.has(run.processId) === true);
+        if (!listed) return stop(run, row, 'policy_denied', 'process_not_granted');
+      }
+      if (row.status === 'pending') {
+        // PRC-8: no step is prepared on what an earlier write step no longer holds.
+        const earlier = await repository.processRunSteps(run.id);
+        if (earlier.some((s) => s.position < position && s.status !== 'completed')) return stop(run, row, 'step_not_completed', 'earlier_step_not_completed');
       }
       switch (row.status) {
         case 'read_done':

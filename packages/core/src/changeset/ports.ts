@@ -591,8 +591,12 @@ export type RollbackRequestOutcome =
       readonly detail?: 'already_rolled_back' | 'not_finished' | 'window_closed' | 'plan_order' | 'process_order';
     };
 
-/** `plan_blocked`: a plan step whose predecessor is not `completed` (EXE-13). */
+/**
+ * `plan_blocked`: a plan step whose predecessor is not `completed` (EXE-13). `process_blocked`: a step
+ * of a process run with an earlier write step that is not `completed` (PRC-8).
+ */
 export type StartRefusal =
+  | 'process_blocked'
   | 'not_found'
   | 'hash_mismatch'
   | 'expired'

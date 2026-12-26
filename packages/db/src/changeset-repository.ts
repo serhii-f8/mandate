@@ -45,6 +45,7 @@ import {
   isExpiryDue,
   planAllowsRollback,
   runAllowsRollback,
+  runStepMayStart,
   planShapeRefusal,
   planStepMayStart,
   rollbackFromFinished,
@@ -832,7 +833,7 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
           // taken before the change-set's own. Outside a plan nothing more is locked.
           const lockedPlan = await lockPlanOf(tx, req.changesetId);
           // PRC-8: likewise the run row's lock for a step of a process run; a change-set is in one of the two at most.
-          await lockRunOf(tx, req.changesetId);
+          const lockedRun = await lockRunOf(tx, req.changesetId);
           // The row lock serializes starts of one change-set: a second start finds it executing.
           const [row] = await tx.select().from(changeSet).where(eq(changeSet.id, req.changesetId)).for('update');
           if (row === undefined) return { ok: false, reason: 'not_found' };
@@ -864,6 +865,13 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
               .where(and(eq(changeSet.planId, record.plan.id), eq(changeSet.planStep, record.plan.step - 1)));
             const steps = predecessor.map((p) => ({ step: p.step ?? 0, changesetId: p.id, operation: p.operation, status: p.status }));
             if (!planStepMayStart(record.plan.step, steps)) return { ok: false, reason: 'plan_blocked' };
+          }
+          // PRC-8: a step of a run starts only over completed earlier write steps, read under the run lock, which a
+          // rollback request of an earlier step takes too. A membership that changed since the unlocked read is refused.
+          if (record.processRun !== undefined) {
+            if (record.processRun.id !== lockedRun || !runStepMayStart(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) {
+              return { ok: false, reason: 'process_blocked' };
+            }
           }
           // Starts of one requester serialize here, before the usage is read (POL-4). At READ
           // COMMITTED each later statement sees the starts that committed while this one waited.

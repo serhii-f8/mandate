@@ -71,16 +71,26 @@ operations:
       read_before: { operation: catalog.get_products, ids_arg: skus, args: { brand: { arg: brand } } }
       batch_size: 2
       rollback: { strategy: replay_previous_state }
+# A run takes the steps stored with it; the roles only have to list the process (PRC-3).
+processes:
+  - id: release.close
+    title: Close a release
+    input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string } } }
+    steps:
+      - { id: declared, call: issues.search, args: { state: { input: state }, fields: [id] } }
 roles:
   - id: releaser
+    processes: [release.close]
     grants: &grants
       - { operation: issues.search, scope: { state: [open, closed] } }
       - { operation: catalog.update_content, scope: { brand: [acme] } }
     approval: { required: never }
   - id: approving_releaser
+    processes: [release.close]
     grants: *grants
     approval: { required: always, steps: [{ role: reviewer }] }
   - id: limited_releaser
+    processes: [release.close]
     limits: { calls_per_minute: 1 }
     grants: *grants
     approval: { required: never }

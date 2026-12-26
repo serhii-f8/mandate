@@ -40,6 +40,7 @@ import {
   isExpiryDue,
   planAllowsRollback,
   runAllowsRollback,
+  runStepMayStart,
   type RunStepState,
   planShapeRefusal,
   planStepMayStart,
@@ -582,6 +583,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     // EXE-13: a plan step starts only after the step before it completed.
     if (record.plan !== undefined && !planStepMayStart(record.plan.step, this.stepsOf(record.plan.id))) {
       return { ok: false, reason: 'plan_blocked' };
+    }
+    // PRC-8: a step of a run starts only over completed earlier write steps.
+    if (record.processRun !== undefined && !runStepMayStart(record.processRun.position, this.runStepsOf(record.processRun.id))) {
+      return { ok: false, reason: 'process_blocked' };
     }
     if (req.limits !== undefined) {
       const since = new Date(req.now.getTime() - DAY_MS);

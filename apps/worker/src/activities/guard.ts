@@ -11,6 +11,7 @@ import {
   manifestAction,
   OPAQUE_TARGET_ID,
   planStepMayStart,
+  runStepMayStart,
   sha256Of,
   storedFilesMatch,
   policyDecisionAuditEvent,
@@ -55,7 +56,7 @@ export function storedActionMatches(
 }
 
 export interface ExecutionGuardDeps {
-  readonly repository: Pick<ChangeSetRepository, 'itemsPage' | 'approvals' | 'planSteps'>;
+  readonly repository: Pick<ChangeSetRepository, 'itemsPage' | 'approvals' | 'planSteps' | 'processRunSteps'>;
   readonly audit: AuditLog;
   readonly newId: () => string;
   /** Called once per stored-items page while hashing, so a long hash keeps its activity alive. */
@@ -182,6 +183,10 @@ export function createExecutionGuard(deps: ExecutionGuardDeps): (configuration: 
       if (changeset.plan !== undefined && changeset.plan.step > 1) {
         const plan = await deps.repository.planSteps(changeset.plan.id);
         if (plan === undefined || !planStepMayStart(changeset.plan.step, plan.steps)) return { ok: false, outcome: 'policy_denied' };
+      }
+      // PRC-8: as the start checked, a step of a run executes only over completed earlier write steps.
+      if (changeset.processRun !== undefined && !runStepMayStart(changeset.processRun.position, await deps.repository.processRunSteps(changeset.processRun.id))) {
+        return { ok: false, outcome: 'policy_denied' };
       }
       const operation = configuration.policy.operations.find((o) => o.id === changeset.operation);
       if (changesetKind(operation) !== (await storedKind(changeset))) return { ok: false, outcome: 'policy_denied' };

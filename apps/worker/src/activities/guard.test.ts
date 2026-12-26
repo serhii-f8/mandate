@@ -74,7 +74,7 @@ const BY_INDEX = await configuration(ROLE_RULE, `      - { operation: catalog.ge
 const BY_ID = await configuration(ROLE_RULE, `      - { operation: catalog.update, id: prices, ${GRANT_RULE} }`);
 
 const NOW = new Date('2026-11-22T10:00:00.000Z');
-const noItems = { itemsPage: () => Promise.resolve([]), planSteps: () => Promise.resolve(undefined) };
+const noItems = { itemsPage: () => Promise.resolve([]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]) };
 
 async function record(args: Record<string, unknown>): Promise<ChangeSetRecord> {
   const base = { id: 'cs-1', operation: 'catalog.update', args };
@@ -122,6 +122,32 @@ describe('POL-5 POL-6 execution guard routes approval per touched field', () => 
     const guardFor = createExecutionGuard({ repository, audit: new InMemoryAuditLog(), newId: () => 'id' });
     expect(await guardFor(B).check(changeset)).toEqual({ ok: false, outcome: 'approval_missing' });
     expect(await guardFor(A).check(changeset)).toEqual({ ok: true });
+  });
+});
+
+describe('PRC-8 POL-6 execution guard and the order of a process run', () => {
+  const RUN_ID = '11111111-1111-4111-8111-111111111111';
+  const stats = { total: 1, included: 1, excluded: {}, written: 1, skipped: 0, failed: 0 };
+  async function guardOver(earlier: 'completed' | 'rolled_back') {
+    const changeset = { ...(await record({ skus: ['a'], changes: { name: 'N' } })), processRun: { id: RUN_ID, position: 1 } };
+    const repository = {
+      ...noItems,
+      approvals: () => Promise.resolve([approvedBy('content_lead', changeset.hash ?? '')]),
+      processRunSteps: () =>
+        Promise.resolve([
+          { position: 0, changesetId: 'cs-0', status: earlier, written: stats.written },
+          { position: 1, changesetId: 'cs-1', status: 'executing' as const, written: 0 },
+        ]),
+    };
+    return createExecutionGuard({ repository, audit: new InMemoryAuditLog(), newId: () => 'id' })(A).check(changeset);
+  }
+
+  it('PRC-8 a step of a run executes over a completed earlier step', async () => {
+    expect(await guardOver('completed')).toEqual({ ok: true });
+  });
+
+  it('PRC-8 a step of a run whose earlier step was rolled back is refused policy_denied', async () => {
+    expect(await guardOver('rolled_back')).toEqual({ ok: false, outcome: 'policy_denied' });
   });
 });
 
@@ -299,7 +325,7 @@ ${files}`;
   /** A prepared, approved opaque change-set, sealed as `version` over its single `call` item. */
   async function sealedOpaque(args: Record<string, unknown>, files: boolean): Promise<{ changeset: ChangeSetRecord; repository: Parameters<typeof createExecutionGuard>[0]['repository'] }> {
     const item: ChangeItemRecord = { targetId: 'call', status: 'pending', before: null, after: args };
-    const items = { itemsPage: () => Promise.resolve([item]), planSteps: () => Promise.resolve(undefined) };
+    const items = { itemsPage: () => Promise.resolve([item]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]) };
     const base = {
       ...(await record(args)),
       operation: 'media.upload',

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '../audit.js';
 import type { ChangeSetStatus } from '../changeset/model.js';
-import { processAuditEvent, runAllowsRollback, stepOutcomeOf, STOP_CODES } from './run.js';
+import { processAuditEvent, runAllowsRollback, runStepMayStart, stepOutcomeOf, STOP_CODES } from './run.js';
 
 describe('PRC-7 stepOutcomeOf', () => {
   const expected: Record<ChangeSetStatus, 'wait' | 'completed' | 'stopped'> = {
@@ -62,5 +62,23 @@ describe('PRC-9 process audit events', () => {
   });
   it('PRC-9 the three actions are audit actions', () => {
     for (const action of ['process.started', 'process.step', 'process.ended']) expect(AUDIT_ACTIONS).toContain(action);
+  });
+});
+
+describe('PRC-8 a step starts only over completed earlier steps', () => {
+  const step = (position: number, status: ChangeSetStatus) => ({ position, changesetId: `cs-${String(position)}`, status, written: 1 });
+  it('PRC-8 the first write step, and a step whose earlier steps completed, may start', () => {
+    expect(runStepMayStart(0, [step(0, 'approved')])).toBe(true);
+    expect(runStepMayStart(3, [step(1, 'completed'), step(3, 'prepared')])).toBe(true);
+  });
+  it.each(['rolled_back', 'rolling_back', 'executing', 'failed', 'completed_with_errors', 'prepared'] as const)('PRC-8 an earlier step that is %s blocks the start', (status) => {
+    expect(runStepMayStart(2, [step(0, status), step(2, 'approved')])).toBe(false);
+  });
+  it('PRC-8 a step that is not among the steps of its run may not start (fail closed)', () => {
+    expect(runStepMayStart(2, [step(0, 'completed')])).toBe(false);
+    expect(runStepMayStart(0, [])).toBe(false);
+  });
+  it('PRC-8 a later step does not matter', () => {
+    expect(runStepMayStart(0, [step(0, 'prepared'), step(1, 'failed')])).toBe(true);
   });
 });

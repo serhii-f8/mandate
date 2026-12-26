@@ -101,7 +101,7 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
       };
     }
     // A running run has no stop code, so nothing is carried over.
-    entry.run = { ...before, status, ...(stopCode === undefined ? {} : { stopCode }) };
+    entry.run = { ...before, status, ...(status === 'stopped' && stopCode !== undefined ? { stopCode } : {}) };
     try {
       await this.audit.append(audit);
     } catch (error) {

@@ -86,7 +86,19 @@ follows.
   view of pinned tools, so a step whose schema comes from one stops the run
   (`preparation_failed`), and a read of one answers `read_failed`.
 - `get_process_run` and `cancel_process_run` are listed only to a caller a role of whom lists a
-  process. A starter whose role no longer does can reach neither; the run stops at its next step.
+  process. A starter whose role no longer does can reach neither; the run stops at its next look,
+  because every look checks that a role of the starter still lists the process. Removing a
+  process from a role is therefore how an operator stops its runs.
+- The starter's groups are those of the start. A user removed from a group at the identity
+  provider keeps acting through a running run until a role or a grant changes in the
+  configuration, as for a change-set that is executing.
+- Order holds in both directions: a later step blocks the rollback of an earlier one
+  (`process_order`), and an earlier step that is not `completed` blocks the start of a later one
+  (`process_blocked`, checked at the start under the run's lock and again by the execution guard).
+- `submit: auto` submits a change-set only in its first approval round, so a returned change-set
+  is never resubmitted, whatever the run recorded before a crash.
+- The worker sweeps idle runs every 15 minutes (`expireIdleRuns`), so a run whose workflow never
+  started or failed for good still ends `expired`.
 - Cancelling a run does not cancel a change-set it prepared. That stays the starter's, by
   `cancel_changeset`.
 - `advanceStep` sends no heartbeat. A worker that dies during a long read delays the step by up
@@ -108,4 +120,14 @@ endpoint; the 2 that fail (`keycloak.e2e.test.ts`, AUTH-8) fail the same way wit
 Not exercised end to end here: the rollback of a step (the in-memory executor of the api tests
 opens no rollback window; the order rule is tested against PostgreSQL), and a run on the composed
 stack with a real tracker.
+
+2026-12-27, in Docker, after the review of this part: six findings were fixed, each with a test
+seen failing first (start order of run steps in both repositories and the guard, no second
+automatic submission, paging lost during a run, a process no longer listed, the expiry sweep, the
+stop code of the in-memory twin). `pnpm lint`, `pnpm typecheck` and the unit tests of every
+package pass; `pnpm test:int` passes (db 382, adapters 35, worker 354); `pnpm test:e2e` passes
+392 tests and fails the same 2 Keycloak tests as before. One existing worker test
+(`config-revisions.int.test.ts`, CFG-3) read the audit row of a reload as soon as the holder
+showed the new hash, although the holder appends that row afterwards; it failed in two full runs
+under load and now waits for the row.
 

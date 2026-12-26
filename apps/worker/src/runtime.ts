@@ -38,6 +38,7 @@ import {
   connectionCredential,
   createUpstreamInstrumentation,
   createUpstreamReader,
+  expireIdleRuns,
   vaultToolLister,
   type UpstreamCallLog,
 } from '@mandate/upstream';
@@ -51,6 +52,7 @@ import type { Logger } from 'pino';
 import { createActivities, createExecutionGuard, createProcessActivities, echo, withRunNotification, type WorkerActivities } from './activities/index.js';
 import { createAuditJobs } from './audit-jobs.js';
 import { createFileJobs, FILE_PURGE_BATCH } from './file-jobs.js';
+import { createProcessJobs, RUN_EXPIRY_BATCH } from './process-jobs.js';
 import { startWorkerHttpServer } from './http-server.js';
 import { createNotificationDispatcher } from './notifications/dispatcher.js';
 import { createSmtpSender } from './notifications/email.js';
@@ -309,6 +311,8 @@ export async function startWorkerRuntime(
       newId: randomUUID,
       now: () => new Date(),
     });
+    const runs = new PostgresProcessRunRepository(database.db);
+    const processLinks = new TemporalProcessLinks({ client: temporalClient, taskQueue: env.taskQueue });
     // The two batch activities record mandate_batch_duration_seconds (NFR-12).
     const activities = timeBatchActivities(activitiesFor({
       configuration,
@@ -320,9 +324,9 @@ export async function startWorkerRuntime(
       logger,
       executor,
       files,
-      runs: new PostgresProcessRunRepository(database.db),
+      runs,
       rateCounter,
-      processLinks: new TemporalProcessLinks({ client: temporalClient, taskQueue: env.taskQueue }),
+      processLinks,
       changesetStarter: new TemporalWorkflowStarter({ client: temporalClient, taskQueue: env.taskQueue }),
     }), meter);
     const dispatcher = createNotificationDispatcher({
@@ -367,6 +371,21 @@ export async function startWorkerRuntime(
       },
       logger,
     });
+    const processJobs = createProcessJobs({
+      // PRC-7: a run whose workflow never started or is gone is stopped here; the period is read on every pass (CFG-2).
+      expire: () =>
+        expireIdleRuns(
+          {
+            runs,
+            expireAfterHours: () => configuration.current.processRuns.expireAfterHours,
+            signalRun: (runId) => processLinks.signalRun(runId),
+            newId: randomUUID,
+            now: () => new Date(),
+          },
+          RUN_EXPIRY_BATCH,
+        ),
+      logger,
+    });
     const running = await createWorker({
       connection,
       namespace: env.temporalNamespace,
@@ -387,10 +406,11 @@ export async function startWorkerRuntime(
         const delivery = dispatcher.start();
         const jobs = auditJobs.start();
         const purging = fileJobs.start();
+        const expiring = processJobs.start();
         try {
           await running.run();
         } finally {
-          await Promise.all([delivery.stop(), jobs.stop(), purging.stop()]);
+          await Promise.all([delivery.stop(), jobs.stop(), purging.stop(), expiring.stop()]);
         }
       },
       close: async () => {

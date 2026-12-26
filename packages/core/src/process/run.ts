@@ -107,6 +107,16 @@ export function runAllowsRollback(position: number, steps: readonly RunStepState
   );
 }
 
+/**
+ * PRC-8: whether the write step at `position` may start executing: every earlier write step of
+ * the run is `completed`. A step rolled back, failed or still open blocks the steps after it, so a
+ * step never runs on what an earlier one no longer holds. The step itself must be among `steps`.
+ */
+export function runStepMayStart(position: number, steps: readonly RunStepState[]): boolean {
+  if (!steps.some((s) => s.position === position)) return false;
+  return steps.every((s) => s.position >= position || s.status === 'completed');
+}
+
 /** PRC-9: an audit event of a run. Details are IDs, codes and counts; never an input or an argument value (SEC-3). */
 export function processAuditEvent(input: {
   readonly id: string;

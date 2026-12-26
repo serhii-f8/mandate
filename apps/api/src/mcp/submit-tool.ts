@@ -60,6 +60,8 @@ function refusalText(id: string, role: string, refusal: Exclude<StartOutcome, { 
       return `Execution refused: limit ${refusal.limit} of role ${role} reached.`;
     case 'plan_blocked':
       return planBlockedText(id, { kind: 'none' });
+    case 'process_blocked':
+      return `Change-set ${id} is a step of a process run in which an earlier step did not complete or was rolled back; it cannot be executed.`;
   }
 }
 

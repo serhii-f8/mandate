@@ -115,7 +115,13 @@ describe('CFG-3 CFG-4 AUD-1 the worker follows applied revisions', () => {
         expect(holder.state()).toEqual({ status: 'active', revision: id, hash: loaded.configuration.hash });
         expect(holder.current.policy.roles.find((r) => r.id === 'support_agent')?.grants.map((g) => g.operation)).toContain(GRANTED);
 
-        const afterApply = await loadRows(database);
+        // The holder shows the new configuration before its audit row is appended (AUD-1 never blocks a load):
+        // wait for the row, every 100 ms for up to 10 s.
+        let afterApply = await loadRows(database);
+        for (const rowDeadline = Date.now() + 10_000; afterApply.length < 2 && Date.now() < rowDeadline; ) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          afterApply = await loadRows(database);
+        }
         expect(afterApply.map((r) => [r.actor, r.outcome, r.details])).toEqual([
           ['system:worker', 'ok', { revision: start.revision, hash: start.hash, service: 'worker', trigger: 'start', presets: MAGENTO_PRESETS }],
           ['system:worker', 'ok', { revision: id, hash: loaded.configuration.hash, service: 'worker', trigger: 'notify', presets: MAGENTO_PRESETS }],
