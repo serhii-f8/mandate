@@ -1,13 +1,13 @@
 {
   "name": "@mandate/gitea-issues",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Curated operations and manifests for Gitea issues (second preset, code read and write).",
   "license": "Apache-2.0",
   "mandate": {
     "preset": "preset.yaml",
-    "sdk": "^1.0.0",
+    "sdk": "^1.5.0",
     "code": "dist/index.js"
   },
   "exports": {

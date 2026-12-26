@@ -1,6 +1,7 @@
 # @mandate/gitea-issues
 
-Gitea issues preset 1.0.0 (CONN-8, OPS-5, OPS-6).
+Gitea issues preset 1.1.0 (CONN-8, PRC-5, OPS-5, OPS-6). Since 1.1.0 `issues.search` declares how it
+pages, so a process step may take its items or their count; the preset needs SDK 1.5.0.
 The second preset, proving the same connector interfaces carry a different upstream: code reads, a
 code write that verifies label names, declarative writes and a vendored filtered spec.
 

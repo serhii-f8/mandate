@@ -114,10 +114,12 @@ describe('NFR-17 CONN-8 Gitea preset contract', () => {
     config = await loadPreset(`http://gitea-sandbox.invalid${BASE_PATH}`);
   });
 
-  it('CONN-8 loads from package.json mandate with SDK ^1.0.0 and registers five operations', async () => {
+  it('CONN-8 PRC-5 loads from package.json mandate with SDK ^1.5.0, registers five operations and declares how the search pages', async () => {
     const pkg = JSON.parse(await readFile(join(PRESET_DIR, 'package.json'), 'utf8')) as { mandate: Record<string, string> };
-    expect(pkg.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.0.0', code: 'dist/index.js' });
-    expect(config.loadedPresets.get('gitea-issues')).toMatchObject({ package: '@mandate/gitea-issues', version: '1.0.0', adapter: 'openapi' });
+    expect(pkg.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.5.0', code: 'dist/index.js' });
+    expect(config.loadedPresets.get('gitea-issues')).toMatchObject({ package: '@mandate/gitea-issues', version: '1.1.0', adapter: 'openapi' });
+    expect(config.paging.get('issues.search')).toEqual({ pageArg: 'page', pageSizeArg: 'limit', pageSize: 50 });
+    expect(config.paging.has('issues.get_many')).toBe(false);
     expect(config.loadedPresets.get('gitea-issues')?.codeDigest).toMatch(/^[0-9a-f]{64}$/);
     const risks = Object.fromEntries(config.policy.operations.map((o) => [o.id, o.risk]));
     expect(Object.keys(risks).sort()).toEqual(OPERATIONS);
