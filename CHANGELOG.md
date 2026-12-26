@@ -7,7 +7,8 @@ All notable changes are recorded here. The project follows [semantic versioning]
 ### Added
 
 - An extension kit for AI coding agents: the binding preset standards `docs/conventions/presets.md` (rules `PSET-1` to `PSET-13`), the skills `write-preset` and `review-preset` in `.claude/skills/`, and `pnpm preset:check <preset-dir>`, which accepts a preset only when the mechanical rules hold, nothing outside the package changed, its own gates pass and `mandate validate` accepts it. No behaviour of the server and no versioned interface changes (NFR-19, ADR 0077). Guide: [Extending Mandate with a coding agent](docs/guide/extending-with-agents.md).
-- Preset `@mandate/gitlab-issues` 1.0.0 for GitLab issues: `issues.list` and `issues.get` (read), `issues.create` and `issues.comment` (opaque writes), and `issues.set_state` (close or reopen, with diff and rollback). It is the first preset written with the extension kit. Its recordings are written from GitLab's OpenAPI document and are not yet compared with a GitLab installation (NFR-17).
+- Preset `@mandate/gitlab-issues` 1.0.0 for GitLab issues: `issues.list` and `issues.get` (read), `issues.create` and `issues.comment` (opaque writes), and `issues.set_state` (close or reopen, with diff and rollback). It is the first preset written with the extension kit. Its recordings come from a GitLab CE 19.6.4 sandbox, `deploy/sandbox/gitlab` (NFR-17).
+- An operation profile for tracker presets, `docs/conventions/tracker-profile.md`: the operation IDs, argument names and field names a tracker preset offers, as a convention outside `core`. No shipped preset conforms yet; each says where it differs (ADR 0078).
 
 ## 1.4.0
 

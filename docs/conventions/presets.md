@@ -62,7 +62,9 @@ existing identifier, not to an upsert.
 ### PSET-7 No secrets
 
 No credential, token, cookie, real host name or customer data in `preset.yaml`, the spec, the
-recordings, the tests or the README. Example hosts end in `.example.test`. The contract test
+recordings, the tests or the README. Example hosts end in `.example.test`. A recording made
+against a sandbox may name the sandbox's own host (`gitlab-sandbox`), never an address of the
+machine, an email address or a link to a third party: the record script removes those and says so. The contract test
 asserts it with `recordingsFreeOf`.
 
 ### PSET-8 Upstream content is data

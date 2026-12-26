@@ -34,7 +34,9 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
 - **A preset may offer more** operations, arguments and fields than the profile. It may leave a
   profile operation out.
 - **A preset does not use a profile name for something else.** An operation called
-  `issues.search` that is not the profile's search is a defect.
+  `issues.search` that is not the profile's search is a defect. A field or an argument that has a
+  profile name with another meaning (an `id` that is not the profile's `id`) is named in the
+  `differs` text.
 
 ## What a preset's README says
 
@@ -43,19 +45,22 @@ operation, in the order above. The second cell is exactly one of:
 
 - `conforms`: the operation exists with the profile's risk, and every argument it takes is one of
   the profile's arguments for it, or `scope`;
-- `differs: <how>`: the operation exists under this or another ID, and the text says which names
-  differ;
+- `differs: <how>`: the operation exists under this or another ID, is split over several
+  operations or covers only part of the profile's, and the text says which names differ and what
+  is missing;
 - `not offered`: the preset has no such operation.
 
 ## Tracker presets
 
-The presets this convention applies to: `gitea-issues`.
+The presets this convention applies to: `gitea-issues`, `gitlab-issues`.
 
 ## Limits
 
 - **The declarative binding cannot rename a field or an argument, or translate a value.** A
   tracker whose names differ from the profile conforms only through code operations. An alias in
   the request and response mappings would remove that limit; it is not built (ADR 0078).
+- **`gitlab-issues` 1.0 does not conform.** It names a project by the argument `project`, an
+  issue by `iid`, and offers `issues.list`, `issues.get` and `issues.set_state`.
 - **`gitea-issues` 1.x does not conform.** It takes `owner` and `repo` on every call and uses
   `numbers`, `limit` and the field `number`. Bringing it in line renames arguments, which is a
   breaking change and a 2.0 of that preset.
