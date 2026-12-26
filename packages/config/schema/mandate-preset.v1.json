@@ -2026,6 +2026,40 @@
                 ],
                 "type": "object"
               },
+              "paging": {
+                "anyOf": [
+                  {
+                    "const": "none",
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "page_arg": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "page_size": {
+                        "default": 100,
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "page_size_arg": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "page_arg",
+                      "page_size_arg"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
               "risk": {
                 "enum": [
                   "read",
@@ -2197,5 +2231,5 @@
   },
   "$id": "https://mandate.invalid/schema/mandate-preset.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "x-mandate-sdk-version": "1.4.0"
+  "x-mandate-sdk-version": "1.5.0"
 }

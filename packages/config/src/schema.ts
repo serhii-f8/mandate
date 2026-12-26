@@ -20,6 +20,7 @@ import {
 import { changesetsSchema, manifestSchema } from './manifest.js';
 import { presetParamValuesSchema } from './preset-params.js';
 import { fileArgumentsSchema, fileSettingsSchema } from './files.js';
+import { pagingSchema, processRunsSchema, processSchema } from './process-schema.js';
 
 export { OPERATION_ID };
 const credentialRef = id;
@@ -67,6 +68,8 @@ const operationFields = {
   manifest: manifestSchema.optional(),
   /** OPS-8: file arguments of an opaque operation with an HTTP binding. */
   files: fileArgumentsSchema.optional(),
+  /** PRC-5: how a read pages, so a process step or a report can read the whole list. */
+  paging: pagingSchema.optional(),
 };
 const operation = z.strictObject({ ...operationFields, connection: id });
 /** A preset operation: bound to the connection that applies the preset. */
@@ -126,6 +129,8 @@ const role = z.strictObject({
   view_audit: z.boolean().default(false),
   /** NTF-1: notification IDs told when an approval step of this role becomes current, and of results. */
   notify: z.strictObject({ approval_requests: z.array(id).default([]), results: z.array(id).default([]) }).optional(),
+  /** PRC-3: the processes the role may start. */
+  processes: z.array(operationId).optional(),
 });
 
 const roleMapping = z.strictObject({ group: z.string().min(1).max(255), roles: z.array(id).min(1) });
@@ -179,6 +184,10 @@ export const configDocumentSchema = z.strictObject({
   presets: z.array(preset).optional(),
   notifications: z.array(notification).optional(),
   overrides: z.array(override).optional(),
+  /** PRC-1: declared processes, collected across documents. */
+  processes: z.array(processSchema).optional(),
+  /** PRC-7: at most one document may set it. */
+  process_runs: processRunsSchema.optional(),
   /** CS-6: at most one document may set it. */
   changesets: changesetsSchema.optional(),
   /** AUD-7: at most one document may set it; absent retention keeps the trail forever. */

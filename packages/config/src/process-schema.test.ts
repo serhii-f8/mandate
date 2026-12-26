@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { CONNECTOR_SDK_VERSION } from '@mandate/connector-sdk';
+import { configDocumentSchema, presetOperationSchema } from './schema.js';
+import { CONFIG_SCHEMA_VERSION } from './schema-version.js';
+
+const step = (over: Record<string, unknown> = {}) => ({ id: 'open', call: 'gt.search', ...over });
+const process = (over: Record<string, unknown> = {}) => ({
+  id: 'release.close_milestone',
+  title: 'Close a release milestone',
+  input_schema: { type: 'object', properties: { milestone: { type: 'string' } } },
+  steps: [step()],
+  ...over,
+});
+const parse = (doc: Record<string, unknown>) => configDocumentSchema.safeParse({ version: 1, ...doc });
+const operation = (over: Record<string, unknown>) => ({ id: 'x.list', risk: 'read', description: 'List.', upstream: { method: 'GET', path: '/x' }, ...over });
+
+describe('PRC-1 the processes key', () => {
+  it('a minimal process parses, with args {}, no requirements and submit manual by default', () => {
+    const parsed = parse({ processes: [process()] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.processes?.[0]?.steps[0]).toEqual({ id: 'open', call: 'gt.search', args: {}, require: [], submit: 'manual' });
+  });
+
+  it('a step takes a tree of literals and references, requirements with the four predicates, and submit auto', () => {
+    const parsed = parse({
+      processes: [
+        process({
+          description: 'Labels the closed issues.',
+          steps: [
+            step(),
+            step({
+              id: 'label',
+              call: 'gt.set_labels',
+              submit: 'auto',
+              args: { ids: { from: 'open', items: 'id' }, labels: ['released', { input: 'milestone' }], deep: { n: 1, on: true, none: null } },
+              require: [
+                {
+                  code: 'issues_still_open',
+                  require: [
+                    { equals: [{ from: 'open', count: true }, { value: 0 }] },
+                    { present: { input: 'milestone' } },
+                    { absent: { from: 'open', value: 'owner' } },
+                    { in: { input: 'milestone' }, values: ['1.0'] },
+                    { equals: [{ from: 'label', targets: 'written' }, { from: 'open', items: 'id' }] },
+                  ],
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it.each([
+    ['21 steps', process({ steps: Array.from({ length: 21 }, (_, i) => step({ id: `s${String(i)}` })) })],
+    ['no steps', process({ steps: [] })],
+    ['an unknown process key', process({ trigger: 'cron' })],
+    ['an unknown step key', process({ steps: [step({ when: 'x' })] })],
+    ['submit: sometimes', process({ steps: [step({ submit: 'sometimes' })] })],
+    ['a step ID that is not an identifier', process({ steps: [step({ id: 'Has Space' })] })],
+    ['no title', process({ title: undefined })],
+    ['no input_schema', process({ input_schema: undefined })],
+    ['a requirement without predicates', process({ steps: [step({ require: [{ code: 'c', require: [] }] })] })],
+    ['a predicate outside the closed set', process({ steps: [step({ require: [{ code: 'c', require: [{ matches: { input: 'm' } }] }] })] })],
+    ['a predicate operand that is not a reference', process({ steps: [step({ require: [{ code: 'c', require: [{ present: { arg: 'm' } }] }] })] })],
+    ['found, which belongs to manifest checks only', process({ steps: [step({ require: [{ code: 'c', require: [{ found: 'x' }] }] })] })],
+  ])('refuses %s', (_name, bad) => {
+    expect(parse({ processes: [bad] }).success).toBe(false);
+  });
+
+  it('process_runs.expire_after_hours is a whole number of hours from 1 to 8760', () => {
+    expect(parse({ process_runs: { expire_after_hours: 48 } }).success).toBe(true);
+    expect(parse({ process_runs: {} }).success).toBe(true);
+    for (const bad of [0, 8761, 1.5, '48']) expect(parse({ process_runs: { expire_after_hours: bad } }).success, String(bad)).toBe(false);
+    expect(parse({ process_runs: { keep_days: 1 } }).success).toBe(false);
+  });
+});
+
+describe('PRC-3 the role key processes', () => {
+  it('a role lists the processes it may start; absent means none', () => {
+    const parsed = parse({ roles: [{ id: 'release_manager', grants: [], processes: ['release.close_milestone'] }, { id: 'viewer', grants: [] }] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.roles?.[0]?.processes).toEqual(['release.close_milestone']);
+    expect(parsed.data?.roles?.[1]?.processes).toBeUndefined();
+  });
+
+  it('refuses a process ID that is not an identifier', () => {
+    expect(parse({ roles: [{ id: 'r', grants: [], processes: ['Not An Id'] }] }).success).toBe(false);
+  });
+});
+
+describe('PRC-5 the operation key paging', () => {
+  it('none, or page arguments with a page size from 1 to 1000 that defaults to 100; in a configuration and in a preset', () => {
+    expect(parse({ operations: [operation({ connection: 'c', paging: 'none' })] }).success).toBe(true);
+    const paged = presetOperationSchema.safeParse(operation({ paging: { page_arg: 'page', page_size_arg: 'limit' } }));
+    expect(paged.success).toBe(true);
+    expect(paged.data?.paging).toEqual({ page_arg: 'page', page_size_arg: 'limit', page_size: 100 });
+    expect(presetOperationSchema.safeParse(operation({ paging: { page_arg: 'page', page_size_arg: 'limit', page_size: 1000 } })).success).toBe(true);
+  });
+
+  it.each([['a zero page size', { page_arg: 'p', page_size_arg: 's', page_size: 0 }], ['a page size over 1000', { page_arg: 'p', page_size_arg: 's', page_size: 1001 }], ['a missing page_size_arg', { page_arg: 'p' }], ['an unknown key', { page_arg: 'p', page_size_arg: 's', cursor_arg: 'c' }], ['another word', 'cursor']])('refuses %s', (_name, paging) => {
+    expect(presetOperationSchema.safeParse(operation({ paging })).success).toBe(false);
+  });
+});
+
+describe('NFR-18 versions of the additive keys', () => {
+  it('the configuration schema and the connector SDK are 1.5.0', () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe('1.5.0');
+    expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
+  });
+});

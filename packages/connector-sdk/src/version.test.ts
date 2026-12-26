@@ -58,13 +58,13 @@ describe('NFR-18 CONN-9 connector SDK 1.4.0 multipart call target', () => {
   });
 });
 
-describe('NFR-18 connector SDK 1.4.0', () => {
-  it('NFR-18 reports version 1.4.0', () => {
-    expect(CONNECTOR_SDK_VERSION).toBe('1.4.0');
+describe('NFR-18 connector SDK 1.5.0', () => {
+  it('NFR-18 reports version 1.5.0', () => {
+    expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
   });
   it('NFR-18 the connector SDK package version equals CONNECTOR_SDK_VERSION', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
-    expect(manifest.version).toBe('1.4.0');
+    expect(manifest.version).toBe('1.5.0');
     expect(manifest.version).toBe(CONNECTOR_SDK_VERSION);
   });
 });
