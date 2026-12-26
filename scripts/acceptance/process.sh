@@ -264,7 +264,8 @@ if [[ -n "$run" && -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targe
   "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
   pass run-waits "alice: $PROCESS $START_ARGS → run $run; steps deferred:read_done, defer:waiting on change-set $cs ($POLL_STATUS, targets $targets, hash $hash); Gitea unchanged"
 else
-  fail run-waits "start: ${started:0:600}; run: ${RUN:0:600}; change-set $cs status ${POLL_STATUS:-} targets '$targets'; Gitea $(gitea_labels "$ISSUES")"
+  fail run-waits "start: ${started:0:300}; run: $(json "$RUN" '.structuredContent'); change-set $cs status ${POLL_STATUS:-} targets '$targets'; Gitea $(gitea_labels "$ISSUES")"
+  compose logs --no-color worker api | grep -iE 'process|error|warn' | tail -30 | cut -c1-600
   restore_labels || true
   result
 fi
