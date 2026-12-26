@@ -65,7 +65,7 @@ interface Setup {
 
 /** alice's change-set of three items, `written` of them written, finished in `status` with its window open until UNTIL. */
 async function setup(o: Setup = {}) {
-  const repository = new InMemoryChangeSetRepository();
+  const repository = new InMemoryChangeSetRepository(undefined, undefined, { now: () => NOW });
   const event = { id: 'e0', actor: 'alice', action: 'changeset.transition' as const, outcome: 'ok' as const, correlationId: 'c0', details: {} };
   await repository.create(
     { id: ID, operation: OPERATION, connection: 'shop', requester: 'alice', args: { brand: 'acme' }, configHash: 'h', correlationId: 'c0', createdAt: NOW, expiresAt: UNTIL },
