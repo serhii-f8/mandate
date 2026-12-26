@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+// The operation profile for tracker presets (ADR 0078): the document, and what each tracker
+// preset's README says about it, compared with the preset's own operations.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PROFILE = 'docs/conventions/tracker-profile.md';
+const read = (path: string): string => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
+
+const OPERATIONS = ['issues.search', 'issues.get_many', 'issues.update_fields', 'issues.set_labels', 'issues.comment', 'milestones.search'] as const;
+
+/** The cells of the table rows of `text` whose first cell is a code span, keyed by that span. */
+function rows(text: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const line of text.split('\n')) {
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim());
+    const id = /^`([^`]+)`$/.exec(cells[0] ?? '')?.[1];
+    if (id !== undefined) out.set(id, cells.slice(1));
+  }
+  return out;
+}
+
+const codeSpans = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? '');
+
+/** The text of the section of `text` under the heading `## <title>`, up to the next `## `. */
+function section(text: string, title: string): string {
+  const start = text.indexOf(`\n## ${title}\n`);
+  if (start < 0) return '';
+  const rest = text.slice(start + title.length + 5);
+  const end = rest.indexOf('\n## ');
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+interface Operation {
+  id: string;
+  risk: string;
+  input_schema: { properties?: Record<string, unknown> };
+}
+
+function operationsOf(preset: string): Operation[] {
+  return (parse(read(`presets/${preset}/preset.yaml`)) as { operations: Operation[] }).operations;
+}
+
+describe('NFR-19 tracker profile', () => {
+  const profile = rows(section(read(PROFILE), 'Operations'));
+  const presets = codeSpans(section(read(PROFILE), 'Tracker presets'));
+
+  it('NFR-19 the profile names its six operations with risk and arguments', () => {
+    expect([...profile.keys()]).toEqual([...OPERATIONS]);
+    for (const [id, cells] of profile) {
+      expect(cells[0], id).toMatch(/^(read|write|write_opaque)$/);
+      expect(codeSpans(cells[1] ?? '').length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('NFR-19 the profile lists the tracker presets, and each is a shipped preset', () => {
+    expect(presets).toContain('gitea-issues');
+    for (const preset of presets) expect(existsSync(join(root, 'presets', preset, 'preset.yaml')), preset).toBe(true);
+  });
+
+  it('NFR-19 the README of every listed preset says, for each profile operation, conforms, differs or not offered', () => {
+    for (const preset of presets) {
+      const table = rows(section(read(`presets/${preset}/README.md`), 'Tracker profile'));
+      expect([...table.keys()], preset).toEqual([...OPERATIONS]);
+      for (const [id, cells] of table) expect(cells[0], `${preset} ${id}`).toMatch(/^(conforms|differs: .+|not offered)$/);
+    }
+  });
+
+  it('NFR-19 a row that says conforms or not offered agrees with preset.yaml', () => {
+    for (const preset of presets) {
+      const operations = new Map(operationsOf(preset).map((op) => [op.id, op]));
+      for (const [id, cells] of rows(section(read(`presets/${preset}/README.md`), 'Tracker profile'))) {
+        const operation = operations.get(id);
+        if (cells[0] === 'not offered') expect(operation, `${preset} ${id}`).toBeUndefined();
+        if (cells[0] !== 'conforms') continue;
+        expect(operation, `${preset} ${id}`).toBeDefined();
+        expect(operation?.risk, `${preset} ${id}`).toBe(profile.get(id)?.[0]);
+        const allowed = new Set([...codeSpans(profile.get(id)?.[1] ?? ''), 'scope']);
+        for (const argument of Object.keys(operation?.input_schema.properties ?? {})) expect(allowed.has(argument), `${preset} ${id} argument ${argument}`).toBe(true);
+      }
+    }
+  });
+});

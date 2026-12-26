@@ -14,6 +14,9 @@ in its own directory, and you change nothing else. The work is accepted when
 1. Read `docs/conventions/presets.md` (the binding rules, PSET-1 to PSET-13) and
    `docs/guide/presets.md`. Look up every configuration key you use in
    `docs/guide/configuration.md`. Do not rely on what you remember of the format.
+   When the system is an issue tracker, also read `docs/conventions/tracker-profile.md`: it fixes
+   the operation IDs and argument names to use, and the README section that says where the preset
+   conforms.
 2. Make sure you have three things. Ask once for whichever is missing:
    - the OpenAPI document of the system, as a file;
    - the operations wanted, in the user's words;

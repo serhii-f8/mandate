@@ -87,6 +87,23 @@ Gitea's `PUT …/labels` silently drops unknown names and ids, so the writer res
   with `[bug, triage]` shows as a change, writes, and the item ends `drift` (the verify read
   answers the sorted list). Sorted labels avoid this.
 
+## Tracker profile
+
+How this preset stands against the [operation profile for tracker presets](../../docs/conventions/tracker-profile.md).
+Version 1.x predates the profile and does not conform; conforming renames arguments, which is a
+2.0.
+
+| Profile operation | Status |
+| --- | --- |
+| `issues.search` | differs: scope is `owner` and `repo`, not `scope`; `limit` for `page_size`; no `milestone` and no `ids`; the field `number` for `id`; no `milestone`, `assignees` or `url` field |
+| `issues.get_many` | differs: `owner` and `repo`; `numbers` for `ids`; no `body` field |
+| `issues.update_fields` | differs: `owner` and `repo`; `numbers` for `ids`, or `with_labels`; `changes` has no `milestone` |
+| `issues.set_labels` | differs: `owner` and `repo`; `numbers` for `ids`, or `with_labels`; the labels are `changes.labels` |
+| `issues.comment` | differs: `owner` and `repo`; `number` for `id`; the text is `comment.body` |
+| `milestones.search` | not offered |
+
+`state` takes Gitea's values `open` and `closed`.
+
 ## Vendored spec and recordings
 
 `spec/gitea.swagger.json` is `GET /swagger.v1.json` of Gitea 28.3.0 filtered to the five endpoints

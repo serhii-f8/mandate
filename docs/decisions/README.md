@@ -73,3 +73,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0075](0075-file-arguments.md) | File arguments | 2026-11-23 |
 | [0076](0076-multipart-sending.md) | Multipart sending | 2026-11-23 |
 | [0077](0077-extension-kit-for-ai-coding-agents.md) | Extension kit for AI coding agents | 2026-12-26 |
+| [0078](0078-operation-profile-for-trackers.md) | Operation profile for tracker presets | 2026-12-26 |
