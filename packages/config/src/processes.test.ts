@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { diffConfigurations } from './diff.js';
+import { loadConfigurationSources, type LoadedConfiguration } from './load.js';
+
+const BASE = `version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Search issues.
+    upstream: { method: GET, path: /issues, query: { milestone: { arg: milestone }, state: { arg: state }, page: { arg: page }, limit: { arg: limit } }, response: { items: $, fields_from_arg: fields } }
+    input_schema:
+      type: object
+      properties: { milestone: { type: string }, state: { type: string }, page: { type: integer }, limit: { type: integer }, fields: { type: array, items: { type: string } } }
+      required: [fields]
+      additionalProperties: false
+    fields_arg: fields
+    paging: { page_arg: page, page_size_arg: limit }
+  - id: issues.unpaged
+    connection: tracker
+    risk: read
+    description: Search issues, paging not declared.
+    upstream: { method: GET, path: /unpaged }
+    input_schema: { type: object, properties: { state: { type: string } } }
+  - id: issues.comment
+    connection: tracker
+    risk: write_opaque
+    description: Comment on issues.
+    upstream: { method: POST, path: /comments }
+    input_schema: { type: object, properties: { ids: { type: array, items: { type: string } }, body: { type: string } }, required: [ids] }
+`;
+const ROLES = `roles:
+  - id: release_manager
+    grants:
+      - { operation: issues.search }
+      - { operation: issues.comment }
+    approval: { required: always, steps: [{ role: approver }] }
+    processes: [release.close]
+  - id: approver
+    grants: []
+`;
+const process = (steps: string, extra = '') => `processes:
+  - id: release.close
+    title: Close a release
+    input_schema: { type: object, properties: { milestone: { type: string } }, required: [milestone] }
+${extra}    steps:
+${steps}`;
+const GOOD_STEPS = `      - { id: open, call: issues.search, args: { milestone: { input: milestone }, state: open, fields: [id] } }
+      - id: comment
+        call: issues.comment
+        submit: auto
+        require:
+          - { code: nothing_open, require: [{ equals: [{ from: open, count: true }, { value: 0 }] }] }
+        args: { ids: { from: open, items: id }, body: Released. }
+      - { id: after, call: issues.search, args: { state: closed, fields: [id] }, require: [{ code: wrote, require: [{ present: { from: comment, targets: written } }] }] }
+`;
+
+async function load(...parts: string[]) {
+  return loadConfigurationSources([{ file: 'config.yaml', text: BASE + parts.join('') }]);
+}
+async function loaded(...parts: string[]): Promise<LoadedConfiguration> {
+  const result = await load(...parts);
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.configuration;
+}
+async function messages(...parts: string[]): Promise<string[]> {
+  const result = await load(...parts);
+  return result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`);
+}
+
+describe('PRC-1 loading processes', () => {
+  it('a valid process loads as a definition with its validator, and paging and run settings are read', async () => {
+    const config = await loaded(ROLES, process(GOOD_STEPS), 'process_runs: { expire_after_hours: 48 }\n');
+    const definition = config.processes.get('release.close');
+    expect(definition?.title).toBe('Close a release');
+    expect(definition?.steps.map((s) => [s.id, s.call, s.submit])).toEqual([['open', 'issues.search', 'manual'], ['comment', 'issues.comment', 'auto'], ['after', 'issues.search', 'manual']]);
+    expect(definition?.steps[1]?.args).toEqual({ ids: { from: 'open', items: 'id' }, body: 'Released.' });
+    expect(definition?.inputSchema).toMatchObject({ type: 'object', required: ['milestone'] });
+    expect(config.processValidators.get('release.close')?.({ milestone: '1.0' })).toEqual({ ok: true });
+    expect(config.processValidators.get('release.close')?.({}).ok).toBe(false);
+    expect(config.paging.get('issues.search')).toEqual({ pageArg: 'page', pageSizeArg: 'limit', pageSize: 100 });
+    expect(config.paging.has('issues.unpaged')).toBe(false);
+    expect(config.processRuns).toEqual({ expireAfterHours: 48 });
+  });
+
+  it('without the keys there are no processes and runs expire after 168 hours', async () => {
+    const config = await loaded();
+    expect(config.processes.size).toBe(0);
+    expect(config.processRuns).toEqual({ expireAfterHours: 168 });
+  });
+
+  it.each([
+    ['a duplicate process ID', process(GOOD_STEPS) + `  - { id: release.close, title: Again, input_schema: { type: object }, steps: [{ id: a, call: issues.unpaged }] }\n`, 'processes[1].id: duplicate ID'],
+    ['a process named like an operation', `processes:\n  - { id: issues.search, title: T, input_schema: { type: object }, steps: [{ id: a, call: issues.unpaged }] }\n`, 'processes[0].id: is the name of an operation or a built-in tool'],
+    ['a process named like a built-in tool', `processes:\n  - { id: get_changeset, title: T, input_schema: { type: object }, steps: [{ id: a, call: issues.unpaged }] }\n`, 'processes[0].id: is the name of an operation or a built-in tool'],
+    ['a duplicate step ID', process(`      - { id: a, call: issues.unpaged }\n      - { id: a, call: issues.unpaged }\n`), 'processes[0].steps[1].id: duplicate step ID'],
+    ['a call of an undefined operation', process(`      - { id: a, call: issues.gone }\n`), 'processes[0].steps[0].call: names an operation that is not defined'],
+    ['a reference to a later step', process(`      - { id: a, call: issues.unpaged, args: { state: { from: b, value: state } } }\n      - { id: b, call: issues.unpaged }\n`), 'processes[0].steps[0].args.state.from: refers to a step that is not before this one'],
+    ['a reference to the step itself', process(`      - { id: a, call: issues.unpaged, args: { state: { from: a, value: state } } }\n`), 'processes[0].steps[0].args.state.from: refers to a step that is not before this one'],
+    ['items of a write step', process(`      - { id: w, call: issues.comment, args: { ids: [x] } }\n      - { id: b, call: issues.comment, args: { ids: { from: w, items: id } } }\n`), 'processes[0].steps[1].args.ids.from: refers to a write step'],
+    ['targets of a read step', process(`      - { id: r, call: issues.search, args: { fields: [id] } }\n      - { id: b, call: issues.comment, args: { ids: { from: r, targets: written } } }\n`), 'processes[0].steps[1].args.ids.from: refers to a read step'],
+    ['items of a read without paging', process(`      - { id: r, call: issues.unpaged }\n      - { id: b, call: issues.comment, args: { ids: { from: r, items: id } } }\n`), 'processes[0].steps[1].args.ids.from: needs paging declared on operation issues.unpaged'],
+    ['a count of a read without paging, in a requirement', process(`      - { id: r, call: issues.unpaged }\n      - { id: b, call: issues.unpaged, require: [{ code: c, require: [{ equals: [{ from: r, count: true }, { value: 0 }] }] }] }\n`), 'processes[0].steps[1].require[0].require[0].equals[0].from: needs paging declared on operation issues.unpaged'],
+    ['a field the read does not request', process(`      - { id: r, call: issues.search, args: { fields: [id] } }\n      - { id: b, call: issues.comment, args: { ids: { from: r, items: number } } }\n`), 'processes[0].steps[1].args.ids.items: field number is not requested by step r'],
+    ['an input that is not in input_schema', process(`      - { id: a, call: issues.unpaged, args: { state: { input: status } } }\n`), 'processes[0].steps[0].args.state.input: is not a property of input_schema'],
+    ['an input_schema that is not an object', `processes:\n  - { id: p.one, title: T, input_schema: { type: array }, steps: [{ id: a, call: issues.unpaged }] }\n`, 'processes[0].input_schema'],
+    ['a reference nested in an array', process(`      - { id: b, call: issues.comment, args: { ids: [{ from: nowhere, value: id }] } }\n`), 'processes[0].steps[0].args.ids[0].from: refers to a step that is not before this one'],
+  ])('refuses %s', async (_name, yaml, expected) => {
+    const found = await messages(yaml);
+    expect(found.join('\n')).toContain(expected);
+  });
+
+  it('PRC-5 refuses paging that names an argument the operation does not have', async () => {
+    const yaml = BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: { page_arg: page, page_size_arg: per_page }');
+    const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);
+    expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[0].paging.page_size_arg: is not an argument of the operation');
+  });
+
+  it('PRC-5 refuses paging on an operation that is not a read', async () => {
+    const yaml = BASE.replace('    input_schema: { type: object, properties: { ids:', '    paging: none\n    input_schema: { type: object, properties: { ids:');
+    const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);
+    expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[2].paging: is for read operations');
+  });
+
+  it('process_runs may be set in one document only', async () => {
+    const result = await loadConfigurationSources([
+      { file: 'a.yaml', text: BASE + 'process_runs: { expire_after_hours: 1 }\n' },
+      { file: 'b.yaml', text: 'version: 1\nprocess_runs: { expire_after_hours: 2 }\n' },
+    ]);
+    expect(result.ok ? '' : result.issues.map((i) => i.message).join('\n')).toContain('may be set in one document only');
+  });
+
+  it('MCP-2 an operation named get_process_run or cancel_process_run stops loading', async () => {
+    for (const name of ['get_process_run', 'cancel_process_run']) {
+      const result = await loadConfigurationSources([{ file: 'config.yaml', text: BASE.replace('id: issues.unpaged', `id: ${name}`) }]);
+      expect(result.ok ? '' : result.issues.map((i) => i.message).join('\n'), name).toContain('is reserved for a built-in tool');
+    }
+  });
+});
+
+describe('PRC-3 granting processes to roles', () => {
+  it('a role lists the processes it may start', async () => {
+    const config = await loaded(ROLES, process(GOOD_STEPS));
+    expect([...(config.processGrants.get('release_manager') ?? [])]).toEqual(['release.close']);
+    expect(config.processGrants.has('approver')).toBe(false);
+  });
+
+  it('refuses a role that names a process that is not defined', async () => {
+    expect((await messages(ROLES)).join('\n')).toContain('roles[0].processes[0]: names a process that is not defined');
+  });
+
+  it('a role may be granted a process without one of its operations: the start decides (PRC-4)', async () => {
+    const roles = ROLES.replace('      - { operation: issues.comment }\n', '');
+    expect((await load(roles, process(GOOD_STEPS))).ok).toBe(true);
+  });
+});
+
+describe('CFG-2 processes in the configuration diff', () => {
+  it('lists an added, a changed and a removed process', async () => {
+    const none = await loaded(ROLES.replace('    processes: [release.close]\n', ''));
+    const one = await loaded(ROLES, process(GOOD_STEPS));
+    const changed = await loaded(ROLES, process(GOOD_STEPS).replace('Close a release', 'Close the release'));
+    const pick = (a: LoadedConfiguration, b: LoadedConfiguration) => diffConfigurations(a, b).changes.filter((c) => c.kind === 'process');
+    expect(pick(none, one)).toEqual([{ kind: 'process', id: 'release.close', change: 'added', keys: [] }]);
+    expect(pick(one, changed)).toEqual([{ kind: 'process', id: 'release.close', change: 'changed', keys: ['title'] }]);
+    expect(pick(one, none)).toEqual([{ kind: 'process', id: 'release.close', change: 'removed', keys: [] }]);
+  });
+});

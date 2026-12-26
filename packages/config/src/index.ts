@@ -70,3 +70,5 @@ export { isRevisionFilePath, loadConfigurationFiles, MAX_REVISION_PATH, revision
 export { diffConfigurations, diffCounts, formatDiff, type ConfigDiff, type EntityChange, type EntityKind } from './diff.js';
 export { CONFIG_POLL_INTERVAL_MS, startConfigurationSync, type ConfigurationSync, type ConfigurationSyncOptions } from './sync.js';
 export { configurationProbe, probeWithin, readinessStatus, type Probe, type ReadinessReport } from './readiness.js';
+export { type OperationPaging, type ProcessRunSettings } from './processes.js';
+export { type PagingConfig, type ProcessConfig } from './process-schema.js';

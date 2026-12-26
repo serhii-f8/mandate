@@ -3,7 +3,7 @@
 import { canonicalJson } from '@mandate/core';
 import type { LoadedConfiguration } from './load.js';
 
-export type EntityKind = 'connection' | 'operation' | 'role' | 'service_account' | 'notification' | 'preset' | 'disabled' | 'setting';
+export type EntityKind = 'connection' | 'operation' | 'role' | 'service_account' | 'notification' | 'preset' | 'process' | 'disabled' | 'setting';
 
 export interface EntityChange {
   readonly kind: EntityKind;
@@ -19,7 +19,7 @@ export interface ConfigDiff {
   readonly changes: readonly EntityChange[];
 }
 
-const KIND_ORDER: readonly EntityKind[] = ['connection', 'operation', 'role', 'service_account', 'notification', 'preset', 'disabled', 'setting'];
+const KIND_ORDER: readonly EntityKind[] = ['connection', 'operation', 'role', 'service_account', 'notification', 'preset', 'process', 'disabled', 'setting'];
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -74,6 +74,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
   };
 
   for (const connection of configuration.connections) put('connection', connection.id, connection);
+  for (const process of configuration.processes.values()) put('process', process.id, process);
   for (const operation of configuration.policy.operations) {
     put('operation', operation.id, { ...operation, binding: configuration.bindings.get(operation.id) });
   }
@@ -82,6 +83,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
     put('role', role.id, {
       ...role,
       limits: configuration.limits.get(role.id),
+      processes: configuration.processGrants.get(role.id),
       approval: configuration.approval.get(role.id),
       // POL-5: a grant's own approval rule is part of the role it belongs to.
       grant_approval: grantApprovalOf(configuration, role.id),

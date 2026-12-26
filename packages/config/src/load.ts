@@ -10,10 +10,12 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { CodeOperation, ConnectionSettings, CredentialScheme, SpecIssue, ToolListOutcome, UpstreamResolver } from '@mandate/connector-sdk';
-import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type RoleApprovalRule, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
+import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type RoleApprovalRule, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
 import { createSchemaCompiler, type ArgumentValidator } from './argument-validators.js';
 import { toFileSettings } from './files.js';
 import { pathToString, type ConfigIssue } from './issues.js';
+import { checkProcesses, toProcessRunSettings, type OperationPaging, type ProcessRunSettings } from './processes.js';
+import type { ProcessConfig } from './process-schema.js';
 import { checkManifests, DEFAULT_EXPIRE_AFTER_HOURS, DEFAULT_FAILURE_THRESHOLD, DEFAULT_ITEMS_PER_WORKFLOW_RUN, DEFAULT_ROLLBACK_WINDOW_HOURS } from './manifest.js';
 import { bindPresetParams, readSpecFile, resolvePreset, withPath, type LoadedPreset } from './presets.js';
 import { isParamNode, type PresetParamValue } from './preset-params.js';
@@ -55,6 +57,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   'review_changeset',
   'create_plan',
   'list_staged_files',
+  'get_process_run',
+  'cancel_process_run',
 ];
 
 export type { OperationBinding };
@@ -126,6 +130,16 @@ export interface LoadedConfiguration {
   readonly rateLimits: RateLimits;
   /** OPS-8: effective file staging settings; defaults filled key by key. */
   readonly files: FileSettings;
+  /** PRC-1: the declared processes by ID. */
+  readonly processes: ReadonlyMap<string, ProcessDefinition>;
+  /** The validator of each process's `input_schema`, by process ID. */
+  readonly processValidators: ReadonlyMap<string, ArgumentValidator>;
+  /** PRC-3: role ID → the processes it may start. */
+  readonly processGrants: ReadonlyMap<string, ReadonlySet<string>>;
+  /** PRC-5: how each enabled read operation that declares it pages. */
+  readonly paging: ReadonlyMap<string, OperationPaging>;
+  /** PRC-7. */
+  readonly processRuns: ProcessRunSettings;
   /** SEC-1, AUD-6: role IDs with view_audit: true. */
   readonly auditViewers: ReadonlySet<string>;
   /** AUD-4: union of every loaded manifest's sensitive_fields (presets included). */
@@ -247,7 +261,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   }
   if (issues.length > 0) return { ok: false, issues };
 
-  const collect = <T>(key: 'connections' | 'operations' | 'roles' | 'role_mapping' | 'service_accounts' | 'presets' | 'notifications' | 'overrides') =>
+  const collect = <T>(key: 'connections' | 'operations' | 'roles' | 'role_mapping' | 'service_accounts' | 'presets' | 'notifications' | 'overrides' | 'processes') =>
     documents.flatMap(({ source, doc }) =>
       ((doc[key] ?? []) as T[]).map((value, index): Located<T> => ({ value, source, path: [key, index] })),
     );
@@ -259,6 +273,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const presets = collect<PresetConfig>('presets');
   const notifications = collect<NotificationConfig>('notifications');
   const overrides = collect<OverrideConfig>('overrides');
+  const processConfigs = collect<ProcessConfig>('processes');
 
   const indexById = <L extends Located<{ id: string }>>(items: readonly L[]): Map<string, L> => {
     const byId = new Map<string, L>();
@@ -299,6 +314,14 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     else at(source, ['files'], `may be set in one document only; first set in ${filesBlock.source.file}`);
   }
   const fileSettings = toFileSettings(filesBlock?.value);
+
+  // PRC-7: process run settings come from at most one document.
+  let processRunsBlock: Located<NonNullable<ConfigDocument['process_runs']>> | undefined;
+  for (const { source, doc } of documents) {
+    if (doc.process_runs === undefined) continue;
+    if (processRunsBlock === undefined) processRunsBlock = { value: doc.process_runs, source, path: ['process_runs'] };
+    else at(source, ['process_runs'], `may be set in one document only; first set in ${processRunsBlock.source.file}`);
+  }
 
   const connectionById = indexById(connections);
   const roleById = indexById(roles);
@@ -531,6 +554,17 @@ export async function loadConfigurationSources(sources: readonly { file: string;
 
   // Manifests (OPS-2, OPS-3, OPS-4): need the registry's enabled operations and final schemas.
   checkManifests({ all: registry.all, operationsIncomplete, at });
+
+  // Processes (PRC-1..3) and paging (PRC-5): need the registry too.
+  const processPass = checkProcesses({
+    processes: processConfigs,
+    roles,
+    operations: registry.all,
+    operationsIncomplete,
+    reserved: new Set(options.reservedToolNames ?? BUILTIN_TOOL_NAMES),
+    compile,
+    at,
+  });
 
   // Connection tests (CONN-7): a read operation of the same connection, with valid args.
   const connectionTests = new Map<string, { operation: string; args: Readonly<Record<string, unknown>> }>();
@@ -825,6 +859,11 @@ export async function loadConfigurationSources(sources: readonly { file: string;
         unauthenticatedPerMinute: rateLimitsBlock?.value.unauthenticated_per_minute ?? DEFAULT_RATE_LIMITS.unauthenticatedPerMinute,
       },
       files: fileSettings,
+      processes: processPass.processes,
+      processValidators: processPass.processValidators,
+      processGrants: processPass.processGrants,
+      paging: processPass.paging,
+      processRuns: toProcessRunSettings(processRunsBlock?.value),
       auditViewers: new Set(roles.filter(({ value }) => value.view_audit).map(({ value }) => value.id)),
       sensitiveFields: new Set([...registry.all.values()].flatMap((op) => op.located.value.manifest?.sensitive_fields ?? [])),
       changesets: {
