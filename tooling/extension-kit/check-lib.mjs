@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yaml';
 
 const LOCKFILE = 'pnpm-lock.yaml';
+const CONTRACT_TEST = 'test/contract.unit.test.ts';
 const SCRIPTS = ['typecheck', 'lint', 'test'];
 /** Keywords whose value is a list of schemas, a map of schemas, or one schema. */
 const SCHEMA_LISTS = ['anyOf', 'oneOf', 'allOf', 'prefixItems'];
@@ -208,6 +209,7 @@ export function runCheck({ root, dir, base, exec, out }) {
   if (baseCommit.stdout.trim() === exec('git', ['rev-parse', 'HEAD']).stdout.trim()) {
     out(`note: base ${base} is HEAD; only uncommitted changes are checked for scope (PSET-11)`);
   }
+  out('note: files ignored by git are not checked for scope (PSET-11)');
 
   let failed = false;
   /** @param {string} step @param {readonly string[]} findings @param {string} [suffix] */
@@ -229,6 +231,9 @@ export function runCheck({ root, dir, base, exec, out }) {
     schemas = [`${presetFile}: cannot be read as YAML (PSET-4)`];
   }
   report('schemas', schemas);
+
+  // The test step passes with no test file at all, so the contract test's presence is checked here.
+  report('contract', existsSync(join(abs, CONTRACT_TEST)) ? [] : [`${dir}/${CONTRACT_TEST} is missing (PSET-9)`]);
 
   const changed = [...diff.stdout.split('\0').filter((p) => p !== ''), ...parsePorcelainZ(status.stdout)];
   report('scope', scopeViolations(changed, dir), ' (PSET-11)');

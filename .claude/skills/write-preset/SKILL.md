@@ -47,6 +47,9 @@ in its own directory, and you change nothing else. The work is accepted when
 4. **Write the contract test and the recordings first**, one recording per operation, and run the
    test to see it fail (PSET-9). When there is no sandbox, write the recordings by hand from the
    spec and say so in the README. Never put a token, a real host or real data in them (PSET-7).
+   An opaque write gets its forward case by sending it once through the adapter
+   (`createOpenApiAdapter().callOnce`) and comparing the request with the recording, as
+   `presets/gitea-issues/test/contract.unit.test.ts` does for `issues.comment`.
    The test helpers assume a bearer token. For another scheme pass your own credential, whose
    `open` returns the secret fields that `packages/connector-sdk/src/credentials.ts` lists for the
    scheme: `{ ref: 'contract-token', scheme: 'api_key', open: () => Promise.resolve({ key: FAKE_TOKEN }) }`.

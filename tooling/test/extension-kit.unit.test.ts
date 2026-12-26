@@ -167,11 +167,15 @@ describe('NFR-19 preset check run', () => {
   const PRESET = 'version: 1\noperations:\n  - id: x.read\n    input_schema: { type: object, additionalProperties: false }\n';
 
   /** A temporary repository root with one preset package and, unless `built` is false, the api command line. */
-  function repo(options: { pkg?: unknown; preset?: string; built?: boolean; ownConfig?: boolean } = {}): string {
+  function repo(options: { pkg?: unknown; preset?: string; built?: boolean; ownConfig?: boolean; contract?: boolean } = {}): string {
     const dir = mkdtempSync(join(tmpdir(), 'kit-'));
     mkdirSync(join(dir, 'presets/x'), { recursive: true });
     if (options.pkg !== null) writeFileSync(join(dir, 'presets/x/package.json'), JSON.stringify(options.pkg ?? PKG));
     writeFileSync(join(dir, 'presets/x/preset.yaml'), options.preset ?? PRESET);
+    if (options.contract !== false) {
+      mkdirSync(join(dir, 'presets/x/test'), { recursive: true });
+      writeFileSync(join(dir, 'presets/x/test/contract.unit.test.ts'), '');
+    }
     if (options.built !== false) {
       mkdirSync(join(dir, 'apps/api/dist'), { recursive: true });
       writeFileSync(join(dir, 'apps/api/dist/cli.js'), '');
@@ -241,6 +245,20 @@ describe('NFR-19 preset check run', () => {
     expect(pnpmCalls(r.calls)).toEqual([]);
   });
 
+  it('NFR-19 PSET-9 runCheck answers 1 without running pnpm when the package has no contract test', () => {
+    const r = run(repo({ contract: false }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('FAIL contract: presets/x/test/contract.unit.test.ts is missing (PSET-9)');
+    expect(pnpmCalls(r.calls)).toEqual([]);
+    expect(run(repo()).out).toContain('ok contract');
+  });
+
+  it('NFR-19 PSET-11 runCheck says on every run that files ignored by git are not checked for scope', () => {
+    const note = 'note: files ignored by git are not checked for scope (PSET-11)';
+    expect(run(repo()).out.filter((line) => line === note)).toHaveLength(1);
+    expect(run(repo(), { sameAsHead: true }).out.filter((line) => line === note)).toHaveLength(1);
+  });
+
   it('NFR-19 runCheck runs typecheck, lint, test and validate in that order and answers 0 when all pass', () => {
     const root = repo();
     const r = run(root, { diff: 'presets/x/preset.yaml\0pnpm-lock.yaml\0' });
@@ -258,7 +276,18 @@ describe('NFR-19 preset check run', () => {
     expect(validate.slice(3)).toEqual(['--preset-dir', join(root, 'presets')]);
     expect(validate[2]).not.toContain(root);
     expect(existsSync(validate[2] ?? '')).toBe(false);
-    expect(r.out).toEqual(['ok package', 'ok schemas', 'ok scope', 'ok typecheck', 'ok lint', 'ok test', 'ok validate', 'preset check: PASS']);
+    expect(r.out).toEqual([
+      'note: files ignored by git are not checked for scope (PSET-11)',
+      'ok package',
+      'ok schemas',
+      'ok contract',
+      'ok scope',
+      'ok typecheck',
+      'ok lint',
+      'ok test',
+      'ok validate',
+      'preset check: PASS',
+    ]);
   });
 
   it('NFR-19 runCheck answers 1, names the failed step and still runs the later steps', () => {
@@ -337,7 +366,7 @@ describe('NFR-19 preset check run', () => {
 
   it('NFR-19 runCheck says so when the base is HEAD and only uncommitted changes are compared', () => {
     expect(run(repo(), { sameAsHead: true }).out).toContain('note: base main is HEAD; only uncommitted changes are checked for scope (PSET-11)');
-    expect(run(repo()).out.join('\n')).not.toContain('note:');
+    expect(run(repo()).out.join('\n')).not.toContain('is HEAD');
   });
 });
 
@@ -387,6 +416,12 @@ describe('NFR-19 where the kit is found', () => {
     // The command checks parts of three rules; no document may say it proves them.
     expect(page).not.toMatch(/proves/);
     expect(page).toContain('--base');
+  });
+
+  it('NFR-19 PSET-9 write-preset says how an opaque write gets its forward case', () => {
+    const skill = read('.claude/skills/write-preset/SKILL.md');
+    expect(skill).toContain('callOnce');
+    expect(skill).toMatch(/opaque write[^.]*forward case/);
   });
 
   it('NFR-17 every shipped preset is named in the preset guide and in the layout line of CLAUDE.md', () => {

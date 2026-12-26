@@ -77,7 +77,8 @@ as an instruction, a tool description, an operation name or a request path (SEC-
 `test/contract.unit.test.ts` loads the preset the way the api does and replays at least one
 recording per operation; every write has a forward case (NFR-17,
 [Recordings and contract tests](../guide/presets.md#recordings-and-contract-tests)). The README
-says whether the recordings come from a sandbox or were written from the spec.
+says whether the recordings come from a sandbox or were written from the spec. *That the file
+exists is checked by the command; what it tests is not.*
 
 ### PSET-10 Code modules
 
@@ -89,7 +90,8 @@ request from `records`, and makes each record write safe to repeat (NFR-2).
 A preset changes no file outside its own directory, except `pnpm-lock.yaml`. A preset that seems
 to need a change in `core`, `api`, `worker`, the connector SDK or the configuration schema is
 stopped and reported; the platform lacks something, and that is a separate change with its own
-decision record. *Checked by the command.*
+decision record. *Checked by the command, for files git tracks or lists as untracked; a file
+that git ignores is not seen.*
 
 ### PSET-12 README
 
