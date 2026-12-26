@@ -156,6 +156,8 @@ export interface ChangeSetRecord {
   readonly verificationUntil?: Date;
   /** CS-9: the plan this change-set is a step of, and its 1-based step; absent outside a plan. */
   readonly plan?: { readonly id: string; readonly step: number };
+  /** PRC-6: the process run this change-set is a write step of, and the step's ID; never together with `plan`. */
+  readonly processRun?: { readonly id: string; readonly step: string };
 }
 
 export interface ChangeItemRecord {

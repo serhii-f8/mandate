@@ -11,4 +11,6 @@ export type {
   ProcessStep,
   StepResult,
 } from './model.js';
+export type { ProcessRunRepository, RunStepChange } from './ports.js';
+export { processAuditEvent, runAllowsRollback, stepOutcomeOf, STOP_CODES, type ProcessRun, type RunStarter, type RunStatus, type RunStep, type RunStepState, type StepStatus, type StopCode } from './run.js';
 export { asReference, failedRequirement, referencedFields, resolveArgs, stepReferences, type ResolveContext, type Resolved } from './references.js';

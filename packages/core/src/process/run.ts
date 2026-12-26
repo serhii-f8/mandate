@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+/**
+ * A run of a declared process (PRC-7, ADR 0080): one row per run and one per step. A write step
+ * is an ordinary change-set; the run only records which one and waits for it.
+ */
+import type { AuditEventInput } from '../audit.js';
+import type { ChangeSetStatus } from '../changeset/model.js';
+import type { ProcessDefinition, StepResult } from './model.js';
+
+export type RunStatus = 'running' | 'completed' | 'stopped' | 'cancelled';
+
+/** Why a run stopped (PRC-7). A closed set: an answer and an audit row carry one of these, never free text. */
+export const STOP_CODES = [
+  /** A write step's change-set ended in any state but `completed`. */
+  'step_not_completed',
+  'policy_denied',
+  'invalid_arguments',
+  'requirement_failed',
+  /** A read answered part of a list, or more than a run may hold. */
+  'read_truncated',
+  'read_failed',
+  /** The step's operation is not in the active configuration, or is disabled. */
+  'operation_missing',
+  'preparation_failed',
+  'expired',
+] as const;
+export type StopCode = (typeof STOP_CODES)[number];
+
+export type StepStatus = 'pending' | 'read_done' | 'skipped_empty' | 'waiting' | 'completed' | 'stopped';
+
+/** Who started the run. Every step is authorized as this caller, with the configuration of that moment (PRC-4). */
+export interface RunStarter {
+  readonly subject: string;
+  readonly groups: readonly string[];
+  readonly clientId?: string;
+}
+
+export interface ProcessRun {
+  readonly id: string;
+  readonly processId: string;
+  /** The definition as it was when the run started; a later configuration does not change a run's steps. */
+  readonly definition: ProcessDefinition;
+  readonly starter: RunStarter;
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly configHash: string;
+  readonly correlationId: string;
+  readonly status: RunStatus;
+  readonly stopCode?: StopCode;
+  readonly cancelRequested: boolean;
+  readonly createdAt: Date;
+  /** The last time a step changed; expiry counts from here. */
+  readonly progressedAt: Date;
+}
+
+export interface RunStep {
+  readonly runId: string;
+  readonly stepId: string;
+  /** 0-based position in the definition. */
+  readonly position: number;
+  readonly status: StepStatus;
+  /** The change-set of a write step, once it exists; after an exclusion, the derived one. */
+  readonly changesetId?: string;
+  /** What later steps may refer to: referenced fields of a read, written target IDs of a write. */
+  readonly result?: StepResult;
+  /** The requirement code or refusal reason of a stopped step. */
+  readonly code?: string;
+}
+
+/**
+ * What a write step's change-set means for its run: only `completed` lets the run go on
+ * (no item failed and none unconfirmed, as for a plan step, EXE-13). Everything that can still
+ * move toward it waits; every other state stops the run.
+ */
+export function stepOutcomeOf(status: ChangeSetStatus): 'wait' | 'completed' | 'stopped' {
+  switch (status) {
+    case 'completed':
+      return 'completed';
+    case 'preparing':
+    case 'prepared':
+    case 'pending_approval':
+    case 'approved':
+    case 'executing':
+      return 'wait';
+    default:
+      return 'stopped';
+  }
+}
+
+export interface RunStepState {
+  readonly stepId: string;
+  readonly position: number;
+  readonly status: ChangeSetStatus;
+  readonly written: number;
+}
+
+/**
+ * PRC-8: the rule of a plan (CS-9), over the write steps of a run. A later step blocks the
+ * rollback of an earlier one while it is `executing` or `rolling_back`, or when it wrote items
+ * and is not `rolled_back`. A step that is not among `steps` is refused.
+ */
+export function runAllowsRollback(step: string, steps: readonly RunStepState[]): boolean {
+  const own = steps.find((s) => s.stepId === step);
+  if (own === undefined) return false;
+  return steps.every(
+    (s) => s.position <= own.position || (s.status !== 'executing' && s.status !== 'rolling_back' && (s.written === 0 || s.status === 'rolled_back')),
+  );
+}
+
+/** PRC-9: an audit event of a run. Details are IDs, codes and counts; never an input or an argument value (SEC-3). */
+export function processAuditEvent(input: {
+  readonly id: string;
+  readonly action: 'process.started' | 'process.step' | 'process.ended';
+  readonly actor: string;
+  readonly clientId?: string;
+  readonly runId: string;
+  readonly processId: string;
+  readonly correlationId: string;
+  readonly changesetId?: string;
+  readonly details: Readonly<Record<string, string | number | boolean>>;
+}): AuditEventInput {
+  return {
+    id: input.id,
+    actor: input.actor,
+    ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
+    action: input.action,
+    subject: input.processId,
+    outcome: 'ok',
+    correlationId: input.correlationId,
+    ...(input.changesetId === undefined ? {} : { changesetId: input.changesetId }),
+    details: { run_id: input.runId, ...input.details },
+  };
+}

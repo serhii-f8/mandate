@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import type { AuditEventInput } from '../audit.js';
+import type { ProcessRun, RunStatus, RunStep, StepStatus, StopCode } from './run.js';
+
+/** What a step becomes; its run, ID and position do not change. */
+export type RunStepChange = Omit<RunStep, 'runId' | 'stepId' | 'position'>;
+
+/**
+ * Storage of runs (PRC-7). Every state change is written with its audit event in one
+ * transaction. An ID that is not a UUID is "not found", never an error.
+ */
+export interface ProcessRunRepository {
+  /** Stores the run with one `pending` step per step of its definition. */
+  create(run: ProcessRun, audit: AuditEventInput): Promise<void>;
+  get(id: string): Promise<ProcessRun | undefined>;
+  /** In position order. */
+  steps(id: string): Promise<readonly RunStep[]>;
+  /** The run and step a change-set belongs to, if any. */
+  ofChangeSet(changesetId: string): Promise<{ readonly runId: string; readonly stepId: string } | undefined>;
+  /**
+   * Compare-and-set on the step's status, only while the run is `running`; undefined when another
+   * writer was first or the run ended. Marks progress on the run.
+   */
+  recordStep(runId: string, stepId: string, from: readonly StepStatus[], next: RunStepChange, audit: AuditEventInput): Promise<RunStep | undefined>;
+  /** Ends a running run; false when it had already ended (nothing is written then). */
+  end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean>;
+  requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'>;
+  /** IDs of running runs without progress since `before`, oldest first. */
+  expired(before: Date, limit: number): Promise<readonly string[]>;
+}

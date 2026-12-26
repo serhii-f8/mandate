@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { AUDIT_ACTIONS } from '../audit.js';
+import type { ChangeSetStatus } from '../changeset/model.js';
+import { processAuditEvent, runAllowsRollback, stepOutcomeOf, STOP_CODES } from './run.js';
+
+describe('PRC-7 stepOutcomeOf', () => {
+  const expected: Record<ChangeSetStatus, 'wait' | 'completed' | 'stopped'> = {
+    preparing: 'wait',
+    prepared: 'wait',
+    pending_approval: 'wait',
+    approved: 'wait',
+    executing: 'wait',
+    completed: 'completed',
+    completed_with_errors: 'stopped',
+    failed: 'stopped',
+    rejected: 'stopped',
+    expired: 'stopped',
+    cancelled: 'stopped',
+    rolling_back: 'stopped',
+    rolled_back: 'stopped',
+  };
+  it.each(Object.entries(expected) as [ChangeSetStatus, string][])('%s is %s', (status, outcome) => {
+    expect(stepOutcomeOf(status)).toBe(outcome);
+  });
+
+  it('PRC-7 the stop codes are the closed set of the specification', () => {
+    expect([...STOP_CODES]).toEqual(['step_not_completed', 'policy_denied', 'invalid_arguments', 'requirement_failed', 'read_truncated', 'read_failed', 'operation_missing', 'preparation_failed', 'expired']);
+  });
+});
+
+describe('PRC-8 rollback order inside a run', () => {
+  const step = (stepId: string, position: number, status: ChangeSetStatus, written: number) => ({ stepId, position, status, written });
+
+  it('PRC-8 a later step with writes blocks rollback of an earlier one', () => {
+    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'completed', 1)])).toBe(false);
+  });
+  it('PRC-8 a later step that is rolled back no longer blocks', () => {
+    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'rolled_back', 1)])).toBe(true);
+  });
+  it('PRC-8 a later step that is executing or rolling back blocks, whatever it wrote', () => {
+    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'executing', 0)])).toBe(false);
+    expect(runAllowsRollback('a', [step('a', 0, 'completed', 3), step('b', 2, 'rolling_back', 1)])).toBe(false);
+  });
+  it('PRC-8 a later step that wrote nothing, and an earlier step, do not block', () => {
+    expect(runAllowsRollback('b', [step('a', 0, 'completed', 3), step('b', 2, 'completed', 1), step('c', 4, 'failed', 0)])).toBe(true);
+  });
+  it('PRC-8 a step that is not of the run is refused', () => {
+    expect(runAllowsRollback('x', [step('a', 0, 'completed', 3)])).toBe(false);
+  });
+});
+
+describe('PRC-9 process audit events', () => {
+  it('PRC-9 a process audit event holds IDs and codes only', () => {
+    const event = processAuditEvent({ id: 'e1', action: 'process.ended', actor: 'alice', runId: 'r1', processId: 'release.close', correlationId: 'c1', details: { status: 'stopped', stop_code: 'requirement_failed', step: 'closed' } });
+    expect(event).toEqual({ id: 'e1', actor: 'alice', action: 'process.ended', subject: 'release.close', outcome: 'ok', correlationId: 'c1', details: { run_id: 'r1', status: 'stopped', stop_code: 'requirement_failed', step: 'closed' } });
+  });
+  it('PRC-9 a client ID is carried when the starter has one', () => {
+    expect(processAuditEvent({ id: 'e1', action: 'process.started', actor: 'service:bot', clientId: 'bot', runId: 'r1', processId: 'p', correlationId: 'c1', details: { steps: 2 } }).clientId).toBe('bot');
+  });
+  it('PRC-9 the three actions are audit actions', () => {
+    for (const action of ['process.started', 'process.step', 'process.ended']) expect(AUDIT_ACTIONS).toContain(action);
+  });
+});
