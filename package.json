@@ -18,7 +18,8 @@
     "test:e2e": "turbo run test:e2e --concurrency=1",
     "ci": "bash scripts/ci.sh",
     "mandate-config": "node packages/config/dist/cli.js",
-    "mandate": "node apps/api/dist/cli.js"
+    "mandate": "node apps/api/dist/cli.js",
+    "preset:check": "node tooling/extension-kit/check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
