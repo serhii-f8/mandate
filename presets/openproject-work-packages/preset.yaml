@@ -107,7 +107,7 @@ operations:
       code: get_issues
       response: { fields_from_arg: fields }
 
-  - id: milestones.search
+  - id: issues.milestones
     risk: read
     title: List versions
     description: >-

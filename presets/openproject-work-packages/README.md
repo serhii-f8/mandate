@@ -49,7 +49,7 @@ checks it from the repository.
 | --- | --- | --- | --- |
 | `issues.search` | read | `fields`; optional `scope`, `q`, `state` (a status name), `milestone` (a version name), `page` (default 1), `page_size` (1-100, default 20) | code `search_issues`: `GET /api/v3/work_packages` with filters, after `GET /api/v3/statuses` when `state` is given and a version list when `milestone` is given |
 | `issues.get_many` | read | `ids` (1-50 decimal strings), `fields`; optional `scope` | code `get_issues`: one `GET /api/v3/work_packages/{id}` per ID |
-| `milestones.search` | read | `fields`; optional `scope`, `state` (`open`, `locked`, `closed`) | code `search_milestones`: `GET /api/v3/projects/{scope}/versions`, or `GET /api/v3/versions` without a scope |
+| `issues.milestones` | read | `fields`; optional `scope`, `state` (`open`, `locked`, `closed`) | code `search_milestones`: `GET /api/v3/projects/{scope}/versions`, or `GET /api/v3/versions` without a scope |
 | `issues.update_fields` | write | `scope`, `ids` (1-500 decimal strings), `changes` (`title`, `state`, `milestone`; at least one) | code `update_fields`: per work package `GET /api/v3/work_packages/{id}`, then `PATCH /api/v3/work_packages/{id}` |
 | `issues.comment` | write_opaque | `id` (a decimal string), `body`; optional `scope` | code `comment`: `POST /api/v3/work_packages/{id}/activities`, sent once; with a `scope`, after `GET /api/v3/work_packages/{id}` |
 
@@ -71,7 +71,7 @@ checks it from the repository.
   OpenProject 17.9 has `New`, `In specification`, `Specified`, `Confirmed`, `To be scheduled`,
   `Scheduled`, `In progress`, `Developed`, `In testing`, `Tested`, `Test failed`, `Closed`,
   `On hold` and `Rejected`. For a version it is `open`, `locked` or `closed`.
-- **`milestone`** is the exact name of a version, the `title` that `milestones.search` returns, or
+- **`milestone`** is the exact name of a version, the `title` that `issues.milestones` returns, or
   null when the work package has none. OpenProject 17.9 lets a work package have several target
   versions. Then `milestone` is the list of their names, as `milestones` is (`["1.0", "1.1"]`): a
   value that is neither a name nor null, so such a work package never reads as one without a
@@ -94,7 +94,7 @@ checks it from the repository.
   the filter to the subject.
 - `issues.get_many` leaves out an ID that does not exist, that the token cannot see, or whose work
   package belongs to another project than `scope`.
-- `milestones.search` with a `scope` returns the versions the project can use, which includes
+- `issues.milestones` with a `scope` returns the versions the project can use, which includes
   versions other projects share with it.
 
 The preset declares no parameters (`preset_params`).
@@ -117,7 +117,7 @@ roles:
     grants:
       - { operation: issues.search, scope: { scope: ['42'] } }
       - { operation: issues.get_many, scope: { scope: ['42'] } }
-      - { operation: milestones.search, scope: { scope: ['42'] } }
+      - { operation: issues.milestones, scope: { scope: ['42'] } }
       - { operation: issues.update_fields, scope: { scope: ['42'] } }
       - { operation: issues.comment, scope: { scope: ['42'] } }
     approval:
@@ -140,7 +140,7 @@ How this preset stands against the [operation profile for tracker presets](../..
 | `issues.update_fields` | conforms |
 | `issues.set_labels` | not offered |
 | `issues.comment` | conforms |
-| `milestones.search` | conforms |
+| `issues.milestones` | conforms |
 
 - What the two reads are without: OpenProject has no labels, so there is no `labels` argument and
   no `labels` field. Its API gives no link to the work package's page that the code could return
@@ -150,7 +150,7 @@ How this preset stands against the [operation profile for tracker presets](../..
 - `scope` is required on `issues.update_fields`, the write with a manifest, and optional elsewhere.
 - `state` and `milestone` are names, in the arguments and in the fields: `issues.search` with
   `milestone: "1.0"` finds what `issues.update_fields` with `changes.milestone: "1.0"` wrote, and
-  `"1.0"` is a `title` of `milestones.search`. The one value outside that: the field `milestone`
+  `"1.0"` is a `title` of `issues.milestones`. The one value outside that: the field `milestone`
   of a work package with several target versions is the list of their names, because OpenProject
   then has no single milestone to name.
 - Beyond the profile, a work package has the fields `milestones` and `scope`.

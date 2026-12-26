@@ -26,14 +26,14 @@ const FAKE_TOKEN = 'contract-test-only-token';
 const RISKS = {
   'issues.search': 'read',
   'issues.get_many': 'read',
-  'milestones.search': 'read',
+  'issues.milestones': 'read',
   'issues.update_fields': 'write',
   'issues.comment': 'write_opaque',
 } as const;
 const CODE = {
   'issues.search': ['search_issues', 'read'],
   'issues.get_many': ['get_issues', 'read'],
-  'milestones.search': ['search_milestones', 'read'],
+  'issues.milestones': ['search_milestones', 'read'],
   'issues.update_fields': ['update_fields', 'write'],
   'issues.comment': ['comment', 'call'],
 } as const;
@@ -51,7 +51,7 @@ const LOCK = '$lockVersion';
 const credential: CredentialSource = { ref: 'openproject-token', scheme: 'bearer', open: () => Promise.resolve({ token: FAKE_TOKEN }) };
 
 type RecordedRequest = RecordedExchange['request'];
-type ReadOperation = 'issues.search' | 'issues.get_many' | 'milestones.search';
+type ReadOperation = 'issues.search' | 'issues.get_many' | 'issues.milestones';
 
 /** A read case of test/cases.json: the call, the requests the preset must send for it, and what comes back. */
 interface ReadCase {
@@ -98,7 +98,7 @@ function withPlaceholder(request: RecordedRequest): RecordedRequest {
 }
 
 /** The preset bound to connection `openproject` (CONN-8); `extra` is appended to the configuration. */
-async function loadPreset(baseUrl: string, extra?: string): Promise<LoadedConfiguration> {
+async function loadPreset(baseUrl: string, extra?: string, operationPrefix?: string): Promise<LoadedConfiguration> {
   const yaml = presetConnectionYaml({
     presetId: 'openproject-work-packages',
     package: '@mandate/openproject-work-packages',
@@ -106,6 +106,7 @@ async function loadPreset(baseUrl: string, extra?: string): Promise<LoadedConfig
     connectionId: 'openproject',
     baseUrl,
     credentialRef: 'openproject-token',
+    ...(operationPrefix === undefined ? {} : { operationPrefix }),
     ...(extra === undefined ? {} : { extra }),
   });
   const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }], {
@@ -182,6 +183,15 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     }
   });
 
+  it('NFR-19 CONN-8 the preset loads bound with an operation_prefix: what follows the first segment of each operation ID is unique, so the prefix yields five operations', async () => {
+    const prefixed = await loadPreset(UNBOUND, undefined, 'op');
+    expect(prefixed.policy.operations.map((o) => o.id).sort()).toEqual(['op.comment', 'op.get_many', 'op.milestones', 'op.search', 'op.update_fields']);
+    for (const id of ['op.search', 'op.get_many', 'op.milestones', 'op.update_fields', 'op.comment']) expect(prefixed.bindings.get(id), id).toMatchObject({ kind: 'code' });
+    // References inside the preset follow the prefix.
+    expect(prefixed.policy.operations.find((o) => o.id === 'op.update_fields')?.manifest?.readBefore.operation).toBe('op.get_many');
+    expect(prefixed.connectionTests.get('openproject')?.operation).toBe('op.search');
+  });
+
   it('NFR-17 CONN-7 the connection test of the preset is a search for one work package of any project', () => {
     expect(config.connectionTests.get('openproject')).toEqual({ operation: 'issues.search', args: { fields: ['id'], page_size: 1 } });
     expect(readCase('search-connection-test').args).toEqual({ fields: ['id'], page_size: 1 });
@@ -218,7 +228,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
         grants: [
           { operation: 'issues.search', scope },
           { operation: 'issues.get_many', scope },
-          { operation: 'milestones.search', scope },
+          { operation: 'issues.milestones', scope },
           { operation: 'issues.update_fields', scope },
           { operation: 'issues.comment', scope },
         ],
@@ -280,7 +290,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       'issues.update_fields': 'conforms',
       'issues.set_labels': 'not offered',
       'issues.comment': 'conforms',
-      'milestones.search': 'conforms',
+      'issues.milestones': 'conforms',
     });
     // `scope` may be required on a write that has a manifest, and is optional everywhere else.
     for (const op of config.policy.operations) {
@@ -347,7 +357,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     expect(getMany?.({ fields: ['id'] }).ok).toBe(false);
     expect(getMany?.({ ids: ['38'] }).ok).toBe(false);
 
-    const milestones = config.validators.get('milestones.search');
+    const milestones = config.validators.get('issues.milestones');
     expect(milestones?.({ fields: ['id', 'title', 'state', 'due_on'] }).ok).toBe(true);
     expect(milestones?.({ scope: '3', state: 'locked', fields: ['id'] }).ok).toBe(true);
     expect(milestones?.({ state: 'opened', fields: ['id'] }).ok).toBe(false);
@@ -531,7 +541,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       for (const c of WRITE_CASES) expect((await recorded(`write/${c.name}`)).map((e) => withPlaceholder(e.request)), c.name).toEqual(c.steps);
       for (const c of OBSERVATION_CASES) expect((await recorded(`observed/${c.name}`)).map((e) => withPlaceholder(e.request)), c.name).toEqual(c.steps);
       // Every operation has a case; every write has a forward case.
-      expect([...new Set(READ_CASES.map((c) => c.operation))].sort()).toEqual(['issues.get_many', 'issues.search', 'milestones.search']);
+      expect([...new Set(READ_CASES.map((c) => c.operation))].sort()).toEqual(['issues.get_many', 'issues.milestones', 'issues.search']);
     });
 
     it.each(READ_CASES)('NFR-17 $operation $name: sends the recorded requests in order and maps what OpenProject answered', async (c) => {
