@@ -60,5 +60,5 @@ export type StepResult =
   | { readonly kind: 'list'; readonly items: readonly Readonly<Record<string, unknown>>[] }
   | { readonly kind: 'record'; readonly value: Readonly<Record<string, unknown>> }
   | { readonly kind: 'write'; readonly written: readonly string[] }
-  /** The step was skipped because a list it depends on was empty. */
+  /** The step was skipped because a list it depends on was empty. A later step that takes a list from it is skipped too; no requirement over it holds. */
   | { readonly kind: 'skipped' };

@@ -10,7 +10,7 @@
 import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessReference } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
 import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig } from './process-schema.js';
-import { propertiesOf, type RegisteredOperation } from './registry.js';
+import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
 import { pathToString } from './issues.js';
 import type { Located } from './registry.js';
 import type { SourceDocument } from './yaml-source.js';
@@ -65,6 +65,32 @@ function templateReferences(template: unknown, path: readonly PropertyKey[], int
   else if (typeof template === 'object' && template !== null) for (const [key, child] of Object.entries(template)) templateReferences(child, [...path, key], into);
 }
 
+/**
+ * What the configuration alone can tell about a step's arguments: a name the operation does not
+ * have, a required argument that is not given, and, when no argument is a reference, the whole
+ * of them against the operation's input schema. Arguments with references are validated when the
+ * step is reached, like any call's.
+ */
+function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<string, unknown>>, literal: boolean, source: SourceDocument, path: readonly PropertyKey[], at: At): void {
+  const schema = op.definition.inputSchema;
+  const id = op.definition.id;
+  let reported = false;
+  if (schema.additionalProperties === false) {
+    const properties = propertiesOf(schema);
+    for (const key of Object.keys(args)) {
+      if (properties.has(key)) continue;
+      at(source, [...path, key], `is not an argument of operation ${id}`);
+      reported = true;
+    }
+  }
+  for (const required of Array.isArray(schema.required) ? (schema.required as unknown[]) : []) {
+    if (typeof required !== 'string' || Object.hasOwn(args, required)) continue;
+    at(source, path, `lacks the required argument ${required} of operation ${id}`);
+    reported = true;
+  }
+  if (literal && !reported && op.validator?.(args).ok === false) at(source, path, `do not match the input_schema of operation ${id}`);
+}
+
 export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const { at, operations } = input;
 
@@ -113,6 +139,7 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
       }
     }
     const inputs = propertiesOf(process.input_schema);
+    const requiredInputs = new Set(Array.isArray(process.input_schema.required) ? (process.input_schema.required as unknown[]).filter((r): r is string => typeof r === 'string') : []);
 
     const before = new Map<string, { readonly kind: 'read' | 'write'; readonly operation: RegisteredOperation; readonly fields?: ReadonlySet<string> }>();
     const seen = new Set<string>();
@@ -128,6 +155,8 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
 
       const refs: { ref: ProcessReference; path: readonly PropertyKey[] }[] = [];
       templateReferences(step.args, [...sPath, 'args'], refs);
+      const argReferences = refs.length;
+      if (op?.enabled === true && op.schemaKnown) checkStepArguments(op, step.args, argReferences === 0, source, [...sPath, 'args'], at);
       step.require.forEach((requirement, r) => {
         requirement.require.forEach((predicate, p) => {
           const pPath = [...sPath, 'require', r, 'require', p];
@@ -142,34 +171,43 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
         });
       });
 
-      for (const { ref, path: rPath } of refs) {
+      refs.forEach(({ ref, path: rPath }, refIndex) => {
         if ('input' in ref) {
           if (!inputs.has(ref.input)) at(source, [...rPath, 'input'], 'is not a property of input_schema');
-          continue;
+          // An argument is never dropped: what it takes must always be given (PRC-2). A requirement may ask whether an optional input is present.
+          else if (refIndex < argReferences && !requiredInputs.has(ref.input)) at(source, [...rPath, 'input'], 'must be a required property of input_schema');
+          return;
         }
         const target = before.get(ref.from);
         if (target === undefined) {
           // An earlier step whose operation is unknown was reported at its `call`.
           if (!seen.has(ref.from) || ref.from === step.id) at(source, [...rPath, 'from'], 'refers to a step that is not before this one');
-          continue;
+          return;
         }
         if ('targets' in ref) {
           if (target.kind !== 'write') at(source, [...rPath, 'from'], 'refers to a read step');
-          continue;
+          return;
         }
         if (target.kind !== 'read') {
           at(source, [...rPath, 'from'], 'refers to a write step');
-          continue;
+          return;
+        }
+        // An operation that declares paging answers a list; `value` is for a single record.
+        if ('value' in ref && target.operation.located.value.paging !== undefined) {
+          at(source, [...rPath, 'from'], 'refers to a list read');
+          return;
         }
         // A process must not act on part of a list as if it were all of it (PRC-5).
         if (('items' in ref || 'count' in ref) && target.operation.located.value.paging === undefined) {
           at(source, [...rPath, 'from'], `needs paging declared on operation ${target.operation.definition.id}`);
         }
         const field = 'items' in ref ? ref.items : 'value' in ref ? ref.value : undefined;
-        if (field !== undefined && target.fields !== undefined && !target.fields.has(field)) {
-          at(source, [...rPath, 'items' in ref ? 'items' : 'value'], `field ${field} is not requested by step ${ref.from}`);
-        }
-      }
+        if (field === undefined) return;
+        const fieldPath = [...rPath, 'items' in ref ? 'items' : 'value'];
+        const closed = closedFieldNames(target.operation.definition);
+        if (closed !== undefined && !closed.has(field)) at(source, fieldPath, `field ${field} is not a field of operation ${target.operation.definition.id}`);
+        else if (target.fields !== undefined && !target.fields.has(field)) at(source, fieldPath, `field ${field} is not requested by step ${ref.from}`);
+      });
 
       if (op !== undefined) {
         const kind = op.definition.risk === 'read' ? 'read' : 'write';

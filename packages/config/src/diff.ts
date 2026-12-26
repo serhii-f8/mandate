@@ -76,7 +76,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
   for (const connection of configuration.connections) put('connection', connection.id, connection);
   for (const process of configuration.processes.values()) put('process', process.id, process);
   for (const operation of configuration.policy.operations) {
-    put('operation', operation.id, { ...operation, binding: configuration.bindings.get(operation.id) });
+    put('operation', operation.id, { ...operation, binding: configuration.bindings.get(operation.id), paging: configuration.paging.get(operation.id) });
   }
   for (const role of configuration.policy.roles) {
     const mapping = configuration.policy.roleMapping.filter((entry) => entry.roles.includes(role.id)).map((entry) => entry.group).sort(byCodeUnit);
@@ -102,6 +102,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
   put('setting', 'changesets', configuration.changesets);
   put('setting', 'audit', configuration.audit);
   put('setting', 'rate_limits', configuration.rateLimits);
+  put('setting', 'process_runs', configuration.processRuns);
   put('setting', 'files', configuration.files);
   return kinds;
 }

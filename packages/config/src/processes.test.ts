@@ -20,6 +20,14 @@ operations:
       additionalProperties: false
     fields_arg: fields
     paging: { page_arg: page, page_size_arg: limit }
+  - id: issues.closed_fields
+    connection: tracker
+    risk: read
+    description: Search issues, closed field list.
+    upstream: { method: GET, path: /closed, response: { items: $, fields_from_arg: fields } }
+    input_schema: { type: object, properties: { fields: { type: array, items: { type: string, enum: [id, title] } } }, required: [fields] }
+    fields_arg: fields
+    paging: none
   - id: issues.unpaged
     connection: tracker
     risk: read
@@ -107,6 +115,12 @@ describe('PRC-1 loading processes', () => {
     ['a count of a read without paging, in a requirement', process(`      - { id: r, call: issues.unpaged }\n      - { id: b, call: issues.unpaged, require: [{ code: c, require: [{ equals: [{ from: r, count: true }, { value: 0 }] }] }] }\n`), 'processes[0].steps[1].require[0].require[0].equals[0].from: needs paging declared on operation issues.unpaged'],
     ['a field the read does not request', process(`      - { id: r, call: issues.search, args: { fields: [id] } }\n      - { id: b, call: issues.comment, args: { ids: { from: r, items: number } } }\n`), 'processes[0].steps[1].args.ids.items: field number is not requested by step r'],
     ['an input that is not in input_schema', process(`      - { id: a, call: issues.unpaged, args: { state: { input: status } } }\n`), 'processes[0].steps[0].args.state.input: is not a property of input_schema'],
+    ['an argument taken from an input that is not required', process(`      - { id: a, call: issues.unpaged, args: { state: { input: status } } }\n`).replace('properties: { milestone: { type: string } }', 'properties: { milestone: { type: string }, status: { type: string } }'), 'processes[0].steps[0].args.state.input: must be a required property of input_schema'],
+    ['a value taken from a list read', process(`      - { id: r, call: issues.search, args: { fields: [id] } }\n      - { id: b, call: issues.unpaged, args: { state: { from: r, value: id } } }\n`), 'processes[0].steps[1].args.state.from: refers to a list read'],
+    ['an argument the operation does not have', process(`      - { id: r, call: issues.search, args: { fields: [id], bogus: 1 } }\n`), "processes[0].steps[0].args.bogus: is not an argument of operation issues.search"],
+    ['a missing required argument', process(`      - { id: r, call: issues.search, args: { state: open } }\n`), "processes[0].steps[0].args: lacks the required argument fields of operation issues.search"],
+    ['literal arguments the operation refuses', process(`      - { id: r, call: issues.search, args: { fields: [id], page: first } }\n`), "processes[0].steps[0].args: do not match the input_schema of operation issues.search"],
+    ['a field outside the closed list of the read', process(`      - { id: r, call: issues.closed_fields, args: { fields: { from: zero, items: id } } }\n      - { id: b, call: issues.comment, args: { ids: { from: r, items: nosuch } } }\n`).replace('    steps:\n', '    steps:\n      - { id: zero, call: issues.search, args: { fields: [id] } }\n'), 'field nosuch is not a field of operation issues.closed_fields'],
     ['an input_schema that is not an object', `processes:\n  - { id: p.one, title: T, input_schema: { type: array }, steps: [{ id: a, call: issues.unpaged }] }\n`, 'processes[0].input_schema'],
     ['a reference nested in an array', process(`      - { id: b, call: issues.comment, args: { ids: [{ from: nowhere, value: id }] } }\n`), 'processes[0].steps[0].args.ids[0].from: refers to a step that is not before this one'],
   ])('refuses %s', async (_name, yaml, expected) => {
@@ -123,7 +137,7 @@ describe('PRC-1 loading processes', () => {
   it('PRC-5 refuses paging on an operation that is not a read', async () => {
     const yaml = BASE.replace('    input_schema: { type: object, properties: { ids:', '    paging: none\n    input_schema: { type: object, properties: { ids:');
     const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);
-    expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[2].paging: is for read operations');
+    expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[3].paging: is for read operations');
   });
 
   it('process_runs may be set in one document only', async () => {
@@ -159,6 +173,24 @@ describe('PRC-3 granting processes to roles', () => {
   });
 });
 
+describe('PRC-2 an optional input', () => {
+  it('may be used in a requirement, where absent is a meaning of its own', async () => {
+    const yaml = process(`      - { id: a, call: issues.unpaged, require: [{ code: no_status, require: [{ present: { input: status } }] }] }\n`).replace('properties: { milestone: { type: string } }', 'properties: { milestone: { type: string }, status: { type: string } }');
+    expect(await messages(yaml)).toEqual([]);
+  });
+});
+
+describe('CFG-2 paging and run settings in the configuration diff', () => {
+  it('lists a changed paging declaration on its operation and a changed process_runs setting', async () => {
+    const before = await loaded();
+    const paging = await loadConfigurationSources([{ file: 'config.yaml', text: BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: none') }]);
+    if (!paging.ok) throw new Error(JSON.stringify(paging.issues));
+    expect(diffConfigurations(before, paging.configuration).changes).toEqual([{ kind: 'operation', id: 'issues.search', change: 'changed', keys: ['paging'] }]);
+    const runs = await loaded('process_runs: { expire_after_hours: 1 }\n');
+    expect(diffConfigurations(before, runs).changes).toEqual([{ kind: 'setting', id: 'process_runs', change: 'changed', keys: ['expireAfterHours'] }]);
+  });
+});
+
 describe('CFG-2 processes in the configuration diff', () => {
   it('lists an added, a changed and a removed process', async () => {
     const none = await loaded(ROLES.replace('    processes: [release.close]\n', ''));
@@ -168,5 +200,17 @@ describe('CFG-2 processes in the configuration diff', () => {
     expect(pick(none, one)).toEqual([{ kind: 'process', id: 'release.close', change: 'added', keys: [] }]);
     expect(pick(one, changed)).toEqual([{ kind: 'process', id: 'release.close', change: 'changed', keys: ['title'] }]);
     expect(pick(one, none)).toEqual([{ kind: 'process', id: 'release.close', change: 'removed', keys: [] }]);
+  });
+});
+
+describe('NFR-17 the process example of the configuration guide', () => {
+  it('loads as written', async () => {
+    const { readFileSync } = await import('node:fs');
+    const guide = readFileSync(new URL('../../../docs/guide/configuration.md', import.meta.url), 'utf8');
+    const section = guide.slice(guide.indexOf('### `processes`'), guide.indexOf('### `process_runs`'));
+    const yaml = /```yaml\n([\s\S]*?)```/.exec(section)?.[1];
+    expect(yaml).toContain('processes:');
+    const result = await loadConfigurationSources([{ file: 'guide.yaml', text: yaml ?? '' }]);
+    expect(result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([]);
   });
 });

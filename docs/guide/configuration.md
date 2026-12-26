@@ -385,7 +385,6 @@ no scope value could match.
 | `approval.required` | `always`, `never`, `above_threshold` | none | |
 | `approval.record_threshold` | integer | none | At least 1; required with, and only with, `above_threshold` |
 | `approval.steps` | list of `{ role }` | none | 1-5 steps; each role must exist |
-| `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
 | `approval.step_up_max_age_seconds` | integer | none | 30-3600 |
 | `approval.allow_widget` | boolean | `false` | Approve from the in-chat widget |
 | `approval.field_rules` | list | none | 1-20 entries, first match wins; each has `fields` (at least 1) and the keys above except `field_rules`. Needs `fields_arg` on the write operations the role's rule covers; where an operation's fields argument is closed (`additionalProperties: false` or `items.enum`), each name must be one of its fields. A field rule starts from its own defaults: `allow_widget` and `step_up_max_age_seconds` are not inherited from the rule it replaces |
@@ -394,6 +393,7 @@ no scope value could match.
 | `view_audit` | boolean | `false` | Read the audit trail and export |
 | `notify.approval_requests` | list of notification IDs | `[]` | Told when an approval step of this role becomes current |
 | `notify.results` | list of notification IDs | `[]` | Told of results |
+| `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
 
 ```yaml
 roles:
@@ -541,20 +541,65 @@ anything else is a literal:
 
 | Reference | Value |
 | --- | --- |
-| `{ input: <name> }` | A process input. An optional input that was not given leaves the argument out |
+| `{ input: <name> }` | A process input. In `args` it must be a required property of `input_schema`: an argument is never left out. A requirement may ask whether an optional input is `present` |
 | `{ from: <read step>, items: <field> }` | The list of that field over the step's items |
 | `{ from: <read step>, value: <field> }` | That field of a single-record read |
 | `{ from: <read step>, count: true }` | The number of items |
 | `{ from: <write step>, targets: written }` | The target IDs that step wrote |
+
+The loader also checks a step's arguments against the operation: a name the operation does not
+have, a required argument that is missing and, when no argument is a reference, all of them
+against its input schema. A step whose list is empty is skipped, and so is a later step that takes
+a list from it; no requirement over a skipped step holds, so a guard that did not run stops the
+run.
+
+No shipped preset declares `paging` yet, and `overrides` cannot add it, so the items or the count
+of a preset's read cannot be used in a process until its preset declares it.
 
 A predicate is `{ present: <reference> }`, `{ absent: <reference> }`,
 `{ equals: [<reference>, <reference> or { value: <literal> }] }` or
 `{ in: <reference>, values: [<literal>, ...] }`.
 
 ```yaml
+version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: 'https://tracker.example.test/api', credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Issues of a milestone in one state.
+    upstream:
+      method: GET
+      path: /issues
+      query: { milestone: { arg: milestone }, state: { arg: state }, page: { arg: page }, limit: { arg: limit } }
+      response: { items: $, fields_from_arg: fields }
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [milestone, state, fields]
+      properties:
+        milestone: { type: string, maxLength: 100 }
+        state: { type: string, enum: [open, closed] }
+        fields: { type: array, maxItems: 2, items: { type: string, enum: [id, title] } }
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+    fields_arg: fields
+    paging: { page_arg: page, page_size_arg: limit }
+  - id: issues.mark_released
+    connection: tracker
+    risk: write_opaque
+    description: Mark issues as released.
+    upstream: { method: POST, path: /issues/mark-released }
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties: { ids: { type: array, maxItems: 5000, items: { type: string, maxLength: 64 } } }
 processes:
   - id: release.close_milestone
     title: Close a release milestone
+    description: Marks the closed issues of a milestone as released, once none is open.
     input_schema:
       type: object
       additionalProperties: false
@@ -562,18 +607,18 @@ processes:
       properties: { milestone: { type: string, maxLength: 100 } }
     steps:
       - id: open
-        call: gt.search
+        call: issues.search
         args: { milestone: { input: milestone }, state: open, fields: [id] }
       - id: closed
-        call: gt.search
+        call: issues.search
         require:
           - code: issues_still_open
             require: [{ equals: [{ from: open, count: true }, { value: 0 }] }]
         args: { milestone: { input: milestone }, state: closed, fields: [id] }
-      - id: label
-        call: gt.set_labels
+      - id: mark
+        call: issues.mark_released
         submit: auto
-        args: { ids: { from: closed, items: id }, labels: [released] }
+        args: { ids: { from: closed, items: id } }
 ```
 
 `mandate config explain --process <id> --groups <g,...>` says whether those groups may start it.

@@ -61,10 +61,17 @@ follows.
   so that the release that adds them breaks no configuration a second time.
 - A configuration can declare a process that nothing runs yet. `validate`, `diff` and `explain`
   treat it fully, so it can be reviewed before runs exist.
-- An optional process input that was not given leaves its argument out. It cannot be used inside
-  a list.
-- The check that a read step requests a referenced field works only when the step names its
-  fields as a literal list.
+- An argument is never left out: an input used in `args` must be required. An earlier form
+  dropped the argument of an optional input that was not given; the review showed that this turns
+  a missing filter into "everything", for a read and for the write that follows it.
+- A step whose list is empty is skipped, and so is a later step that takes a list from it. No
+  requirement over a skipped step holds, so a guard that did not run stops the run instead of
+  passing.
+- The check that a read step requests a referenced field uses the operation's closed field list
+  when it has one, and otherwise works only when the step names its fields as a literal list.
+- No shipped preset declares `paging`, and `overrides` cannot add it. Until a preset declares it
+  (a minor version of the preset, with `"sdk": "^1.5.0"`), a process can take the items or the
+  count only of a read operation the configuration itself declares.
 
 ## Verified
 

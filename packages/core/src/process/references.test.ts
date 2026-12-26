@@ -47,15 +47,15 @@ describe('PRC-2 the closed set of references', () => {
     expect(resolveArgs({ n: { from: 'open', count: true } }, ctx({ open: EMPTY }))).toEqual({ ok: true, args: { n: 0 }, empty: false });
   });
 
-  it('a skipped step gives an empty list and a count of zero, and no value', () => {
+  it('a skipped step gives an empty list in arguments, so what depends on it is skipped too; it has no count and no value', () => {
     expect(resolveArgs({ from: 's', items: 'id' }, ctx({ s: SKIPPED }))).toEqual({ ok: true, args: [], empty: true });
     expect(resolveArgs({ from: 's', targets: 'written' }, ctx({ s: SKIPPED }))).toEqual({ ok: true, args: [], empty: true });
-    expect(resolveArgs({ from: 's', count: true }, ctx({ s: SKIPPED }))).toEqual({ ok: true, args: 0, empty: false });
+    expect(resolveArgs({ from: 's', count: true }, ctx({ s: SKIPPED }))).toEqual({ ok: false, code: 'reference_unresolved', step: 's' });
     expect(resolveArgs({ from: 's', value: 'id' }, ctx({ s: SKIPPED }))).toEqual({ ok: false, code: 'reference_unresolved', step: 's' });
   });
 
-  it('an optional input that was not given leaves its property out, and is unresolved anywhere else', () => {
-    expect(resolveArgs({ state: 'open', assignee: { input: 'assignee' } }, ctx())).toEqual({ ok: true, args: { state: 'open' }, empty: false });
+  it('an input that was not given is unresolved in arguments: a filter is never dropped silently', () => {
+    expect(resolveArgs({ state: 'open', assignee: { input: 'assignee' } }, ctx())).toEqual({ ok: false, code: 'reference_unresolved' });
     expect(resolveArgs([{ input: 'assignee' }], ctx())).toEqual({ ok: false, code: 'reference_unresolved' });
     expect(resolveArgs({ input: 'assignee' }, ctx())).toEqual({ ok: false, code: 'reference_unresolved' });
   });
@@ -106,6 +106,19 @@ describe('PRC-2 requirements over references', () => {
     expect(failedRequirement(req([{ equals: [{ from: 'closed', count: true }, { from: 'closed', count: true }] }]), ctx(results))).toBeUndefined();
     expect(failedRequirement(req([{ in: { input: 'milestone' }, values: ['1.0', '1.1'] }]), ctx(results))).toBeUndefined();
     expect(failedRequirement(req([{ in: { input: 'milestone' }, values: ['2.0'] }]), ctx(results))).toBe('issues_still_open');
+  });
+
+  it('a requirement over a step that was skipped never holds: a guard that did not run guards nothing', () => {
+    const skipped = { guard: SKIPPED };
+    for (const predicate of [
+      { equals: [{ from: 'guard', count: true }, { value: 0 }] as const },
+      { present: { from: 'guard', items: 'id' } },
+      { absent: { from: 'guard', items: 'id' } },
+      { present: { from: 'guard', targets: 'written' as const } },
+      { absent: { from: 'guard', value: 'id' } },
+    ]) {
+      expect(failedRequirement(req([predicate]), ctx(skipped)), JSON.stringify(predicate)).toBe('issues_still_open');
+    }
   });
 
   it('fails closed on a reference that cannot be resolved, for every predicate', () => {
