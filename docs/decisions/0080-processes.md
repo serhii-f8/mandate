@@ -131,3 +131,16 @@ package pass; `pnpm test:int` passes (db 382, adapters 35, worker 354); `pnpm te
 showed the new hash, although the holder appends that row afterwards; it failed in two full runs
 under load and now waits for the row.
 
+
+2026-12-27, visibility and proof (UI-8, PRC-10): a run's input and the results of its steps are
+cleared in the transaction that ends it, and a run is never deleted, because its change-sets
+refer to it and have no retention period. The run's page is served to the starter and to audit
+viewers only. The preset `@mandate/gitea-issues` 1.1.0 declares paging on `issues.search`; it is
+the first shipped preset a process can count a read of. `bash scripts/acceptance/process.sh`
+passed on the composed stack against the Gitea sandbox (Gitea 28.3.0): `triage.defer` started by
+one user, its write step approved by another on the page and executed, the labels of five issues
+checked in Gitea, a second run stopped by its requirement, the step rolled back to the seeded
+labels, a third run cancelled, the run's page 200 for the starter and 404 for the approver, and
+the run's audit rows under one correlation ID without an input value. In Docker: worker
+integration 354 of 354, database integration 384, end-to-end 393 passed and the same 2 Keycloak
+tests (AUTH-8) failed as on the base branch.
