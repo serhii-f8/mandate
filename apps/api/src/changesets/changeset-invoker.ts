@@ -10,8 +10,6 @@
  */
 import type { LoadedConfiguration } from '@mandate/config';
 import {
-  changesetTransitionEvent,
-  createChangeSet,
   changesetKind,
   isOpaque,
   preparationErrorResult,
@@ -27,6 +25,7 @@ import {
   type TaskRepository,
   type WorkflowStarter,
 } from '@mandate/core';
+import { openChangeSet } from '@mandate/upstream';
 import { deriveTaskState } from '../mcp/tasks/task-state.js';
 import { riskNotSupportedResult } from '../upstream/risk-not-supported.js';
 import { expiredDuringPreparationAnswer, fileRefusalResult, isFileRefusal, preparationErrorAnswer, preparedAnswer, preparingAnswer } from './results.js';
@@ -79,56 +78,37 @@ export class ChangeSetInvoker implements OperationInvoker {
     const { configuration, repository, correlationId } = this.deps;
     const base: Details = { operation: operation.id, connection: operation.connection };
 
-    const created = await createChangeSet(
-      { repository, newId: this.deps.newId, now: this.deps.now, ...(this.deps.files === undefined ? {} : { files: this.deps.files.store }) },
+    let withId: Details = base;
+    const opened = await openChangeSet(
+      { repository, starter: this.deps.starter, newId: this.deps.newId, now: this.deps.now, ...(this.deps.files === undefined ? {} : { files: this.deps.files.store }) },
       {
+        configuration,
         operation,
         args,
         caller,
         correlationId,
-        configHash: configuration.hash,
-        expireAfterHours: configuration.changesets.expireAfterHours,
+        onCreated: (created) => {
+          withId = { ...base, changesetId: created.id };
+          // On the tool.call row from here on, even if the start or the task write throws (AUD-1).
+          report?.(withId);
+        },
       },
     );
-    if (!created.ok) {
-      if (isFileRefusal(created.code)) {
-        // CS-10: the path and the code only; the file's name never leaves (SEC-1, SEC-3).
-        const pointer = created.pointer ?? '';
-        return { ...fileRefusalResult(created.code, pointer, this.deps.files?.publicUrl), auditDetails: { ...base, errorCode: created.code, pointer } };
-      }
-      return { ...preparationErrorResult(operation.id, created.code), auditDetails: { ...base, errorCode: created.code } };
-    }
-    const { changeset } = created;
-    const withId: Details = { ...base, changesetId: changeset.id };
-    // On the tool.call row from here on, even if the start or the task write throws (AUD-1).
-    report?.(withId);
-
-    try {
-      await this.deps.starter.start(changeset.id);
-    } catch {
-      // The start's error stays out of results and audit (SEC-3): only the fixed code.
-      const marked = await repository.completePreparation(
-        changeset.id,
-        { status: 'failed', errorCode: 'executor_unavailable' },
-        changesetTransitionEvent({
-          id: this.deps.newId(),
-          actor: 'system',
-          changeset,
-          from: 'preparing',
-          to: 'failed',
-          correlationId,
-          details: { errorCode: 'executor_unavailable' },
-        }),
-      );
-      // A lost compare-and-set means the workflow did start and moved the change-set on (for
-      // example, the start timed out after the server accepted it): carry on as a started call.
-      if (marked !== undefined) {
+    if (!opened.ok) {
+      if (opened.changeset !== undefined) {
         return {
-          ...preparationErrorResult(operation.id, 'executor_unavailable', changeset.id),
+          ...preparationErrorResult(operation.id, 'executor_unavailable', opened.changeset.id),
           auditDetails: { ...withId, errorCode: 'executor_unavailable' },
         };
       }
+      if (isFileRefusal(opened.code)) {
+        // CS-10: the path and the code only; the file's name never leaves (SEC-1, SEC-3).
+        const pointer = opened.pointer ?? '';
+        return { ...fileRefusalResult(opened.code, pointer, this.deps.files?.publicUrl), auditDetails: { ...base, errorCode: opened.code, pointer } };
+      }
+      return { ...preparationErrorResult(operation.id, opened.code), auditDetails: { ...base, errorCode: opened.code } };
     }
+    const { changeset } = opened;
 
     if (asTask === true) {
       const task = {
