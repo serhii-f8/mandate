@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
 import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateCounter, ReadPage, UpstreamReader } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
-import { createProcessActivities, MAX_STEP_RECORDS } from './process.js';
+import { createProcessActivities, MAX_STEP_RECORDS, withRunNotification } from './process.js';
 
 const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number } = {}): string => `version: 1
 connections:
@@ -215,7 +215,7 @@ describe('PRC-4 a step is authorized as the starter, when it is reached', () => 
   it('PRC-4 calls_per_minute delays a step: retry_later, the run and the step unchanged, the refusal audited', async () => {
     const t = await setup({ configuration: await config({ callsPerMinute: 1 }), steps: [SEARCH, { ...SEARCH, id: 'again' }] });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'retry_later' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'retry_later', afterMs: 60_000 });
     expect(await t.runs.get(RUN)).toMatchObject({ status: 'running' });
     expect(await t.stepRow(1)).toMatchObject({ status: 'pending' });
     expect(t.rows('policy.decision').map((e) => e.decision)).toEqual(['allow', 'deny']);
@@ -312,7 +312,7 @@ describe('PRC-6 write steps', () => {
 
   it('PRC-6 a write step opens an ordinary change-set with the drawn ID as the starter, starts its workflow and waits', async () => {
     const t = await atWrite();
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect(await t.repository.get(CS)).toMatchObject({ status: 'preparing', requester: 'alice-id', clientId: 'mandate-mcp', operation: 'catalog.update_content', correlationId: 'corr-run', processRun: { id: RUN, position: 1 }, args: { brand: 'acme', skus: ['1', '2', '3'], changes: { name: 'new' } } });
     expect(t.started).toEqual([CS]);
     expect(await t.stepRow(1)).toMatchObject({ status: 'waiting' });
@@ -325,7 +325,7 @@ describe('PRC-6 write steps', () => {
     await t.repository.create({ id: CS, operation: 'catalog.update_content', connection: 'tracker', requester: 'alice-id', args: {}, configHash: 'cfg', correlationId: 'corr-run', createdAt: NOW, expiresAt: new Date(NOW.getTime() + HOUR), processRun: { id: RUN, position: 1 } }, t.event('c0'));
     const decisions = t.rows('policy.decision').length;
     // The retry may even come with another drawn ID.
-    expect(await t.activities.advanceStep(RUN, 1, '33333333-3333-4333-8333-333333333333')).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, '33333333-3333-4333-8333-333333333333')).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect(await t.repository.get('33333333-3333-4333-8333-333333333333')).toBeUndefined();
     expect(t.ensured).toEqual([CS]);
     expect(t.started).toEqual([]);
@@ -345,7 +345,7 @@ describe('PRC-6 write steps', () => {
     await t.activities.advanceStep(RUN, 1, CS);
     await t.prepare();
     const decisions = t.rows('policy.decision').length;
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect((await t.repository.get(CS))?.status).toBe('prepared');
     expect(t.rows('policy.decision')).toHaveLength(decisions);
   });
@@ -354,12 +354,12 @@ describe('PRC-6 write steps', () => {
     const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
     await t.activities.advanceStep(RUN, 1, CS);
     await t.prepare();
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect(await t.repository.get(CS)).toMatchObject({ status: 'pending_approval', awaitingRole: 'lead', submission: { actor: 'alice-id', groups: ['release'], role: 'releaser', correlationId: 'corr-run' } });
     expect(t.rows('policy.decision').at(-1)).toMatchObject({ actor: 'alice-id', decision: 'allow', changesetId: CS, subject: 'submit_for_approval', details: { operation: 'catalog.update_content' } });
     expect(t.rows('approval.requested')).toHaveLength(1);
     const decisions = t.rows('policy.decision').length;
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect(t.rows('policy.decision')).toHaveLength(decisions);
   });
 
@@ -367,11 +367,11 @@ describe('PRC-6 write steps', () => {
     const t = await atWrite({ configuration: await config({ approval: 'never' }), steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
     await t.activities.advanceStep(RUN, 1, CS);
     await t.prepare();
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect((await t.repository.get(CS))?.status).toBe('prepared');
     expect(t.rows('approval.requested')).toHaveLength(0);
     const decisions = t.rows('policy.decision').length;
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect(t.rows('policy.decision')).toHaveLength(decisions);
   });
 
@@ -407,7 +407,7 @@ describe('PRC-6 write steps', () => {
     await t.prepare(derived, ['1', '2']);
     expect((await t.repository.ofProcessStep(RUN, 1))?.id).toBe(derived);
     // The derived change-set is submitted as the step's holder.
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect((await t.repository.get(derived))?.status).toBe('pending_approval');
     expect((await t.repository.get(CS))?.status).toBe('prepared');
     await t.finish(derived, ['1', '2']);
@@ -442,7 +442,7 @@ describe('PRC-7 the life of a run', () => {
     const guarded = { ...UPDATE, require: [{ code: 'nothing_found', require: [{ equals: [{ from: 'found', count: true }, { value: 3 }] as const }] }] };
     const t = await setup({ steps: [SEARCH, guarded] });
     await t.activities.advanceStep(RUN, 0, CS);
-    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
   });
 
   it('PRC-7 an argument that cannot be resolved stops the run invalid_arguments', async () => {
@@ -522,5 +522,73 @@ describe('PRC-7 notifyRun', () => {
     await t.activities.notifyRun(free);
     await t.activities.notifyRun('99999999-9999-4999-8999-999999999999');
     expect(t.signalled).toEqual([RUN]);
+  });
+});
+
+describe('PRC-7 the waits a run is told to make', () => {
+  it('PRC-7 the look and the rate retry come from the tuning when one is given', async () => {
+    const audit = new InMemoryAuditLog();
+    const runs = new InMemoryProcessRunRepository(audit);
+    const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
+    const configuration = await config({ callsPerMinute: 1 });
+    const activities = createProcessActivities({
+      runs,
+      repository,
+      configuration: () => configuration,
+      audit,
+      rateCounter: new InMemoryRateCounter(),
+      readerFor: () => new FakeReader(paged(issues(1))),
+      starter: { start: () => Promise.resolve() },
+      ensureStarted: () => Promise.resolve(),
+      signalRun: () => Promise.resolve(),
+      newId: () => '00000000-0000-4000-8000-000000000001',
+      now: () => NOW,
+      tuning: { lookMs: 2_000, rateRetryMs: 1_000 },
+    });
+    await runs.create(
+      { id: RUN, processId: 'release.close', definition: definition(SEARCH, UPDATE), starter: { subject: 'alice-id', groups: ['release'] }, input: { state: 'open' }, configHash: configuration.hash, correlationId: 'c', status: 'running', cancelRequested: false, createdAt: NOW, progressedAt: NOW },
+      { id: 'e', actor: 'alice-id', action: 'process.started', outcome: 'ok', correlationId: 'c', details: {} },
+    );
+    expect(await activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'retry_later', afterMs: 1_000 });
+  });
+});
+
+describe('PRC-7 the change-set activities that tell a run', () => {
+  const base = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      activities: {
+        prepare: (id: string) => (calls.push(`prepare ${id}`), Promise.resolve({ status: 'prepared' as const })),
+        expire: (id: string) => (calls.push(`expire ${id}`), Promise.resolve()),
+        other: (id: string) => (calls.push(`other ${id}`), Promise.resolve(7)),
+      },
+    };
+  };
+
+  it('PRC-7 after a preparation or an expiry the run is told; every other activity is untouched', async () => {
+    const { calls, activities } = base();
+    const wrapped = withRunNotification(activities, (id: string) => (calls.push(`notify ${id}`), Promise.resolve()), () => undefined);
+    expect(await wrapped.prepare('a')).toEqual({ status: 'prepared' });
+    await wrapped.expire('b');
+    expect(await wrapped.other('c')).toBe(7);
+    expect(calls).toEqual(['prepare a', 'notify a', 'expire b', 'notify b', 'other c']);
+  });
+
+  it('PRC-7 a notification that fails does not fail the activity: the run looks by itself later', async () => {
+    const { activities } = base();
+    const errors: unknown[] = [];
+    const wrapped = withRunNotification(activities, () => Promise.reject(new Error('temporal unreachable')), (e: unknown) => errors.push(e));
+    expect(await wrapped.prepare('a')).toEqual({ status: 'prepared' });
+    expect(errors).toHaveLength(1);
+  });
+
+  it('PRC-7 an activity that fails tells nobody', async () => {
+    const calls: string[] = [];
+    const failing: { prepare(id: string): Promise<unknown>; expire(id: string): Promise<unknown> } = { prepare: () => Promise.reject(new Error('config_not_current')), expire: () => Promise.resolve() };
+    const wrapped = withRunNotification(failing, (id: string) => (calls.push(id), Promise.resolve()), () => undefined);
+    await expect(wrapped.prepare('a')).rejects.toThrow('config_not_current');
+    expect(calls).toEqual([]);
   });
 });

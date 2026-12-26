@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError, type Client } from '@temporalio/client';
+import { WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError, type Client, type Workflow, type WorkflowHandle } from '@temporalio/client';
 import { PROCESS_STEP_SIGNAL, PROCESS_WORKFLOW, type ProcessWorkflowInput } from './contract.js';
 import { TemporalWorkflowStarter } from './workflow-starter.js';
 
@@ -31,6 +31,11 @@ export class TemporalProcessLinks {
       workflowIdReusePolicy: 'REJECT_DUPLICATE',
       workflowIdConflictPolicy: 'FAIL',
     });
+  }
+
+  /** The handle of a run's workflow, for its result and its history. */
+  handle<T extends Workflow>(runId: string): WorkflowHandle<T> {
+    return this.deps.client.workflow.getHandle<T>(runId);
   }
 
   /** Tells the run to look at its step again. A run whose workflow ended or never started has nothing to be told. */

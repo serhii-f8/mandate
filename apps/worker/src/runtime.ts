@@ -48,7 +48,7 @@ import { Client } from '@temporalio/client';
 import { OpenTelemetryWorkflowClientInterceptor } from '@temporalio/interceptors-opentelemetry';
 import { NativeConnection, type Worker } from '@temporalio/worker';
 import type { Logger } from 'pino';
-import { createActivities, createExecutionGuard, createProcessActivities, echo, type WorkerActivities } from './activities/index.js';
+import { createActivities, createExecutionGuard, createProcessActivities, echo, withRunNotification, type WorkerActivities } from './activities/index.js';
 import { createAuditJobs } from './audit-jobs.js';
 import { createFileJobs, FILE_PURGE_BATCH } from './file-jobs.js';
 import { startWorkerHttpServer } from './http-server.js';
@@ -114,9 +114,21 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
   const log = (record: UpstreamCallLog): void => {
     logger.info(record, 'upstream call completed');
   };
-  return {
-    echo,
-    ...createActivities({
+  // PRC-4: a process step goes through the same call path as a tool call (ADR 0079), as the run's starter.
+  const process = createProcessActivities({
+    runs: stores.runs,
+    repository,
+    configuration: () => configuration.current,
+    audit: stores.audit,
+    rateCounter: stores.rateCounter,
+    readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log }),
+    starter: stores.changesetStarter,
+    ensureStarted: (changesetId) => stores.processLinks.ensureChangesetStarted(changesetId),
+    signalRun: (runId) => stores.processLinks.signalRun(runId),
+    newId: randomUUID,
+    now: () => new Date(),
+  });
+  const changesets = createActivities({
       repository,
       configuration: () => configuration.current,
       // The tool list behind the pin check opens the connection's credential only inside the adapter (SEC-2, CONN-4).
@@ -136,22 +148,12 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
       tuning: stores.tuning,
       newId: randomUUID,
       now: () => new Date(),
-    }),
-    // PRC-4: a process step goes through the same call path as a tool call (ADR 0079), as the run's starter.
-    ...createProcessActivities({
-      runs: stores.runs,
-      repository,
-      configuration: () => configuration.current,
-      audit: stores.audit,
-      rateCounter: stores.rateCounter,
-      readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log }),
-      starter: stores.changesetStarter,
-      ensureStarted: (changesetId) => stores.processLinks.ensureChangesetStarted(changesetId),
-      signalRun: (runId) => stores.processLinks.signalRun(runId),
-      newId: randomUUID,
-      now: () => new Date(),
-    }),
-  };
+  });
+  // PRC-7: a preparation or an expiry tells the change-set's run; a failure is logged and the run looks by itself.
+  const told = withRunNotification(changesets, (changesetId) => process.notifyRun(changesetId), (error) => {
+    logger.warn({ err: error }, 'process run not notified');
+  });
+  return { echo, ...told, ...process };
 }
 
 /**

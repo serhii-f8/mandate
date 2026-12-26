@@ -25,7 +25,7 @@ const fixtures = readdirSync(historiesDir, { withFileTypes: true })
 
 /**
  * The data converter a type's histories were recorded with. `smokeWorkflow`'s fixture predates
- * the codec (SEC-4) and is plaintext; `changesetWorkflow`'s are encrypted with the fixed test key.
+ * the codec (SEC-4) and is plaintext; `changesetWorkflow`'s and `processWorkflow`'s are encrypted with the fixed test key.
  * A type without an entry fails the gate until its converter is named here.
  */
 function converterFor(type: string): DataConverter | undefined {
@@ -33,6 +33,7 @@ function converterFor(type: string): DataConverter | undefined {
     case 'smokeWorkflow':
       return undefined;
     case 'changesetWorkflow':
+    case 'processWorkflow':
       return workerDataConverter(parseTemporalKeys(TEST_TEMPORAL_KEYS));
     default:
       throw new Error(`no replay converter for workflow type ${type}`);
@@ -108,6 +109,16 @@ const REQUIRED_TRACED_FIXTURES = [
   'plan-advanced-traced',
 ];
 
+/**
+ * Required `processWorkflow` histories (PRC-7, ADR 0080): parked at the wait for its step's change-set,
+ * completed over reads and a write, stopped by a rejected step, completed after the pause of a
+ * `calls_per_minute` refusal, one per continue-as-new run, and one recorded as a production run.
+ */
+const REQUIRED_PROCESS_FIXTURES = ['parked-waiting', 'completed', 'stopped', 'rate-retried', 'continued-run1', 'continued-run2', 'completed-traced'];
+
+/** The types whose histories are encrypted: every one but the smoke workflow's. */
+const isEncryptedType = (type: string): boolean => type !== 'smokeWorkflow';
+
 const isTraced = (name: string): boolean => name.endsWith('-traced.json');
 
 describe('SEC-4 patch payload exemption', () => {
@@ -159,9 +170,17 @@ describe('EXE-10 workflow replay gate', () => {
     expect(names).toEqual(expect.arrayContaining(REQUIRED_CHANGESET_FIXTURES));
   });
 
+  it('EXE-10 PRC-7 has the required processWorkflow fixtures, and the change-set history that tells its run', () => {
+    const names = (type: string): string[] => fixtures.filter((f) => f.type === type).map((f) => f.name.replace(/\.json$/, ''));
+    expect(names('processWorkflow')).toEqual(expect.arrayContaining(REQUIRED_PROCESS_FIXTURES));
+    expect(names('changesetWorkflow')).toEqual(expect.arrayContaining(['run-notified', 'run-notified-traced']));
+    const notified = readFileSync(`${historiesDir}changesetWorkflow/run-notified.json`, 'utf8');
+    expect(notified).toContain('"notifyRun"');
+  });
+
   it('EXE-10 NFR-11 has the required traced changesetWorkflow fixtures, and only they carry trace headers', () => {
-    const changeset = fixtures.filter((f) => f.type === 'changesetWorkflow');
-    expect(changeset.filter((f) => isTraced(f.name)).map((f) => f.name.replace(/\.json$/, ''))).toEqual(expect.arrayContaining(REQUIRED_TRACED_FIXTURES));
+    const changeset = fixtures.filter((f) => isEncryptedType(f.type));
+    expect(changeset.filter((f) => f.type === 'changesetWorkflow' && isTraced(f.name)).map((f) => f.name.replace(/\.json$/, ''))).toEqual(expect.arrayContaining(REQUIRED_TRACED_FIXTURES));
     for (const fixture of changeset) {
       expect(readFileSync(fixture.path, 'utf8').includes(`"${TRACE_HEADER}"`), fixture.name).toBe(isTraced(fixture.name));
     }
@@ -169,7 +188,7 @@ describe('EXE-10 workflow replay gate', () => {
 
   it('SEC-4 no untraced changesetWorkflow fixture carries a json/plain payload', () => {
     const encodings = new Set<string>();
-    for (const fixture of fixtures.filter((f) => f.type === 'changesetWorkflow' && !isTraced(f.name))) {
+    for (const fixture of fixtures.filter((f) => isEncryptedType(f.type) && !isTraced(f.name))) {
       for (const encoding of payloadEncodings(JSON.parse(readFileSync(fixture.path, 'utf8')))) encodings.add(encoding);
     }
     // Non-vacuous: the walk does find the encrypted payloads.
@@ -179,7 +198,7 @@ describe('EXE-10 workflow replay gate', () => {
 
   it('SEC-4 SEC-3 a traced fixture carries no json/plain payload apart from W3C trace headers (ADR 0047)', () => {
     const encodings = new Set<string>();
-    for (const fixture of fixtures.filter((f) => f.type === 'changesetWorkflow' && isTraced(f.name))) {
+    for (const fixture of fixtures.filter((f) => isEncryptedType(f.type) && isTraced(f.name))) {
       const history: unknown = JSON.parse(readFileSync(fixture.path, 'utf8'));
       // Non-vacuous: without the trace-header exemption the walk does find the headers.
       expect(payloadEncodings(history), fixture.name).toContain('json/plain');

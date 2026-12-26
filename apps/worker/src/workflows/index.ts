@@ -3,3 +3,4 @@
 /** Workflow types registered on the worker. Deterministic code only (docs/conventions/temporal-workflows.md, ADR 0006). */
 export { smokeWorkflow } from './smoke.js';
 export { changesetWorkflow } from './changeset.js';
+export { processWorkflow } from './process.js';

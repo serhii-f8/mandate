@@ -9,6 +9,11 @@ activity signatures and `apps/worker/test/workflow-histories/`.
 - One workflow per change-set, workflow ID = change-set ID (EXE-1). Workflow inputs,
   signals and activity arguments carry identifiers only; item data is read from
   PostgreSQL inside activities (EXE-2).
+- One workflow per process run (`processWorkflow`), workflow ID = run ID (PRC-7). It owns
+  no change-set workflow: it starts none as a child and awaits none. A step's change-set
+  has its own workflow, and the run learns of a change by the signal `stepChanged`, which
+  carries no data, or by looking again on its timer. Its waits come with the answer of
+  `advanceStep`, never from workflow code.
 - Activities are idempotent and safe to retry (EXE-4, NFR-2).
 - **Versioning (EXE-10).** Any change that adds, removes, reorders or retypes a command
   (activity, timer, child workflow, signal, wait) in a workflow type that has ever been
@@ -22,7 +27,8 @@ activity signatures and `apps/worker/test/workflow-histories/`.
 - **Live patches** of `changesetWorkflow` (each with its "remove not before" date in
   `apps/worker/src/workflows/changeset.ts`): `changeset-workflow-rollback-20261118` (EXE-8),
   `changeset-workflow-verify-after-20261122` (EXE-12),
-  `changeset-workflow-plan-advance-20261122` (EXE-13).
+  `changeset-workflow-plan-advance-20261122` (EXE-13),
+  `changeset-workflow-process-notify-20261226` (PRC-7). `processWorkflow` has none.
 - **Lifecycle:** `patched` → `deprecatePatch` only when no execution started before the
   patched deployment is open, and never earlier than change-set expiry plus the
   longest execution time after that deployment → removal only after those executions
@@ -37,13 +43,15 @@ activity signatures and `apps/worker/test/workflow-histories/`.
   live patch marker, one failed or compensated. A change that adds a command adds a
   fixture recorded with the new code; old fixtures are never regenerated to make a
   replay pass. The one exception: when a patch is removed, fixtures containing its
-  marker are deleted or regenerated in the same change.
+  marker are deleted or regenerated in the same change. A scenario of
+  `record-history` names a fixture of another type as `<workflowType>/<name>`.
 - **Activity results the workflow reads are part of its contract.** `changesetWorkflow`
   builds its activity options from the `inspect` result (`tuning`). Once the type is on
   `main`, a new field there must have a default in workflow code (an old history replays
   with the old result) or go behind `patched()`.
 - Workflow types that have never been on `main` may have their fixtures re-recorded freely;
-  from the first merge on, the rules above apply (`changesetWorkflow` from Phase 5 on).
+  from the first merge on, the rules above apply (`changesetWorkflow` from Phase 5 on,
+  `processWorkflow` from its first merge).
 - Worker Deployments with pinned workflows are not used ([ADR 0006](../decisions/0006-temporal-workflow-versioning.md)).
 - Never send signal or terminate input from the Temporal CLI or UI: the codec refuses
   plaintext payloads and the workflow can no longer be replayed ([ADR 0027](../decisions/0027-execution-on-temporal.md) addendum).

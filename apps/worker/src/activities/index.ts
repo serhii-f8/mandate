@@ -6,7 +6,7 @@ import type { echo } from './echo.js';
 
 export { echo } from './echo.js';
 export { createActivities, type ActivityDeps } from './changeset.js';
-export { createProcessActivities, MAX_STEP_RECORDS, readStep, type ProcessActivityDeps } from './process.js';
+export { createProcessActivities, MAX_STEP_RECORDS, readStep, withRunNotification, type ProcessActivityDeps } from './process.js';
 export { createExecutionGuard, type ExecutionGuardDeps } from './guard.js';
 export { executionSettings, type ExecutionSettings } from './settings.js';
 

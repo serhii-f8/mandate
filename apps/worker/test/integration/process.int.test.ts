@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+/**
+ * `processWorkflow` (PRC-4 to PRC-7, ADR 0080) on a real Temporal test server and PostgreSQL: a
+ * run prepares its steps in order through the shared call path, waits on a write step's ordinary
+ * change-set without owning its workflow (EXE-1), is told of a change by a signal without data
+ * and looks by itself when no signal comes. The change-set workflow's notification is behind
+ * `patched('changeset-workflow-process-notify-20261226')`, reached only by a change-set of a run
+ * (EXE-10). The tests wait on observable state (history, database), never on the wall clock.
+ */
+import { CHANGESET_WORKFLOW } from '@mandate/temporal';
+import { recordApproval } from '@mandate/testing';
+import type { LoadedConfiguration } from '@mandate/config';
+import type { WorkflowHandle } from '@temporalio/client';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { changesetWorkflow } from '../../src/workflows/changeset.js';
+import { createPrepared } from '../support/changesets.js';
+import { startInfrastructure, startTestWorker, type Infra, type TestWorker, type TestWorkerOptions } from '../support/harness.js';
+import { waitFor } from '../support/prepared-by-workflow.js';
+import {
+  AFTER,
+  APPROVING_RELEASE_GROUP,
+  CLOSED,
+  FOUND,
+  LIMITED_RELEASE_GROUP,
+  manyReads,
+  processConfiguration,
+  processReader,
+  RENAME,
+  RENAME_AUTO,
+  reviewerStart,
+  scriptedRateCounter,
+  starterStart,
+  startRun,
+  stepChangeSet,
+  stepsOf,
+} from '../support/processes.js';
+
+let infra: Infra;
+let configuration: LoadedConfiguration;
+
+beforeAll(async () => {
+  infra = await startInfrastructure();
+  configuration = await processConfiguration();
+});
+
+afterAll(async () => {
+  await infra.close();
+});
+
+type History = Awaited<ReturnType<WorkflowHandle['fetchHistory']>>;
+
+const NOTIFY_PATCH = 'changeset-workflow-process-notify-20261226';
+
+async function withWorker<T>(opts: TestWorkerOptions, fn: (worker: TestWorker) => Promise<T>): Promise<T> {
+  const worker = await startTestWorker(infra, { configuration, reader: processReader(3), ...opts });
+  try {
+    return await fn(worker);
+  } finally {
+    await worker.stop();
+  }
+}
+
+function activities(history: History): string[] {
+  return (history.events ?? []).flatMap((e) => {
+    const name = e.activityTaskScheduledEventAttributes?.activityType?.name;
+    return name === undefined || name === null ? [] : [name];
+  });
+}
+
+function patchIds(history: History): string[] {
+  return (history.events ?? []).flatMap((e) => {
+    const data = e.markerRecordedEventAttributes?.details?.['patch-data']?.payloads?.[0]?.data;
+    if (data === undefined || data === null) return [];
+    return [(JSON.parse(Buffer.from(data).toString('utf8')) as { id: string }).id];
+  });
+}
+
+const signals = (history: History): number => (history.events ?? []).filter((e) => e.workflowExecutionSignaledEventAttributes != null).length;
+const timers = (history: History): number => (history.events ?? []).filter((e) => e.timerStartedEventAttributes != null).length;
+const historyOf = (id: string): Promise<History> => infra.client.workflow.getHandle(id).fetchHistory();
+
+async function decisionsOf(correlationId: string): Promise<{ decision: string | null; reason: unknown }[]> {
+  const result = await infra.database.pool.query<{ decision: string | null; details: Record<string, unknown> }>(
+    `SELECT decision, details FROM audit_event WHERE correlation_id = $1 AND action = 'policy.decision' ORDER BY seq`,
+    [correlationId],
+  );
+  return result.rows.map((row) => ({ decision: row.decision, reason: row.details.reason }));
+}
+
+describe('PRC-7 process workflow', () => {
+  it('PRC-7 a run of two reads and a write completes when the change-set completes', async () => {
+    await withWorker({}, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED, RENAME]);
+      const prepared = await stepChangeSet(infra, runId, 2, 'prepared');
+      expect(prepared).toMatchObject({ requester: 'alice', operation: 'catalog.update_content', processRun: { id: runId, position: 2 }, args: { skus: ['sku-1', 'sku-2', 'sku-3'] } });
+      // The run owns no change-set workflow (EXE-1): the change-set has its own, with its own ID.
+      expect((await infra.client.workflow.getHandle(prepared.id).describe()).type).toBe(CHANGESET_WORKFLOW);
+      expect((await handle.describe()).status.name).toBe('RUNNING');
+
+      const started = await worker.executor.start(starterStart(prepared));
+      expect(started.ok).toBe(true);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+
+      expect(await worker.runs.get(runId)).toMatchObject({ status: 'completed' });
+      expect((await stepsOf(worker, runId)).map((s) => [s.stepId, s.status, s.result])).toEqual([
+        ['found', 'read_done', { kind: 'list', items: [{ id: 'sku-1' }, { id: 'sku-2' }, { id: 'sku-3' }] }],
+        ['closed', 'read_done', { kind: 'list', items: [] }],
+        ['rename', 'completed', { kind: 'write', written: ['sku-1', 'sku-2', 'sku-3'] }],
+      ]);
+      // EXE-10: the change-set of a run tells the run behind the patch.
+      const changesetHistory = await historyOf(prepared.id);
+      expect(patchIds(changesetHistory)).toContain(NOTIFY_PATCH);
+      expect(activities(changesetHistory)).toContain('notifyRun');
+      // EXE-2: the run's workflow called nothing but its one activity.
+      expect(new Set(activities(await handle.fetchHistory()))).toEqual(new Set(['advanceStep']));
+    });
+  });
+
+  it('PRC-6 the run waits while the change-set is prepared and continues on the signal', async () => {
+    await withWorker({}, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME_AUTO], [APPROVING_RELEASE_GROUP]);
+      // Nobody acts: the end of the preparation tells the run, and the run submits as its starter.
+      const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
+      expect(pending).toMatchObject({ awaitingRole: 'reviewer', submission: { actor: 'alice', role: 'approving_releaser' } });
+      const beforeApproval = await handle.fetchHistory();
+      expect(signals(beforeApproval)).toBeGreaterThanOrEqual(1);
+      // Signalled, not timed out: the look of this worker comes after a minute.
+      expect((beforeApproval.events ?? []).filter((e) => e.timerFiredEventAttributes != null)).toHaveLength(0);
+
+      const approved = await recordApproval(infra.repository, pending, { approver: 'rita' });
+      expect(approved.status).toBe('approved');
+      expect((await handle.describe()).status.name).toBe('RUNNING');
+      expect((await worker.executor.start(reviewerStart(approved))).ok).toBe(true);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      expect((await stepsOf(worker, runId))[1]).toMatchObject({ status: 'completed', result: { kind: 'write', written: ['sku-1', 'sku-2', 'sku-3'] } });
+    });
+  });
+
+  it('PRC-7 a lost signal delays the run until the slow look', async () => {
+    await withWorker({ signalRun: () => Promise.resolve(), processTuning: { lookMs: 1_000 } }, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME_AUTO], [APPROVING_RELEASE_GROUP]);
+      const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
+      const approved = await recordApproval(infra.repository, pending, { approver: 'rita' });
+      expect((await worker.executor.start(reviewerStart(approved))).ok).toBe(true);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      const history = await handle.fetchHistory();
+      expect(signals(history)).toBe(0);
+      expect(timers(history)).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('PRC-7 a rejected step stops the run and prepares nothing later', async () => {
+    await withWorker({}, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME_AUTO, AFTER], [APPROVING_RELEASE_GROUP]);
+      const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
+      const rejected = await recordApproval(infra.repository, pending, { approver: 'rita', decision: 'rejected', comment: 'no' });
+      expect(rejected.status).toBe('rejected');
+      // A rejection happens outside the change-set workflow: the api tells the run.
+      await worker.processLinks.signalRun(runId);
+      await expect(handle.result()).resolves.toEqual({ status: 'stopped', stopCode: 'step_not_completed' });
+      expect(await worker.runs.get(runId)).toMatchObject({ status: 'stopped', stopCode: 'step_not_completed' });
+      expect((await stepsOf(worker, runId)).map((s) => [s.stepId, s.status, s.code])).toEqual([
+        ['found', 'read_done', undefined],
+        ['rename', 'stopped', 'rejected'],
+        ['after', 'pending', undefined],
+      ]);
+      expect(await infra.repository.ofProcessStep(runId, 2)).toBeUndefined();
+    });
+  });
+
+  it('PRC-4 calls_per_minute delays a step and does not stop the run', async () => {
+    await withWorker({ rateCounter: scriptedRateCounter([1, 2]) }, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED], [LIMITED_RELEASE_GROUP]);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      expect(timers(await handle.fetchHistory())).toBe(1);
+      expect(await decisionsOf(`corr-${runId}`)).toEqual([
+        { decision: 'allow', reason: undefined },
+        { decision: 'deny', reason: 'limit_exceeded' },
+        { decision: 'allow', reason: undefined },
+      ]);
+    });
+  });
+
+  it('PRC-4 PRC-7 a starter without the grant stops the run policy_denied at the first step', async () => {
+    await withWorker({}, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME], ['nobody']);
+      await expect(handle.result()).resolves.toEqual({ status: 'stopped', stopCode: 'policy_denied' });
+      expect(await infra.repository.ofProcessStep(runId, 1)).toBeUndefined();
+    });
+  });
+
+  it('PRC-7 cancel stops before the next step', async () => {
+    await withWorker({}, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME, AFTER]);
+      const prepared = await stepChangeSet(infra, runId, 1, 'prepared');
+      expect(await worker.runs.requestCancel(runId)).toBe('requested');
+      await worker.processLinks.signalRun(runId);
+      await expect(handle.result()).resolves.toEqual({ status: 'cancelled' });
+      expect(await worker.runs.get(runId)).toMatchObject({ status: 'cancelled' });
+      expect(await infra.repository.ofProcessStep(runId, 2)).toBeUndefined();
+      // The change-set is an ordinary one and stays the starter's to cancel or confirm.
+      expect((await infra.repository.get(prepared.id))?.status).toBe('prepared');
+    });
+  });
+
+  it('EXE-9 a long run continues as new and resumes at its step', async () => {
+    await withWorker({}, async (worker) => {
+      const steps = [...manyReads(55), FOUND];
+      const { runId, handle } = await startRun(worker, configuration, steps);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      const first = await infra.client.workflow.getHandle(runId, (await handle.describe()).raw.workflowExecutionInfo?.firstRunId ?? undefined).fetchHistory();
+      expect((first.events ?? []).some((e) => e.workflowExecutionContinuedAsNewEventAttributes != null)).toBe(true);
+      const done = await stepsOf(worker, runId);
+      expect(done).toHaveLength(56);
+      expect(done.every((s) => s.status === 'read_done')).toBe(true);
+      // Every step was authorized once: the continued run did not repeat one.
+      expect(await decisionsOf(`corr-${runId}`)).toHaveLength(56);
+    });
+  });
+
+  it('PRC-7 a run that does not exist fails its workflow instead of retrying for ever', async () => {
+    await withWorker({}, async (worker) => {
+      const runId = '99999999-9999-4999-8999-999999999999';
+      await worker.processLinks.startProcess(runId);
+      await expect(worker.processLinks.handle(runId).result()).rejects.toThrow();
+    });
+  });
+});
+
+describe('EXE-1 change-sets outside a run', () => {
+  it('EXE-1 EXE-10 a change-set outside a run executes as before: no notification, no patch marker', async () => {
+    await withWorker({ configuration: infra.configuration }, async (worker) => {
+      const cs = await createPrepared(infra.repository, 2, { execute: {} });
+      const handle = await infra.client.workflow.signalWithStart<typeof changesetWorkflow>(CHANGESET_WORKFLOW, {
+        workflowId: cs.id,
+        taskQueue: worker.taskQueue,
+        args: [{ changesetId: cs.id }],
+        signal: 'wake',
+        signalArgs: [],
+      });
+      await waitFor('completed', async () => (await infra.repository.get(cs.id))?.status === 'completed');
+      const history = await handle.fetchHistory();
+      expect(patchIds(history)).not.toContain(NOTIFY_PATCH);
+      expect(activities(history)).not.toContain('notifyRun');
+    });
+  });
+});

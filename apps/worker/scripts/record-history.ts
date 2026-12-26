@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /**
- * Records `changesetWorkflow` history fixtures for the replay gate (ADR 0006, EXE-10):
+ * Records `changesetWorkflow` and `processWorkflow` history fixtures for the replay gate (ADR 0006, EXE-10):
  *   pnpm --filter @mandate/worker record-history <scenario>
  * Runs the scenario with the CURRENT code on the Temporal test server and a Testcontainers
  * PostgreSQL (the integration harness), with payloads encrypted under the fixed test key
  * (TEST_TEMPORAL_KEYS, never a real key), and writes
- * test/workflow-histories/changesetWorkflow/<name>.json. Existing files are never overwritten:
+ * test/workflow-histories/changesetWorkflow/<name>.json (a fixture named `<type>/<name>` goes to
+ * that type's directory). Existing files are never overwritten:
  * fixtures are not regenerated to make a replay pass (`--force` only when a patch is removed).
  * smokeWorkflow's plaintext fixture predates the codec and is never re-recorded.
  *
@@ -15,6 +16,7 @@
  * the `_tracer-data` headers and the interceptors' SDK flags. Its files are `<name>-traced.json`.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import {
@@ -52,18 +54,35 @@ import {
 } from '../test/support/prepared-by-workflow.js';
 import { startInfrastructure, startTestWorker, type Infra, type TestWorker, type TestWorkerOptions } from '../test/support/harness.js';
 import { approvedPlan, approverStart } from '../test/support/plans.js';
+import {
+  APPROVING_RELEASE_GROUP,
+  CLOSED,
+  FOUND,
+  LIMITED_RELEASE_GROUP,
+  manyReads,
+  processConfiguration,
+  processReader,
+  RENAME,
+  RENAME_AUTO,
+  scriptedRateCounter,
+  starterStart,
+  startRun,
+  stepChangeSet,
+} from '../test/support/processes.js';
 import { LiveFromReader, withVerifyAfter, type VerifyTiming } from '../test/support/verification.js';
 
 type History = Awaited<ReturnType<WorkflowHandle['fetchHistory']>>;
 type Recorded = Readonly<Record<string, History>>;
 
 interface Scenario {
-  /** Fixture names this scenario writes (without `.json`). */
+  /** Fixture names this scenario writes (without `.json`); `<workflowType>/<name>` for a type other than `changesetWorkflow`. */
   readonly files: readonly string[];
   run(infra: Infra): Promise<Recorded>;
 }
 
-const outDir = fileURLToPath(new URL('../test/workflow-histories/changesetWorkflow/', import.meta.url));
+const historiesDir = fileURLToPath(new URL('../test/workflow-histories/', import.meta.url));
+/** The committed path of a fixture: traced recordings get their own files. */
+const targetOf = (file: string): string => `${historiesDir}${file.includes('/') ? file : `changesetWorkflow/${file}`}${traced ? '-traced' : ''}.json`;
 
 /** Reads answer every requested SKU with brand `acme`. */
 const catalogReader: UpstreamReader = {
@@ -785,6 +804,99 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
       });
     },
   },
+
+  /** PRC-7: a run parked at the wait for its write step's change-set, which is prepared and waits for the starter. */
+  'process-parked': {
+    files: ['processWorkflow/parked-waiting'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3) }, async (worker) => {
+        const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME]);
+        await stepChangeSet(infra, runId, 1, 'prepared');
+        // Parked: the look after the preparation's signal answered `wait` and the timer of the next look is running.
+        await waitFor('the run parked after its look', async () => {
+          const events = (await handle.fetchHistory()).events ?? [];
+          const signalled = events.findIndex((e) => e.workflowExecutionSignaledEventAttributes != null);
+          return signalled >= 0 && events.slice(signalled).some((e) => e.activityTaskCompletedEventAttributes != null) && events.at(-1)?.timerStartedEventAttributes != null;
+        });
+        return { 'processWorkflow/parked-waiting': await handle.fetchHistory() };
+      });
+    },
+  },
+
+  /**
+   * PRC-7, EXE-10: two reads and a write; the starter confirms, the change-set completes and tells
+   * the run behind `changeset-workflow-process-notify-20261226` (the run's history and the change-set's).
+   */
+  'process-completed': {
+    files: ['processWorkflow/completed', 'run-notified'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3) }, async (worker) => {
+        const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED, RENAME]);
+        const prepared = await stepChangeSet(infra, runId, 2, 'prepared');
+        const started = await worker.executor.start(starterStart(prepared));
+        if (!started.ok) throw new Error(`start refused: ${started.reason}`);
+        const result = await handle.result();
+        if (result.status !== 'completed') throw new Error(`run ended ${result.status}`);
+        await expectResult(infra.client.workflow.getHandle<typeof changesetWorkflow>(prepared.id), 'completed');
+        const notified = await infra.client.workflow.getHandle(prepared.id).fetchHistory();
+        if (!notified.events?.some((e) => e.activityTaskScheduledEventAttributes?.activityType?.name === 'notifyRun')) throw new Error('the change-set did not tell its run');
+        return { 'processWorkflow/completed': await handle.fetchHistory(), 'run-notified': notified };
+      });
+    },
+  },
+
+  /** PRC-7: a `submit: auto` step whose change-set an approver rejects: the run stops `step_not_completed`. */
+  'process-stopped': {
+    files: ['processWorkflow/stopped'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3) }, async (worker) => {
+        const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME_AUTO], [APPROVING_RELEASE_GROUP]);
+        const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
+        await recordApproval(infra.repository, pending, { approver: 'rita', decision: 'rejected', comment: 'no' });
+        await worker.processLinks.signalRun(runId);
+        const result = await handle.result();
+        if (result.status !== 'stopped' || result.stopCode !== 'step_not_completed') throw new Error(`run ended ${result.status}`);
+        return { 'processWorkflow/stopped': await handle.fetchHistory() };
+      });
+    },
+  },
+
+  /** PRC-4: `calls_per_minute` refuses the second step once; the run pauses on a timer and completes. */
+  'process-rate-retried': {
+    files: ['processWorkflow/rate-retried'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3), rateCounter: scriptedRateCounter([1, 2]) }, async (worker) => {
+        const { handle } = await startRun(worker, configuration, [FOUND, CLOSED], [LIMITED_RELEASE_GROUP]);
+        const result = await handle.result();
+        if (result.status !== 'completed') throw new Error(`run ended ${result.status}`);
+        const history = await handle.fetchHistory();
+        if (!history.events?.some((e) => e.timerFiredEventAttributes != null)) throw new Error('the run did not pause');
+        return { 'processWorkflow/rate-retried': history };
+      });
+    },
+  },
+
+  /** EXE-9: more read steps than one run of the workflow takes turns: it continues as new once (both runs). */
+  'process-continued': {
+    files: ['processWorkflow/continued-run1', 'processWorkflow/continued-run2'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3) }, async (worker) => {
+        const { runId, handle } = await startRun(worker, configuration, [...manyReads(55), FOUND]);
+        const result = await handle.result();
+        if (result.status !== 'completed') throw new Error(`run ended ${result.status}`);
+        const firstRunId = (await handle.describe()).raw.workflowExecutionInfo?.firstRunId;
+        if (firstRunId === undefined || firstRunId === null) throw new Error('first run not found');
+        const first = await infra.client.workflow.getHandle(runId, firstRunId).fetchHistory();
+        if (!first.events?.some((e) => e.workflowExecutionContinuedAsNewEventAttributes != null)) throw new Error('the run did not continue as new');
+        return { 'processWorkflow/continued-run1': first, 'processWorkflow/continued-run2': await handle.fetchHistory() };
+      });
+    },
+  },
 };
 
 const name = args.find((a) => !a.startsWith('--'));
@@ -794,9 +906,7 @@ if (name === undefined || scenario === undefined) {
   process.exit(2);
 }
 
-/** The committed file name of a scenario's fixture: traced recordings get their own files. */
-const fixtureName = (file: string): string => (traced ? `${file}-traced` : file);
-const targets = scenario.files.map((file) => `${outDir}${fixtureName(file)}.json`);
+const targets = scenario.files.map(targetOf);
 const existing = targets.filter((t) => existsSync(t));
 if (existing.length > 0 && !force) {
   throw new Error(`${existing.join(', ')} exists; fixtures are not regenerated (pass --force only when a patch is removed)`);
@@ -811,11 +921,11 @@ const infra = await startInfrastructure({
 });
 try {
   const recorded = await scenario.run(infra);
-  mkdirSync(outDir, { recursive: true });
   for (const file of scenario.files) {
     const history = recorded[file];
     if (history === undefined) throw new Error(`scenario ${name} recorded no ${file}`);
-    const target = `${outDir}${fixtureName(file)}.json`;
+    const target = targetOf(file);
+    mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, `${historyToJSON(history)}\n`);
     console.log(`wrote ${target}`);
   }

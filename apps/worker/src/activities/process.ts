@@ -34,7 +34,7 @@ import {
   type UpstreamReader,
   type WorkflowStarter,
 } from '@mandate/core';
-import type { ProcessActivities, ProcessNotifyActivities, StepAdvance } from '@mandate/temporal';
+import { PROCESS_LOOK_MS, PROCESS_RATE_RETRY_MS, type ProcessActivities, type ProcessNotifyActivities, type ProcessTuning, type StepAdvance } from '@mandate/temporal';
 import { authorizeOperationCall, openChangeSet, recordDecision, sendForApproval, snapshotOf, submissionPlan } from '@mandate/upstream';
 import { ApplicationFailure } from '@temporalio/common';
 
@@ -61,6 +61,8 @@ export interface ProcessActivityDeps {
   readonly signalRun: (runId: string) => Promise<void>;
   readonly newId: () => string;
   readonly now: () => Date;
+  /** The waits handed to the workflow. Default: a look every 15 minutes, a rate retry after one minute. */
+  readonly tuning?: ProcessTuning;
 }
 
 type Details = Readonly<Record<string, string | number | boolean>>;
@@ -109,6 +111,8 @@ export async function readStep(
 
 export function createProcessActivities(deps: ProcessActivityDeps): ProcessActivities & ProcessNotifyActivities {
   const { runs, repository } = deps;
+  const wait: StepAdvance = { kind: 'wait', lookMs: deps.tuning?.lookMs ?? PROCESS_LOOK_MS };
+  const retryLater: StepAdvance = { kind: 'retry_later', afterMs: deps.tuning?.rateRetryMs ?? PROCESS_RATE_RETRY_MS };
 
   const event = (run: ProcessRun, action: 'process.step' | 'process.ended', details: Details, changesetId?: string): AuditEventInput =>
     processAuditEvent({
@@ -215,7 +219,7 @@ export function createProcessActivities(deps: ProcessActivityDeps): ProcessActiv
       if (typeof submitted !== 'string') return submitted;
       await record(run, row, 'waiting', { status: 'waiting', code: looked }, { submitted: submitted === 'submitted' }, changeset.id);
     }
-    return { kind: 'wait' };
+    return wait;
   };
 
   /** A step that was not yet prepared. */
@@ -225,7 +229,7 @@ export function createProcessActivities(deps: ProcessActivityDeps): ProcessActiv
     if (existing !== undefined) {
       if (existing.status === 'preparing') await deps.ensureStarted(existing.id);
       await record(run, row, 'pending', { status: 'waiting' }, {}, existing.id);
-      return { kind: 'wait' };
+      return wait;
     }
 
     const configuration = deps.configuration();
@@ -252,7 +256,7 @@ export function createProcessActivities(deps: ProcessActivityDeps): ProcessActiv
         return stop(run, row, 'invalid_arguments', 'invalid_arguments');
       case 'denied':
         // POL-4: the next minute window may allow it; a run is not stopped by its own pace.
-        if (authorization.decision.reason === 'limit_exceeded' && authorization.decision.detail === 'calls_per_minute') return { kind: 'retry_later' };
+        if (authorization.decision.reason === 'limit_exceeded' && authorization.decision.detail === 'calls_per_minute') return retryLater;
         return stop(run, row, 'policy_denied', authorization.decision.reason ?? 'denied');
       case 'rate_limit_unavailable':
       case 'audit_unavailable':
@@ -278,7 +282,7 @@ export function createProcessActivities(deps: ProcessActivityDeps): ProcessActiv
     );
     if (!opened.ok) return stop(run, row, 'preparation_failed', opened.code, opened.changeset?.id);
     await record(run, row, 'pending', { status: 'waiting' }, {}, opened.changeset.id);
-    return { kind: 'wait' };
+    return wait;
   };
 
   return {
@@ -318,5 +322,31 @@ export function createProcessActivities(deps: ProcessActivityDeps): ProcessActiv
       if (changeset?.processRun === undefined) return;
       await deps.signalRun(changeset.processRun.id);
     },
+  };
+}
+
+/**
+ * The change-set activities that seal or end a change-set outside its execution tell its run
+ * afterwards (PRC-7), so a `submit: auto` step is submitted when its preparation ends and not at
+ * the next look. Activity bodies only: `changesetWorkflow` records no new command for it. Best
+ * effort: the run looks by itself on its timer, so a notification that fails delays it and no more.
+ */
+export function withRunNotification<A extends { prepare(changesetId: string): Promise<unknown>; expire(changesetId: string): Promise<unknown> }>(
+  activities: A,
+  notifyRun: (changesetId: string) => Promise<void>,
+  onError: (error: unknown) => void,
+): A {
+  const told = async <T>(changesetId: string, result: T): Promise<T> => {
+    try {
+      await notifyRun(changesetId);
+    } catch (error) {
+      onError(error);
+    }
+    return result;
+  };
+  return {
+    ...activities,
+    prepare: async (changesetId: string) => told(changesetId, await activities.prepare(changesetId)),
+    expire: async (changesetId: string) => told(changesetId, await activities.expire(changesetId)),
   };
 }

@@ -264,7 +264,7 @@ export function createActivities(deps: ActivityDeps): ChangesetActivities {
       markActivitySpan(changeset, 'execute');
       if (!options.verified) {
         const checked = await deps.guardFor(configuration).check(changeset);
-        if (!checked.ok) return { ok: false, outcome: checked.outcome };
+        if (!checked.ok) return { ok: false, outcome: checked.outcome, ...(changeset.processRun === undefined ? {} : { inRun: true }) };
       }
       const settings = settingsFor(configuration, changeset.operation);
       const stats = await repository.stats(changesetId);
@@ -279,6 +279,7 @@ export function createActivities(deps: ActivityDeps): ChangesetActivities {
         cancelRequested: changeset.cancelRequest !== undefined,
         ...(verificationManifest(configuration, changeset.operation) === undefined ? {} : { verifyAfter: true }),
         ...(changeset.plan === undefined ? {} : { inPlan: true }),
+        ...(changeset.processRun === undefined ? {} : { inRun: true }),
         // EXE-7: also after verification finished while still executing (a crash before finishExecution):
         // every write happened, so a stored cancel must not end the change-set `cancelled`.
         ...(changeset.verificationUntil === undefined ? {} : { verificationBegun: true }),

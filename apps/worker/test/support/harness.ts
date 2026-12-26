@@ -7,23 +7,35 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { LoadedConfiguration } from '@mandate/config';
-import type { ChangeWriter, ExecutionGuard, UpstreamReader } from '@mandate/core';
-import { DrizzleAuditLog, PostgresChangeSetRepository, type Database } from '@mandate/db';
+import type { ChangeWriter, ExecutionGuard, RateCounter, UpstreamReader } from '@mandate/core';
+import { DrizzleAuditLog, PostgresChangeSetRepository, PostgresProcessRunRepository, PostgresRateCounter, type Database } from '@mandate/db';
 import {
   clientDataConverter,
   parseTemporalKeys,
   TemporalExecutor,
+  TemporalProcessLinks,
   TemporalWorkflowStarter,
   workerDataConverter,
   type ActivityTuning,
   type ChangesetActivities,
+  type ProcessActivities,
+  type ProcessNotifyActivities,
+  type ProcessTuning,
 } from '@mandate/temporal';
 import { ScriptedWriter } from '@mandate/testing';
 import { Client, type ClientInterceptors } from '@temporalio/client';
 import type { Duration } from '@temporalio/common';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, type NativeConnection, type Worker, type WorkerPlugin } from '@temporalio/worker';
-import { createActivities, createExecutionGuard, echo, type ActivityDeps, type ExecutionSettings } from '../../src/activities/index.js';
+import {
+  createActivities,
+  createExecutionGuard,
+  createProcessActivities,
+  echo,
+  withRunNotification,
+  type ActivityDeps,
+  type ExecutionSettings,
+} from '../../src/activities/index.js';
 import { createWorker } from '../../src/worker.js';
 import { testConfiguration } from './configuration.js';
 import { TEST_TEMPORAL_KEYS } from './keys.js';
@@ -150,6 +162,12 @@ export interface TestWorkerOptions {
   readonly plugins?: readonly WorkerPlugin[];
   /** Replaces the executor `advancePlan` starts with (default: the returned `executor`), e.g. one that always fails. */
   readonly advanceExecutor?: ActivityDeps['executor'];
+  /** PRC-4: the counter of `calls_per_minute` for process steps (default: the PostgreSQL one). */
+  readonly rateCounter?: RateCounter;
+  /** PRC-7: replaces the signal to a run's workflow (default: the real one), e.g. one that loses every signal. */
+  readonly signalRun?: (runId: string) => Promise<void>;
+  /** PRC-7: the waits of a run (default: a look after a minute, so a case that passes sooner was signalled). */
+  readonly processTuning?: Partial<ProcessTuning>;
 }
 
 export interface TestWorker {
@@ -162,6 +180,9 @@ export interface TestWorker {
   readonly executor: TemporalExecutor;
   /** The workflow starter on this worker's task queue. */
   readonly starter: TemporalWorkflowStarter;
+  /** PRC-7: the storage of process runs and the run's links to Temporal on this worker's task queue. */
+  readonly runs: PostgresProcessRunRepository;
+  readonly processLinks: TemporalProcessLinks;
   /** Shuts the worker down and waits until it has stopped. */
   stop(): Promise<void>;
 }
@@ -170,7 +191,9 @@ const noReads: UpstreamReader = {
   read: () => Promise.reject(new Error('no reader configured for this test')),
 };
 
-function spied(a: ChangesetActivities, spy: ((activity: string) => unknown) | undefined): ChangesetActivities {
+type Registered = ChangesetActivities & ProcessActivities & ProcessNotifyActivities;
+
+function spied(a: Registered, spy: ((activity: string) => unknown) | undefined): Registered {
   if (spy === undefined) return a;
   const before = async (activity: string): Promise<void> => {
     await Promise.resolve(spy(activity));
@@ -190,6 +213,8 @@ function spied(a: ChangesetActivities, spy: ((activity: string) => unknown) | un
     verifyBatch: async (id, round) => (await before('verifyBatch'), a.verifyBatch(id, round)),
     finishVerification: async (id, end) => (await before('finishVerification'), a.finishVerification(id, end)),
     advancePlan: async (id) => (await before('advancePlan'), a.advancePlan(id)),
+    advanceStep: async (runId, position, changesetId) => (await before('advanceStep'), a.advanceStep(runId, position, changesetId)),
+    notifyRun: async (id) => (await before('notifyRun'), a.notifyRun(id)),
   };
 }
 
@@ -224,11 +249,30 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     newId: randomUUID,
     now: opts.now ?? (() => new Date()),
   });
+  // PRC-4 to PRC-7: the activities of a process run, wired as the runtime wires them.
+  const runs = new PostgresProcessRunRepository(infra.database.db);
+  const processLinks = new TemporalProcessLinks({ client: infra.client, taskQueue });
+  const starter = new TemporalWorkflowStarter({ client: infra.client, taskQueue });
+  const process = createProcessActivities({
+    runs,
+    repository: infra.repository,
+    configuration: () => configuration,
+    audit: infra.audit,
+    rateCounter: opts.rateCounter ?? new PostgresRateCounter(infra.database.db),
+    readerFor: opts.readerFor ?? (() => reader),
+    starter,
+    ensureStarted: (changesetId) => processLinks.ensureChangesetStarted(changesetId),
+    signalRun: opts.signalRun ?? ((runId) => processLinks.signalRun(runId)),
+    newId: randomUUID,
+    now: opts.now ?? (() => new Date()),
+    tuning: { lookMs: 60_000, rateRetryMs: 1_000, ...opts.processTuning },
+  });
+  const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process };
   const worker = await createWorker({
     connection: opts.connection ?? infra.env.nativeConnection,
     namespace: 'default',
     taskQueue,
-    activities: { echo, ...spied(activities, opts.spy) },
+    activities: { echo, ...spied(registered, opts.spy) },
     dataConverter: workerDataConverter(parseTemporalKeys(TEST_TEMPORAL_KEYS)),
     ...(opts.shutdownForceTime === undefined ? {} : { shutdownForceTime: opts.shutdownForceTime }),
     ...(opts.maxCachedWorkflows === undefined ? {} : { maxCachedWorkflows: opts.maxCachedWorkflows }),
@@ -242,7 +286,9 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     taskQueue,
     worker,
     executor,
-    starter: new TemporalWorkflowStarter({ client: infra.client, taskQueue }),
+    starter,
+    runs,
+    processLinks,
     async stop() {
       if (worker.getState() === 'RUNNING') worker.shutdown();
       await running;

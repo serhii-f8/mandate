@@ -19,6 +19,10 @@
  *   `completed` starts the next approved step (`advancePlan`) before its rollback window opens;
  *   checked only when `beginExecution` answered `inPlan: true` (absent in every older history), so
  *   a change-set outside a plan records no marker.
+ * - `changeset-workflow-process-notify-20261226` (PRC-7, ADR 0080) — a change-set that is a step of
+ *   a process run tells the run's workflow (`notifyRun`) when its execution finished, whatever the
+ *   status; checked only when `beginExecution` answered `inRun: true` (absent in every older
+ *   history), so a change-set outside a run records no marker.
  */
 import {
   ActivityFailure,
@@ -45,6 +49,7 @@ import {
   type BeginVerificationResult,
   type ChangesetActivities,
   type ChangesetWorkflowInput,
+  type ProcessNotifyActivities,
   type ChangesetWorkflowResult,
   type ChangeSetStatus,
   type FinishOutcome,
@@ -80,6 +85,15 @@ const VERIFY_PATCH = 'changeset-workflow-verify-after-20261122';
  * retention; recompute from the real deployment date.
  */
 const PLAN_PATCH = 'changeset-workflow-plan-advance-20261122';
+
+/**
+ * PRC-7 (ADR 0080): a change-set of a process run tells the run when its execution finished.
+ * remove not before 2027-08-07 — earliest deployment 2026-12-26 + 90 d maximum expiry
+ * (expire_after_hours ≤ 2160) + 7 d maximum verification (timeout_seconds ≤ 604800) + 90 d maximum
+ * rollback window (rollback_window_hours ≤ 2160) + 30 d assumed longest execution + 7 d namespace
+ * retention; recompute from the real deployment date.
+ */
+const NOTIFY_PATCH = 'changeset-workflow-process-notify-20261226';
 /** Looks (verifyBatch calls plus waits) per run before continuing as new; keeps a run's history small. */
 const MAX_LOOKS_PER_RUN = 50;
 
@@ -303,6 +317,10 @@ export async function changesetWorkflow(input: ChangesetWorkflowInput): Promise<
     const batches = batchActivities(s.tuning);
     // EXE-13: set from `beginExecution` once it answered; false on the paths that finish before it.
     let inPlan = false;
+    // PRC-7: a few attempts, then the run's own look. Building a proxy emits no command.
+    const notify = proxyActivities<ProcessNotifyActivities>({ startToCloseTimeout: '30 seconds', retry: slowRetry(s.tuning) });
+    // PRC-7: likewise; a finish before `beginExecution` answered is seen by the run's own look.
+    let inRun = false;
     const finish = async (outcome: FinishOutcome): Promise<ChangesetWorkflowResult> => {
       const r = await db.finishExecution(id, outcome);
       progress = { ...progress, status: r.status };
@@ -313,6 +331,15 @@ export async function changesetWorkflow(input: ChangesetWorkflowInput): Promise<
           await slow.advancePlan(id);
         } catch (e) {
           // The plan simply does not advance by itself; the next step stays approved.
+          if (!(e instanceof ActivityFailure)) throw e;
+        }
+      }
+      // The result field first, as above. Whatever the status: a failed or cancelled step stops its run.
+      if (inRun && patched(NOTIFY_PATCH)) {
+        try {
+          await notify.notifyRun(id);
+        } catch (e) {
+          // The run looks by itself on its timer; the rollback window is not held up.
           if (!(e instanceof ActivityFailure)) throw e;
         }
       }
@@ -327,6 +354,7 @@ export async function changesetWorkflow(input: ChangesetWorkflowInput): Promise<
       if (e instanceof ActivityFailure) return finish('executor_error');
       throw e;
     }
+    inRun = begin.inRun === true;
     if (!begin.ok) return finish(begin.outcome);
     inPlan = begin.inPlan === true;
     progress = { status: 'executing', total: begin.total, done: begin.done, failed: begin.failed, skipped: begin.skipped };

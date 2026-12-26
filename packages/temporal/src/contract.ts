@@ -85,13 +85,15 @@ export type BeginResult =
       readonly verifyAfter?: boolean;
       /** EXE-13: true when the change-set is a plan step; absent means outside a plan (no advance). */
       readonly inPlan?: boolean;
+      /** PRC-7: true when the change-set is a step of a process run; absent means outside a run (no notification). */
+      readonly inRun?: boolean;
       /**
        * EXE-12, EXE-7: true when the change-set's verification began (a stored schedule), so every write
        * happened and a stored cancel stops verification rather than execution; absent otherwise.
        */
       readonly verificationBegun?: boolean;
     } & ExecutionCounts)
-  | { readonly ok: false; readonly outcome: 'hash_mismatch' | 'policy_denied' | 'approval_missing' };
+  | { readonly ok: false; readonly outcome: 'hash_mismatch' | 'policy_denied' | 'approval_missing'; /** PRC-7: as on the other answer. */ readonly inRun?: boolean };
 
 export interface BatchResult {
   readonly written: number;
@@ -178,6 +180,12 @@ export const PROCESS_LOOK_MS = 900_000;
 /** How long a run waits after a `calls_per_minute` refusal of a step: the next minute window. */
 export const PROCESS_RATE_RETRY_MS = 60_000;
 
+/** The waits of a run. The activity hands them to the workflow with its answer, as `inspect` hands the tuning to `changesetWorkflow`. */
+export interface ProcessTuning {
+  readonly lookMs: number;
+  readonly rateRetryMs: number;
+}
+
 /** Identifiers only. `nextStep` is where a continued run resumes. */
 export interface ProcessWorkflowInput {
   readonly runId: string;
@@ -192,10 +200,10 @@ export interface ProcessWorkflowResult {
 export type StepAdvance =
   /** The step is done or was skipped: go on to the next position. */
   | { readonly kind: 'next' }
-  /** The step's change-set waits for a person or runs: look again on the signal or the timer. */
-  | { readonly kind: 'wait' }
-  /** `calls_per_minute` refused the step: try it again later. */
-  | { readonly kind: 'retry_later' }
+  /** The step's change-set waits for a person or runs: look again on the signal, or after `lookMs` without one. */
+  | { readonly kind: 'wait'; readonly lookMs: number }
+  /** `calls_per_minute` refused the step: try it again after `afterMs`. */
+  | { readonly kind: 'retry_later'; readonly afterMs: number }
   /** The run ended; the activity recorded it. */
   | { readonly kind: 'ended'; readonly status: Exclude<RunStatus, 'running'>; readonly stopCode?: StopCode };
 
