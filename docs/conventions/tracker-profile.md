@@ -65,7 +65,9 @@ operation, in the order above. The second cell is exactly one of:
 
 ## Tracker presets
 
-The presets this convention applies to: `gitea-issues`, `gitlab-issues`.
+The presets this convention applies to: `gitea-issues`, `gitlab-issues`,
+`openproject-work-packages`. The last is the first written to the profile and conforms on every
+operation it offers.
 
 ## Limits
 

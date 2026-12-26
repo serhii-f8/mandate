@@ -86,8 +86,10 @@ A code module is self-contained, calls the upstream only through `ctx.http.send`
 request from `records`, and makes each record write safe to repeat (NFR-2). A writer that reads
 the record again before it writes compares the scope of what it read with the call's scope
 arguments and sends nothing when they differ; it never takes a path or a scope from that answer.
-A rollback restores the same thing the diff showed: where a value is a name the upstream can give
-to two things, the writer carries the identifier with it.
+A rollback restores the same thing the diff showed. Where a value is a name the upstream can give
+to two things, the writer refuses an ambiguous name rather than pick one, and the README states
+under what cannot be rolled back that the value is restored by name: a rollback record holds the
+previous values of the changed fields only, so it cannot carry the previous identifier.
 
 ### PSET-11 Stay in the package
 
