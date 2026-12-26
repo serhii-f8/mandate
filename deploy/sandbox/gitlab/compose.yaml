@@ -1,0 +1,47 @@
+# GitLab CE 19.6.4 sandbox for the gitlab-issues preset's contract recordings (NFR-17).
+# Development only: no registration, no monitoring, one Puma process. Needs about 4 GiB of memory
+# and several minutes for the first start.
+#   bash deploy/sandbox/gitlab/up.sh                      # idempotent; prints "GITLAB UP <s> <version>"
+#   bash deploy/sandbox/gitlab/token.sh                   # prints a fresh token of root, scope api
+#   GITLAB_SANDBOX_TOKEN=<token> node deploy/sandbox/gitlab/seed.mjs   # group acme, projects, labels, issues
+#   bash deploy/sandbox/gitlab/down.sh                    # stop (add -v to drop the data)
+# The container joins the external network `mandate-sandbox` as `gitlab-sandbox`, so an api
+# container on that network reaches http://gitlab-sandbox/api/v4.
+name: mandate-gitlab-sandbox
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.6.4-ce.0
+    hostname: gitlab-sandbox
+    shm_size: 256m
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://gitlab-sandbox'
+        gitlab_rails['gitlab_signup_enabled'] = false
+        gitlab_rails['gitlab_shell_ssh_port'] = 22
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+    ports:
+      - "127.0.0.1:${MANDATE_GITLAB_PORT:-4392}:80"
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost/-/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 90
+      start_period: 300s
+    networks:
+      default: {}
+      mandate-sandbox:
+        aliases: [gitlab-sandbox]
+    restart: unless-stopped
+networks:
+  mandate-sandbox:
+    external: true
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
