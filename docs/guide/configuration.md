@@ -41,6 +41,8 @@ production values see [Production hardening](production.md).
 | `audit` | object | keep forever | Audit retention |
 | `rate_limits` | object | see below | Endpoint rate limits |
 | `files` | object | see below | Staging of files that operations take as arguments (since 1.4.0) |
+| `processes` | list | none | Declared processes (since 1.5.0) |
+| `process_runs` | object | see below | Settings of process runs (since 1.5.0) |
 
 ### `version`
 
@@ -106,6 +108,7 @@ connections:
 | `fields_arg` | string | none | 1-128 characters; the argument that selects returned fields; for a write it defaults to, and must equal, `manifest.values_arg` or `manifest.records_arg` |
 | `manifest` | object | none | Required for `write`; allowed on `destructive`; not allowed on `read` or `write_opaque` |
 | `files` | list | none | Since 1.4.0. 1-5 file arguments; only on `write_opaque`, or `destructive` without a manifest, with an HTTP binding; see below |
+| `paging` | `none` or object | none | Since 1.5.0. Only on `read`. `none`: the upstream answers the whole list at once. Otherwise `page_arg` and `page_size_arg` (arguments of the operation; pages count from 1) and `page_size` (1-1000, default 100). A process step may take the items or the count of a read only when its operation declares `paging` |
 
 `upstream` takes one of three forms, chosen by its keys:
 
@@ -382,6 +385,7 @@ no scope value could match.
 | `approval.required` | `always`, `never`, `above_threshold` | none | |
 | `approval.record_threshold` | integer | none | At least 1; required with, and only with, `above_threshold` |
 | `approval.steps` | list of `{ role }` | none | 1-5 steps; each role must exist |
+| `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
 | `approval.step_up_max_age_seconds` | integer | none | 30-3600 |
 | `approval.allow_widget` | boolean | `false` | Approve from the in-chat widget |
 | `approval.field_rules` | list | none | 1-20 entries, first match wins; each has `fields` (at least 1) and the keys above except `field_rules`. Needs `fields_arg` on the write operations the role's rule covers; where an operation's fields argument is closed (`additionalProperties: false` or `items.enum`), each name must be one of its fields. A field rule starts from its own defaults: `allow_widget` and `step_up_max_age_seconds` are not inherited from the rule it replaces |
@@ -512,6 +516,75 @@ files:
   max_bytes: 5242880
   keep_days: 3
 ```
+
+### `processes`
+
+Declared processes (PRC-1, since 1.5.0), collected across documents. A process is an ordered list
+of steps; each calls one operation. This release loads, checks and explains processes; it does not
+run them yet.
+
+| Key | Type | Default | Bounds / notes |
+| --- | --- | --- | --- |
+| `id` | operation ID | required | Unique; not the tool name of an operation or a built-in tool |
+| `title` | string | required | 1-200 characters |
+| `description` | string | none | Up to 2000 characters |
+| `input_schema` | JSON Schema object | required | `type: object` at its root |
+| `steps` | list | required | 1-20 steps |
+| `steps[].id` | id | required | Unique in the process |
+| `steps[].call` | operation ID | required | A defined, enabled operation. With an `operation_prefix`, the prefixed ID |
+| `steps[].args` | map | `{}` | Literals and references, see below |
+| `steps[].require` | list | `[]` | Up to 20 of `{ code, require: [predicate, ...] }`; all predicates of an entry must hold |
+| `steps[].submit` | `manual` or `auto` | `manual` | For a write step |
+
+A mapping in `args` whose keys are exactly those of one reference is replaced by its value;
+anything else is a literal:
+
+| Reference | Value |
+| --- | --- |
+| `{ input: <name> }` | A process input. An optional input that was not given leaves the argument out |
+| `{ from: <read step>, items: <field> }` | The list of that field over the step's items |
+| `{ from: <read step>, value: <field> }` | That field of a single-record read |
+| `{ from: <read step>, count: true }` | The number of items |
+| `{ from: <write step>, targets: written }` | The target IDs that step wrote |
+
+A predicate is `{ present: <reference> }`, `{ absent: <reference> }`,
+`{ equals: [<reference>, <reference> or { value: <literal> }] }` or
+`{ in: <reference>, values: [<literal>, ...] }`.
+
+```yaml
+processes:
+  - id: release.close_milestone
+    title: Close a release milestone
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [milestone]
+      properties: { milestone: { type: string, maxLength: 100 } }
+    steps:
+      - id: open
+        call: gt.search
+        args: { milestone: { input: milestone }, state: open, fields: [id] }
+      - id: closed
+        call: gt.search
+        require:
+          - code: issues_still_open
+            require: [{ equals: [{ from: open, count: true }, { value: 0 }] }]
+        args: { milestone: { input: milestone }, state: closed, fields: [id] }
+      - id: label
+        call: gt.set_labels
+        submit: auto
+        args: { ids: { from: closed, items: id }, labels: [released] }
+```
+
+`mandate config explain --process <id> --groups <g,...>` says whether those groups may start it.
+
+### `process_runs`
+
+At most one document may set it (since 1.5.0).
+
+| Key | Type | Default | Bounds / notes |
+| --- | --- | --- | --- |
+| `expire_after_hours` | integer | 168 | 1-8760. A run without progress for this long ends |
 
 ## Environment variables
 

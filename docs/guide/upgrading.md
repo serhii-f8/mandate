@@ -65,6 +65,17 @@ Two rules for you:
 - Keep `MANDATE_TEMPORAL_KEYS` and `MANDATE_MASTER_KEYS` the same across the upgrade, and never remove a
   key that open workflows or stored credentials still use.
 
+## Upgrading to 1.5.0
+
+1.5.0 is additive: the configuration schema and the connector SDK are 1.5.0, and a configuration
+that loaded before still loads, with one exception: an operation whose tool name is exactly
+`get_process_run` or `cancel_process_run` no longer loads, because those names are reserved for
+built-in tools. Rename it or give it another `tool_name` under `overrides` before upgrading.
+
+New and optional: `processes`, `process_runs`, the role key `processes` and the operation key
+`paging` ([Configuration](configuration.md#processes)). A preset of your own that declares
+`paging` declares `"sdk": "^1.5.0"`.
+
 ## Upgrading to 1.4.0
 
 1.4.0 is additive: the configuration schema and the connector SDK are 1.4.0, and a

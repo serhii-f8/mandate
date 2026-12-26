@@ -72,3 +72,4 @@ export { CONFIG_POLL_INTERVAL_MS, startConfigurationSync, type ConfigurationSync
 export { configurationProbe, probeWithin, readinessStatus, type Probe, type ReadinessReport } from './readiness.js';
 export { type OperationPaging, type ProcessRunSettings } from './processes.js';
 export { type PagingConfig, type ProcessConfig } from './process-schema.js';
+export { processStartCheck, type ProcessStartCheck } from './process-grant.js';

@@ -5,7 +5,7 @@
  * Arguments are checked against the operation's input schema first, as on a real call
  * (MCP-3); an allowed write states the approval it would need (POL-5). Pure: no I/O.
  */
-import { approvalRuleFor, createSchemaCompiler, pinStateOf, type LoadedConfiguration, type PinState } from '@mandate/config';
+import { approvalRuleFor, createSchemaCompiler, pinStateOf, processStartCheck, type LoadedConfiguration, type PinState, type ProcessStartCheck } from '@mandate/config';
 import { approvalRequirement, createPolicyEngine, isOpaque, serviceSubject, type ApprovalRequirement, type PolicyDecision } from '@mandate/core';
 
 export interface ExplainInput {
@@ -79,4 +79,24 @@ export function formatExplain(result: ExplainResult): readonly string[] {
     ...(pin === undefined ? [] : [`pin: ${pin}`]),
     ...(approval === undefined ? [] : [approvalLine(approval)]),
   ];
+}
+
+export interface ExplainProcessInput {
+  readonly processId: string;
+  readonly groups: readonly string[];
+  /** A configured service account's client ID (AUTH-4). */
+  readonly service?: string;
+  readonly subject?: string;
+}
+
+/** Whether the caller may start the process (PRC-3). The decision on each step is made when a run reaches it. */
+export function explainProcess(configuration: LoadedConfiguration, input: ExplainProcessInput): ProcessStartCheck {
+  const caller = input.service === undefined ? { subject: input.subject ?? 'explain', groups: input.groups } : { subject: serviceSubject(input.service), groups: [] };
+  return processStartCheck(configuration, caller, input.processId);
+}
+
+export function formatProcessExplain(result: ProcessStartCheck): readonly string[] {
+  if (result.effect === 'allow') return ['effect: allow', `rule: ${result.rule}`, `role: ${result.role}`];
+  if (result.reason !== 'operation_not_granted') return ['effect: deny', `reason: ${result.reason}`];
+  return ['effect: deny', 'reason: operation_not_granted', `role: ${result.role}`, `missing: ${result.missing.join(',')}`];
 }

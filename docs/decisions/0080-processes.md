@@ -1,0 +1,74 @@
+# ADR 0080: Processes: steps prepared when reached
+
+- Status: Accepted
+- Date: 2026-12-26
+
+## Context
+
+A plan (ADR 0074) orders change-sets that were all prepared before the plan was made. It cannot
+hold a step whose arguments come from what an earlier step found or did: "label the issues that
+are closed once none is open" needs the list of closed issues at the moment the step is reached.
+
+An AI client can call the next tool itself. What it cannot give is a sequence that survives days
+and restarts, has no model between its steps, is audited as one thing and shows a person where
+it stands.
+
+ADR 0074 considered and rejected two neighbouring designs for plans: preparing a step late
+(its option 2), because a plan promises that every approval was given on a sealed hash before the
+plan ran; and a parent workflow that owns the steps (its option 3), because it breaks EXE-1.
+
+## Options considered
+
+| Option | Trade-off |
+| --- | --- |
+| A hook on the change-set workflow: when a step ends, an activity prepares the next | No new workflow type. Cannot wait, time out or be triggered later; every ability adds a command to `changesetWorkflow` |
+| **A process: a declared list of steps and, per run, its own workflow over the shared call path** | One refactoring of the trust path (ADR 0079), done once. Change-set workflows stay as they are except for one notification |
+| Extend plans with late preparation | Mixes two meanings in one concept and loses the promise of ADR 0074 |
+
+## Decision
+
+A **process** is declared in the configuration: an ordered list of 1 to 20 steps, each a call of
+one operation. A step's arguments are literals and a closed set of references to the process
+inputs and to the results of earlier steps; a requirement is a set of predicates over the same
+references. There is no expression language, no branch and no loop.
+
+How this differs from the two designs ADR 0074 rejected:
+
+- **Late preparation, but not inside a plan.** Plans keep their promise. A change-set belongs to
+  a plan or to a process run, never both. Each write step of a run is an ordinary change-set:
+  sealed, hashed, approved or confirmed by a person, executed by its own workflow, audited and
+  rolled back on its own.
+- **No workflow owns another.** The workflow of a run starts no child and awaits no change-set
+  workflow. It prepares a step through the same call path as a tool call, and learns that a
+  change-set ended from a signal that carries no data. EXE-1 holds.
+
+A role lists the processes it may start. A caller may start one when a role of the caller lists
+it and grants every operation its steps call; the decision on each step, with scope and fields on
+its real arguments, is made when the step is reached.
+
+A read operation may declare how it pages. A step may take the items or the count of a read only
+when its operation declares it, so a process never acts on part of a list as if it were the whole.
+
+This record is implemented in parts. Declaring, loading, granting and explaining processes come
+first (PRC-1, PRC-2, PRC-3, PRC-5; configuration schema and connector SDK 1.5.0). Running them
+follows.
+
+## Consequences
+
+- The configuration schema gains `processes`, `process_runs`, the role key `processes` and the
+  operation key `paging`. `paging` is shared with presets, so the connector SDK moves too.
+- `get_process_run` and `cancel_process_run` become reserved tool names before the tools exist,
+  so that the release that adds them breaks no configuration a second time.
+- A configuration can declare a process that nothing runs yet. `validate`, `diff` and `explain`
+  treat it fully, so it can be reviewed before runs exist.
+- An optional process input that was not given leaves its argument out. It cannot be used inside
+  a list.
+- The check that a read step requests a referenced field works only when the step names its
+  fields as a literal list.
+
+## Verified
+
+2026-12-26, in Docker: the loader tests refuse each case of PRC-1, PRC-2, PRC-3 and PRC-5 with
+its own message; `pnpm build`, `pnpm lint`, `pnpm typecheck` and the unit tests of every package
+pass; the three API reports are current and the version gate accepts 1.4.0 to 1.5.0 as additive
+against `main`. Integration and end-to-end tests were not rerun for this part.

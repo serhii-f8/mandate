@@ -297,6 +297,23 @@ describe('CFG-3 CFG-4 mandate config diff and apply', () => {
 describe('CFG-3 POL-7 mandate config explain', () => {
   const explain = (...flags: string[]): string[] => ['config', 'explain', ...flags];
 
+  it('PRC-3 config explain --process exits 1 for a process that is not defined and 2 for usage', async () => {
+    const { store } = fixture();
+    await bootstrap(store, await configDir());
+    const unknown = await run(explain('--process', 'release.close', '--groups', 'viewers'), store);
+    expect(unknown.lines).toEqual(['effect: deny', 'reason: unknown_process']);
+    expect(unknown.code).toBe(1);
+    for (const usage of [
+      explain('--process', 'release.close'),
+      explain('--process', 'release.close', '--operation', 'shop.list_items', '--groups', 'viewers'),
+      explain('--process', 'release.close', '--groups', 'viewers', '--args', '{}'),
+      explain('--process', 'release.close', '--groups', 'viewers', '--service', 'bot'),
+      explain('--process', 'release.close', '--service', 'bot', '--subject', 'alice'),
+    ]) {
+      expect((await run(usage, store)).code, usage.join(' ')).toBe(2);
+    }
+  });
+
   it('CFG-3 POL-7 config explain exits 0 for allow, 1 for deny, 2 for usage', async () => {
     const { store } = fixture();
     await bootstrap(store, await configDir());

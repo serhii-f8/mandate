@@ -12,6 +12,7 @@
  *   mandate config diff <dir> [--preset-dir <dir>]...                 compares <dir> with the active revision (CFG-3)
  *   mandate config apply <dir> [--preset-dir <dir>]... [--actor <n>]  stores <dir> as the new active revision (CFG-3, CFG-4)
  *   mandate config explain --operation <id> (--groups <g,...> | --service <client_id>) [--subject <s>] [--args <json>] [--records <n>]
+ *   mandate config explain --process <id> (--groups <g,...> | --service <client_id>) [--subject <s>]
  *                                                  dry policy evaluation against the active revision (POL-7)
  *   mandate mcp tools <connection> [--show <tool>]   lists an mcp connection's tools live with hashes and pin states;
  *                                                  --show prints one definition for review and a pinned skeleton (CONN-4, SEC-6)
@@ -55,7 +56,7 @@ import {
   verifyAuditChain,
 } from '@mandate/db';
 import type pg from 'pg';
-import { explainCall, formatExplain, type ExplainInput } from './config/explain.js';
+import { explainCall, explainProcess, formatExplain, formatProcessExplain, type ExplainInput, type ExplainProcessInput } from './config/explain.js';
 import { MCP_TOOLS_USAGE, mcpConnectionOf, parseMcpToolsArgs, runMcpTools } from './mcp-tools-cli.js';
 import { ConnectionTestService } from './upstream/connection-test.js';
 
@@ -68,6 +69,7 @@ const USAGE = [
   '       mandate config diff <dir> [--preset-dir <dir>]...',
   '       mandate config apply <dir> [--preset-dir <dir>]... [--actor <name>]',
   '       mandate config explain --operation <id> (--groups <g1,g2,...> | --service <client_id>) [--subject <s>] [--args <json>] [--records <n>]',
+  '       mandate config explain --process <id> (--groups <g1,g2,...> | --service <client_id>) [--subject <s>]',
   MCP_TOOLS_USAGE,
 ].join('\n');
 
@@ -581,8 +583,44 @@ async function loadActiveChecked(store: ConfigRevisionStore, options: LoadOption
   return result.configuration;
 }
 
+const EXPLAIN_PROCESS_FLAGS = ['--process', '--groups', '--service', '--subject'] as const;
+
+/** `--process <id> (--groups <g1,...> | --service <client_id>) [--subject <s>]`; undefined is a usage error. */
+function parseExplainProcessArgs(args: readonly string[]): ExplainProcessInput | undefined {
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (flag === undefined || !(EXPLAIN_PROCESS_FLAGS as readonly string[]).includes(flag) || value === undefined || value === '' || values.has(flag)) return undefined;
+    values.set(flag, value);
+  }
+  const processId = values.get('--process');
+  const groups = (values.get('--groups') ?? '').split(',').map((g) => g.trim()).filter((g) => g.length > 0);
+  const service = values.get('--service');
+  const subject = values.get('--subject');
+  // Exactly one of --groups and --service; a service account has no IdP subject to override.
+  if (processId === undefined || (groups.length === 0) === (service === undefined) || (service !== undefined && subject !== undefined) || (subject ?? '').startsWith(SERVICE_SUBJECT_PREFIX)) return undefined;
+  return { processId, groups, ...(subject === undefined ? {} : { subject }), ...(service === undefined ? {} : { service }) };
+}
+
+/** `mandate config explain --process`: whether the caller may start a process of the active revision (PRC-3). */
+async function configExplainProcess(args: readonly string[], out: (line: string) => void, deps: CliDeps): Promise<number> {
+  const input = parseExplainProcessArgs(args);
+  if (input === undefined) {
+    out(USAGE);
+    return 2;
+  }
+  const env = parseEnv({ DATABASE_URL: postgresUrl }, deps.env);
+  return withConfigStore(deps, env.DATABASE_URL, async (store) => {
+    const explained = explainProcess(await loadActiveChecked(store, activeLoadOptions(deps)), input);
+    for (const line of formatProcessExplain(explained)) out(line);
+    return explained.effect === 'allow' ? 0 : 1;
+  });
+}
+
 /** `mandate config explain`: evaluates one call against the active revision; writes nothing (POL-7). */
 async function configExplain(args: readonly string[], out: (line: string) => void, deps: CliDeps): Promise<number> {
+  if (args.includes('--process')) return configExplainProcess(args, out, deps);
   const input = parseExplainArgs(args);
   if (input === undefined) {
     out(USAGE);

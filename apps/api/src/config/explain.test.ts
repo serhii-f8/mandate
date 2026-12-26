@@ -249,3 +249,12 @@ describe('CONN-4 explain of an MCP-backed operation', () => {
     expect(explain({ operationId: 'catalog.search_products', groups: ['content'], args: SEARCH_ARGS }).some((l) => l.startsWith('pin:'))).toBe(false);
   });
 });
+
+describe('PRC-3 formatProcessExplain', () => {
+  it('prints the rule and role of an allow, and the missing operations of a denied start', async () => {
+    const { formatProcessExplain } = await import('./explain.js');
+    expect(formatProcessExplain({ effect: 'allow', role: 'full', rule: 'role:full/process:p.both' })).toEqual(['effect: allow', 'rule: role:full/process:p.both', 'role: full']);
+    expect(formatProcessExplain({ effect: 'deny', reason: 'no_grant' })).toEqual(['effect: deny', 'reason: no_grant']);
+    expect(formatProcessExplain({ effect: 'deny', reason: 'operation_not_granted', role: 'half', missing: ['issues.two', 'issues.three'] })).toEqual(['effect: deny', 'reason: operation_not_granted', 'role: half', 'missing: issues.two,issues.three']);
+  });
+});

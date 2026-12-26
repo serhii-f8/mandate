@@ -283,6 +283,15 @@ Requirements are grouped by module. Each has a stable ID for reference in issues
 - **NTF-2** Notifications contain a summary and a link, never item data.
 - **NTF-3** Channel delivery failures are retried and do not block the workflow.
 
+### 5.13 Processes
+
+A process is a declared, ordered list of steps, each a call of one operation, prepared when it is reached. Every write step is an ordinary change-set with its own hash, approval, workflow, audit and rollback (ADR 0080). The requirements below cover declaring and granting; running a process is specified with its implementation.
+
+- **PRC-1** The configuration may declare processes under `processes`: an ID, a title, an input schema and 1 to 20 steps, each with an ID, the operation it calls, arguments, requirements and `submit` (`manual` or `auto`). The loader refuses a process that calls an operation that is not defined or is disabled, a duplicate process or step ID, a process whose ID is the tool name of an operation or of a built-in tool, and an input schema that is not an object schema.
+- **PRC-2** A step's arguments are literals and references from a closed set: a process input; the list of one field over the items of an earlier list read; one field of an earlier single-record read; the number of items of an earlier list read; the target IDs an earlier write step wrote. A requirement uses the predicates `present`, `absent`, `equals` and `in` over references and literals. There are no expressions. The loader refuses a reference to a step that is not before the referring one, a reference of the wrong kind for the step it names, a field the read step does not request, and an input the process does not declare. Resolution fails closed.
+- **PRC-3** A role lists the processes it may start (`processes`). A caller may start a process when one of the caller's roles lists it and grants every operation its steps call. `mandate config explain --process` answers this for a set of groups or a service account.
+- **PRC-5** A read operation may declare how it pages (`paging`): `none` when the upstream answers the whole list at once, or its page and page-size arguments. The loader refuses a step that takes the items or the count of a read whose operation declares neither, so a process never acts on part of a list as if it were all of it.
+
 ## 6. Security and non-functional requirements
 
 ### 6.1 Security
