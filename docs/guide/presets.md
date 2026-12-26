@@ -1,8 +1,8 @@
 # Presets
 
 A preset is a versioned package that gives a connection ready-made operations: input schemas,
-upstream mappings, write manifests and a connection test. The platform ships two,
-`magento2-catalog` and `gitea-issues`. This page shows how to use a preset, then how to write
+upstream mappings, write manifests and a connection test. The platform ships three,
+`magento2-catalog`, `gitea-issues` and `gitlab-issues`. This page shows how to use a preset, then how to write
 your own by copying `examples/preset-template`.
 
 ## Use a preset
@@ -34,7 +34,7 @@ it never grants anything.
 ## Where the platform finds presets
 
 The api and worker search the directories in `MANDATE_PRESET_DIRS` (colon-separated, searched in
-order). The Docker images set it to `/app/presets`, which holds the two shipped presets. For your
+order). The Docker images set it to `/app/presets`, which holds the shipped presets. For your
 own preset, mount a second directory into the `api` and `worker` containers (for example with a
 `docker-compose.override.yml`) and set `MANDATE_PRESET_DIRS` to both directories on both services.
 Each preset is one subdirectory.

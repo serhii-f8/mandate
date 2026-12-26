@@ -19,7 +19,7 @@ MCP endpoint per single-tenant installation.
   Testcontainers, Docker Compose.
 - **Layout:** `apps/{api,worker,web}`,
   `packages/{core,db,config,connector-sdk,adapters,upstream,temporal,widgets,testing}`,
-  `presets/{magento2-catalog,gitea-issues}`, `deploy/`, `examples/`, `docs/`.
+  `presets/{magento2-catalog,gitea-issues,gitlab-issues}`, `deploy/`, `examples/`, `docs/`.
 
 ## Where to read
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /** The extension kit for AI coding agents (NFR-19, ADR 0077): standards, check command, skills. */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -387,5 +387,13 @@ describe('NFR-19 where the kit is found', () => {
     // The command checks parts of three rules; no document may say it proves them.
     expect(page).not.toMatch(/proves/);
     expect(page).toContain('--base');
+  });
+
+  it('NFR-17 every shipped preset is named in the preset guide and in the layout line of CLAUDE.md', () => {
+    const shipped = readdirSync(join(root, 'presets')).filter((name) => existsSync(join(root, 'presets', name, 'package.json')));
+    expect(shipped.length).toBeGreaterThan(1);
+    const layout = /`presets\/\{([^}]+)\}`/.exec(read('CLAUDE.md'))?.[1]?.split(',') ?? [];
+    expect([...layout].sort()).toEqual([...shipped].sort());
+    for (const name of shipped) expect(read('docs/guide/presets.md'), name).toContain(`\`${name}\``);
   });
 });
