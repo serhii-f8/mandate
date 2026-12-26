@@ -100,7 +100,8 @@ async function resetWebsite(projectId, open, closed, version) {
       {
         lockVersion: now.lockVersion,
         subject: websiteSubject(n),
-        _links: { status: { href: `/api/v3/statuses/${status.id}` }, version: { href: `/api/v3/versions/${v.id}` } },
+        // OpenProject 17 has no single `version` link: it ignores one. The versions are a list.
+        _links: { status: { href: `/api/v3/statuses/${status.id}` }, targetVersions: [{ href: `/api/v3/versions/${v.id}` }] },
       },
       200,
     );
