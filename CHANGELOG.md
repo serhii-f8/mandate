@@ -11,6 +11,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 - An operation profile for tracker presets, `docs/conventions/tracker-profile.md`: the operation IDs, argument names and field names a tracker preset offers, as a convention outside `core`. `gitea-issues` and `gitlab-issues` predate it and say where they differ (ADR 0078).
 - Preset `@mandate/openproject-work-packages` 1.0.0 for OpenProject work packages, the first written to the tracker profile: `issues.search`, `issues.get_many` and `issues.milestones` (read), `issues.update_fields` (title, state and milestone, with diff and rollback) and `issues.comment` (opaque). All five are code operations. Recorded against OpenProject 17.9.12, `deploy/sandbox/openproject`. A version is restored by name on rollback (NFR-17).
 - `pnpm preset:check` requires an array bound in input schemas and the presence of `test/contract.unit.test.ts`, and notes that files git ignores are not checked for scope (NFR-19).
+
 ### Changed
 
 - The authorization of an operation call, the opening of a change-set and the calculation of what a submission needs moved from `apps/api` to `packages/upstream`, so the worker can use the same code. A tool call behaves as before (ADR 0079).

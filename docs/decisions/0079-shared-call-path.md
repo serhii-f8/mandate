@@ -20,7 +20,7 @@ person who started the run would be. The worker had none of that code, and it ca
 | Option | Trade-off |
 | --- | --- |
 | Write the checks a second time in the worker | Fastest. Two implementations of the trust path, which drift; every denial path would need its test twice (SEC-11) |
-| A new package for the call path | Clean name. A new boundary rule, build target and release unit for about four files |
+| A new package for the call path | Clean name. A new boundary rule, build target and release unit for seven small modules |
 | **Move the transport-neutral part to `packages/upstream`** | The package already holds what `api` and `worker` share towards upstream systems (the read path, pins, writers) and may import `core`, `config` and `connector-sdk`, which is all the call path needs. Its name says less than its content now |
 
 ## Decision
@@ -37,7 +37,8 @@ processes:
 formatting, tasks, the wait for preparation and page links. It maps the outcome of
 `authorizeOperationCall` to the answers it gave before.
 
-`packages/upstream` imports no MCP SDK, not even a type. The boundary test pins it.
+`packages/upstream` imports no MCP SDK, not even a type. The boundary test pins a value import;
+the rule makes no exception for type imports.
 
 ## Consequences
 
@@ -63,5 +64,6 @@ formatting, tasks, the wait for preparation and page links. It maps the outcome 
   `changesets`, `approvals`, `plans` and `conformance`. The two that fail are in
   `keycloak.e2e.test.ts` (AUTH-8, a Client ID Metadata Document client): Keycloak could not fetch
   the document from `host.docker.internal`, because the tests themselves ran inside a container.
-  They do not touch the moved code. They were not rerun on the host or on the branch before the
-  move.
+  They do not touch the moved code. The same file run the same way on the branch before the move
+  fails the same two tests with the same message (2 failed, 13 passed), so they are a property of
+  running these tests in a container, not of the move. They were not run on the host.
