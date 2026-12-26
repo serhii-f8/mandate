@@ -58,6 +58,13 @@ describe('NFR-19 tracker profile', () => {
     }
   });
 
+  it('NFR-19 the profile says what conforms means, with and without a list, and defines its argument values', () => {
+    const text = read(PROFILE);
+    expect(text).toContain('`conforms, without: <names>`');
+    for (const name of ['`milestone`', '`body`', '`url`']) expect(section(text, 'Rules'), name).toContain(name);
+    expect(read('docs/conventions/presets.md')).toMatch(/PSET-10[\s\S]*compares the scope/);
+  });
+
   it('NFR-19 the profile lists the tracker presets, and each is a shipped preset', () => {
     expect(presets).toContain('gitea-issues');
     for (const preset of presets) expect(existsSync(join(root, 'presets', preset, 'preset.yaml')), preset).toBe(true);
@@ -67,7 +74,7 @@ describe('NFR-19 tracker profile', () => {
     for (const preset of presets) {
       const table = rows(section(read(`presets/${preset}/README.md`), 'Tracker profile'));
       expect([...table.keys()], preset).toEqual([...OPERATIONS]);
-      for (const [id, cells] of table) expect(cells[0], `${preset} ${id}`).toMatch(/^(conforms|differs: .+|not offered)$/);
+      for (const [id, cells] of table) expect(cells[0], `${preset} ${id}`).toMatch(/^(conforms(, without: .+)?|differs: .+|not offered)$/);
     }
   });
 
@@ -77,11 +84,21 @@ describe('NFR-19 tracker profile', () => {
       for (const [id, cells] of rows(section(read(`presets/${preset}/README.md`), 'Tracker profile'))) {
         const operation = operations.get(id);
         if (cells[0] === 'not offered') expect(operation, `${preset} ${id}`).toBeUndefined();
-        if (cells[0] !== 'conforms') continue;
+        const status = cells[0] ?? '';
+        if (!status.startsWith('conforms')) continue;
         expect(operation, `${preset} ${id}`).toBeDefined();
         expect(operation?.risk, `${preset} ${id}`).toBe(profile.get(id)?.[0]);
         const allowed = new Set([...codeSpans(profile.get(id)?.[1] ?? ''), 'scope']);
-        for (const argument of Object.keys(operation?.input_schema.properties ?? {})) expect(allowed.has(argument), `${preset} ${id} argument ${argument}`).toBe(true);
+        const taken = Object.keys(operation?.input_schema.properties ?? {});
+        for (const argument of taken) expect(allowed.has(argument), `${preset} ${id} argument ${argument}`).toBe(true);
+        // What a row says it is without is a profile name, and the operation does not take it.
+        const known = new Set([...codeSpans(profile.get(id)?.[1] ?? ''), ...codeSpans(profile.get(id)?.[2] ?? ''), ...codeSpans(profile.get('issues.search')?.[2] ?? '')]);
+        for (const name of codeSpans(status.slice('conforms'.length))) {
+          expect(known.has(name), `${preset} ${id} without ${name}`).toBe(true);
+          const fields = (operation?.input_schema.properties?.fields as { items?: { enum?: unknown } } | undefined)?.items?.enum;
+          const offered = taken.includes(name) || (Array.isArray(fields) && fields.includes(name));
+          expect(offered, `${preset} ${id} offers ${name}`).toBe(false);
+        }
       }
     }
   });

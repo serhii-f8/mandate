@@ -24,11 +24,20 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
 ## Rules
 
 - **`id`** is what identifies an issue to a person in that tracker within its scope: Gitea's issue
-  number, GitLab's `iid`, a Jira key. It is a string in `ids`, because target IDs are strings.
+  number, GitLab's `iid`, a Jira key. It is a string in `ids` and in the `id` argument of
+  `issues.comment`, because target IDs are strings; in a record it has the tracker's own type.
+- **`milestone`** is the milestone's title, as an argument and as a field, or null for none. A
+  tracker that allows several milestones on one issue must not show such an issue as having none:
+  the README says what the preset does with it.
+- **`body`** of `issues.comment` is the comment's text, a string.
+- **`url`** is the issue's page for a person. A preset leaves it out when the tracker's API gives
+  no such link.
+- **`ids` on `issues.search`** may be left out when `issues.get_many` is offered.
 - **Scope is one optional argument, `scope`**, a string in the tracker's own form (`owner/repo`, a
   project ID or key), on every operation. A preset may default it from a parameter (ADR 0067). It
   is an argument and not only a connection setting, because a role's scope constraints work on
-  arguments (POL-2).
+  arguments (POL-2). A write with a manifest may require it: the manifest's scope check fails
+  closed on a missing argument.
 - **The profile fixes names, not values.** `state` carries the tracker's own values, which the
   preset's README lists. A process or a report takes them as inputs.
 - **A preset may offer more** operations, arguments and fields than the profile. It may leave a
@@ -43,8 +52,12 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
 A tracker preset's README has a section headed `## Tracker profile` with one table row per profile
 operation, in the order above. The second cell is exactly one of:
 
-- `conforms`: the operation exists with the profile's risk, and every argument it takes is one of
-  the profile's arguments for it, or `scope`;
+- `conforms`: the operation exists with the profile's risk, every argument it takes is one of the
+  profile's arguments for it, or `scope`, and every argument and field it offers has the profile's
+  meaning;
+- `conforms, without: <names>`: the same, and the listed profile arguments and fields are not
+  offered, because the tracker has no such thing. A caller that needs one of them cannot use this
+  preset for it;
 - `differs: <how>`: the operation exists under this or another ID, is split over several
   operations or covers only part of the profile's, and the text says which names differ and what
   is missing;
@@ -64,4 +77,5 @@ The presets this convention applies to: `gitea-issues`, `gitlab-issues`.
 - **`gitea-issues` 1.x does not conform.** It takes `owner` and `repo` on every call and uses
   `numbers`, `limit` and the field `number`. Bringing it in line renames arguments, which is a
   breaking change and a 2.0 of that preset.
-- **No shipped preset conforms yet.** The profile is what a new tracker preset is written to.
+- **A code operation gets no base URL**, so a preset whose tracker gives no web link in its
+  answers cannot build `url`.
