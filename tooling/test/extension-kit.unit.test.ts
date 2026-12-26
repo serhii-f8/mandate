@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /** The extension kit for AI coding agents (NFR-19, ADR 0077): standards, check command, skills. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -298,6 +298,25 @@ describe('NFR-19 preset check run', () => {
     const exec = (cmd: string, args: string[]): { status: number; stdout: string } => (cmd === 'git' ? git(...args) : { status: 0, stdout: '' });
     expect(runCheck({ root, dir: 'presets/x', base: 'main', exec, out: (line) => out.push(line) })).toBe(1);
     expect(out).toContain('FAIL scope: docs/long.md (PSET-11)');
+  });
+
+  it('NFR-19 PSET-11 the command reads a git listing larger than one mebibyte', () => {
+    const tmp = repo();
+    mkdirSync(join(tmp, 'tooling/extension-kit'), { recursive: true });
+    for (const file of ['check.mjs', 'check-lib.mjs']) copyFileSync(join(root, 'tooling/extension-kit', file), join(tmp, 'tooling/extension-kit', file));
+    // The copied library resolves its one dependency through the real tooling package.
+    symlinkSync(join(root, 'tooling/node_modules'), join(tmp, 'tooling/node_modules'));
+    const git = (...args: string[]): number =>
+      spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: tmp, encoding: 'utf8' }).status ?? 1;
+    for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']]) expect(git(...args)).toBe(0);
+    mkdirSync(join(tmp, 'store'));
+    // 6000 untracked paths of about 200 characters: a listing of about 1.2 MiB.
+    for (let i = 0; i < 6000; i += 1) writeFileSync(join(tmp, 'store', `${String(i).padStart(5, '0')}-${'x'.repeat(190)}`), '');
+    const r = spawnSync('node', [join(tmp, 'tooling/extension-kit/check.mjs'), 'presets/x', '--base', 'HEAD'], { cwd: tmp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    expect(r.stderr).toBe('');
+    expect(r.stdout).not.toContain('git failed');
+    expect(r.stdout).toContain('FAIL scope: store/00000-');
+    expect(r.status).toBe(1);
   });
 
   it('NFR-19 runCheck says so when the base is HEAD and only uncommitted changes are compared', () => {

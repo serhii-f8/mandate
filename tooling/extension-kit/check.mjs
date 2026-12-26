@@ -12,10 +12,13 @@ import { normalizeDir, parseArgs, runCheck } from './check-lib.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = (/** @type {string} */ line) => console.log(line);
 
+/** Room for the listing of a large untracked tree; the default of one mebibyte makes git look failed. */
+const GIT_OUTPUT_LIMIT = 256 * 1024 * 1024;
+
 /** git output is captured; a pnpm step prints straight to the terminal. */
 function exec(/** @type {string} */ cmd, /** @type {string[]} */ args) {
   const captured = cmd === 'git';
-  const result = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: captured ? ['ignore', 'pipe', 'inherit'] : 'inherit' });
+  const result = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_LIMIT, stdio: captured ? ['ignore', 'pipe', 'inherit'] : 'inherit' });
   return { status: result.status ?? 1, stdout: captured ? (result.stdout ?? '') : '' };
 }
 
