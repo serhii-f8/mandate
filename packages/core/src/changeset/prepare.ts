@@ -59,6 +59,11 @@ export type PrepareOutcome =
  */
 export type CreateRequest = Omit<PrepareRequest, 'readFieldsArg' | 'operation'> & {
   readonly operation: OperationDefinition;
+  /**
+   * PRC-6: the step of a process run this change-set is created for. The run drew `changesetId`, so a repeated
+   * creation names the same change-set instead of making a second one.
+   */
+  readonly processRun?: { readonly id: string; readonly position: number; readonly changesetId: string };
 };
 
 export interface RunPreparationRequest {
@@ -134,7 +139,7 @@ export async function createChangeSet(
     links = resolved.links;
   }
 
-  const id = deps.newId();
+  const id = req.processRun?.changesetId ?? deps.newId();
   const createdAt = deps.now();
   let changeset: ChangeSetRecord;
   try {
@@ -151,6 +156,7 @@ export async function createChangeSet(
         createdAt,
         expiresAt: new Date(createdAt.getTime() + Math.round(req.expireAfterHours * HOUR_MS)),
         ...(links.length === 0 ? {} : { files: links }),
+        ...(req.processRun === undefined ? {} : { processRun: { id: req.processRun.id, position: req.processRun.position } }),
       },
       changesetTransitionEvent({
         id: deps.newId(),

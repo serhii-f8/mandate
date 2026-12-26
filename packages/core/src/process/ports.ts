@@ -21,8 +21,18 @@ export interface ProcessRunRepository {
    * writer was first or the run ended. Marks progress on the run.
    */
   recordStep(runId: string, stepId: string, from: readonly StepStatus[], next: RunStepChange, audit: AuditEventInput): Promise<RunStep | undefined>;
-  /** Ends a running run; false when it had already ended (nothing is written then). */
-  end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean>;
+  /**
+   * Ends a running run; false when it had already ended (nothing is written then). With `step`, the
+   * step that stopped the run changes in the same transaction, by compare-and-set on its status;
+   * when that loses, nothing is written and the answer is false.
+   */
+  end(
+    runId: string,
+    status: Exclude<RunStatus, 'running'>,
+    stopCode: StopCode | undefined,
+    audit: AuditEventInput,
+    step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+  ): Promise<boolean>;
   requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'>;
   /** IDs of running runs without progress since `before`, oldest first. */
   expired(before: Date, limit: number): Promise<readonly string[]>;

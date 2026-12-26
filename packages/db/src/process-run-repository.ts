@@ -127,10 +127,31 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
     );
   }
 
-  async end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean> {
-    if (!UUID.test(runId)) return false;
+  async end(
+    runId: string,
+    status: Exclude<RunStatus, 'running'>,
+    stopCode: StopCode | undefined,
+    audit: AuditEventInput,
+    step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+  ): Promise<boolean> {
+    if (!UUID.test(runId) || step?.from.length === 0) return false;
     return guarded('process run end', () =>
       this.db.transaction(async (tx) => {
+        if (step !== undefined) {
+          // The run row's lock first, as recordStep takes it; then the step's compare-and-set decides.
+          const [run] = await tx
+            .select({ id: processRun.id })
+            .from(processRun)
+            .where(and(eq(processRun.id, runId), eq(processRun.status, 'running')))
+            .for('no key update');
+          if (run === undefined) return false;
+          const [changed] = await tx
+            .update(processRunStep)
+            .set({ status: step.change.status, result: step.change.result ?? null, code: step.change.code ?? null })
+            .where(and(eq(processRunStep.runId, runId), eq(processRunStep.stepId, step.stepId), inArray(processRunStep.status, [...step.from])))
+            .returning({ stepId: processRunStep.stepId });
+          if (changed === undefined) return false;
+        }
         const [row] = await tx
           .update(processRun)
           .set({ status, stopCode: status === 'stopped' ? (stopCode ?? null) : null })

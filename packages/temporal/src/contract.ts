@@ -6,9 +6,9 @@
  * type-only imports, so the workflow bundle pulls in nothing non-deterministic (EXE-10).
  * Workflow code imports the core types it needs from here, never from `@mandate/core`.
  */
-import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, VerificationEnd } from '@mandate/core';
+import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StopCode, VerificationEnd } from '@mandate/core';
 
-export type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, VerificationEnd } from '@mandate/core';
+export type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StopCode, VerificationEnd } from '@mandate/core';
 
 export const CHANGESET_WORKFLOW = 'changesetWorkflow';
 export const DEFAULT_TASK_QUEUE = 'mandate-operations';
@@ -167,4 +167,49 @@ export interface ChangesetActivities {
    * every other case and every refusal (the start's own audit rows are the record).
    */
   advancePlan(changesetId: string): Promise<{ started: boolean }>;
+}
+
+/** The workflow of one process run (PRC-7, ADR 0080); its workflow ID is the run ID. */
+export const PROCESS_WORKFLOW = 'processWorkflow';
+/** Tells a run that a change-set of it changed. It carries no data: the run reads the state through an activity. */
+export const PROCESS_STEP_SIGNAL = 'stepChanged';
+/** How long a run waits for that signal before it looks by itself, so a lost signal delays a run and never strands it. */
+export const PROCESS_LOOK_MS = 900_000;
+/** How long a run waits after a `calls_per_minute` refusal of a step: the next minute window. */
+export const PROCESS_RATE_RETRY_MS = 60_000;
+
+/** Identifiers only. `nextStep` is where a continued run resumes. */
+export interface ProcessWorkflowInput {
+  readonly runId: string;
+  readonly nextStep?: number;
+}
+
+export interface ProcessWorkflowResult {
+  readonly status: Exclude<RunStatus, 'running'>;
+  readonly stopCode?: StopCode;
+}
+
+export type StepAdvance =
+  /** The step is done or was skipped: go on to the next position. */
+  | { readonly kind: 'next' }
+  /** The step's change-set waits for a person or runs: look again on the signal or the timer. */
+  | { readonly kind: 'wait' }
+  /** `calls_per_minute` refused the step: try it again later. */
+  | { readonly kind: 'retry_later' }
+  /** The run ended; the activity recorded it. */
+  | { readonly kind: 'ended'; readonly status: Exclude<RunStatus, 'running'>; readonly stopCode?: StopCode };
+
+export interface ProcessActivities {
+  /**
+   * Looks at step `position` of the run and moves it as far as it goes now: prepares it when it
+   * was not yet, or looks at its change-set. Idempotent. `changesetId` is drawn by the workflow,
+   * so a repeated attempt of a write step names the same change-set. A position past the last
+   * step completes the run.
+   */
+  advanceStep(runId: string, position: number, changesetId: string): Promise<StepAdvance>;
+}
+
+/** Added to the change-set activities: tells the run of a change-set, if it has one, that the change-set changed. */
+export interface ProcessNotifyActivities {
+  notifyRun(changesetId: string): Promise<void>;
 }

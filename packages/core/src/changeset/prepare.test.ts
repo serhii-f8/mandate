@@ -1072,6 +1072,16 @@ describe('EXE-1 preparation split', () => {
     expect(repository.audit.map((a) => [a.details.from, a.details.to])).toEqual([[null, 'preparing']]);
   });
 
+  it('PRC-6 createChangeSet for a step of a process run uses the ID the run drew and records the run and position', async () => {
+    const { deps, repository } = setup(new ScriptedReader({}));
+    const id = '99999999-9999-4999-8999-999999999999';
+    const out = await createChangeSet(deps, { ...request(explicitArgs), processRun: { id: 'run-1', position: 2, changesetId: id } });
+    if (!out.ok) throw new Error(`expected created, got ${out.code}`);
+    expect(out.changeset.id).toBe(id);
+    expect(repository.sets.get(id)?.processRun).toEqual({ id: 'run-1', position: 2 });
+    expect(repository.audit.map((a) => a.changesetId)).toEqual([id]);
+  });
+
   it('EXE-1 createChangeSet refuses an empty ids argument without creating a row', async () => {
     const { deps, repository } = setup(new ScriptedReader({}));
     expect(await createChangeSet(deps, request({ ...explicitArgs, skus: [] }))).toEqual({

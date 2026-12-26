@@ -143,6 +143,28 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       expect((await h.repository.steps(run.id))[0]?.status).toBe('pending');
     });
 
+    it('PRC-7 end can mark the step that stopped the run in the same transaction; a step in another status ends nothing', async () => {
+      const h = await setup();
+      const run = await started(h);
+      const stop = (from: 'pending' | 'waiting') =>
+        h.repository.end(run.id, 'stopped', 'requirement_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: [from], change: { status: 'stopped', code: 'issues_still_open' } });
+      expect(await stop('waiting')).toBe(false);
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'running' });
+      expect(await stop('pending')).toBe(true);
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'stopped', stopCode: 'requirement_failed' });
+      expect((await h.repository.steps(run.id))[0]).toEqual({ runId: run.id, stepId: 'open', position: 0, status: 'stopped', code: 'issues_still_open' });
+      expect((await eventsOf(h, run)).filter((e) => e.action === 'process.ended')).toHaveLength(1);
+    });
+
+    it('PRC-7 end with a step rolls both back when the audit append fails', async () => {
+      const h = await setup();
+      const run = await started(h);
+      h.failNextAudit();
+      await expect(h.repository.end(run.id, 'stopped', 'read_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped', code: 'x' } })).rejects.toThrow();
+      expect(await h.repository.get(run.id)).toMatchObject({ status: 'running' });
+      expect((await h.repository.steps(run.id))[0]?.status).toBe('pending');
+    });
+
     it('PRC-7 a run that completed carries no stop code', async () => {
       const h = await setup();
       const run = await started(h);

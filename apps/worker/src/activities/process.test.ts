@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
+import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateCounter, ReadPage, UpstreamReader } from '@mandate/core';
+import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
+import { createProcessActivities, MAX_STEP_RECORDS } from './process.js';
+
+const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number } = {}): string => `version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Search issues.
+    upstream: { method: GET, path: /issues, query: { state: { arg: state }, page: { arg: page }, limit: { arg: limit } }, response: { items: $, fields_from_arg: fields } }
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [state, fields]
+      properties: { state: { type: string }, fields: { type: array, items: { type: string } }, page: { type: integer }, limit: { type: integer } }
+    fields_arg: fields
+    paging: { page_arg: page, page_size_arg: limit, page_size: ${String(options.pageSize ?? 2)} }
+  - id: issues.milestone
+    connection: tracker
+    risk: read
+    description: One milestone.
+    upstream: { method: GET, path: /milestone, query: { name: { arg: name } } }
+    input_schema: { type: object, additionalProperties: false, required: [name], properties: { name: { type: string } } }
+  - id: catalog.get_products
+    connection: tracker
+    risk: read
+    description: Products by SKU.
+    upstream: { method: GET, path: /V1/products, query: { skus: { arg: skus, join: ',' }, brand: { arg: brand } }, response: { items: items, fields_from_arg: fields } }
+    input_schema:
+      type: object
+      properties: { skus: { type: array, items: { type: string } }, brand: { type: string }, fields: { type: array, items: { type: string } } }
+      required: [skus, fields]
+    fields_arg: fields
+  - id: catalog.update_content
+    connection: tracker
+    risk: write
+    description: Update content.
+    upstream: { method: POST, path: /async/bulk/V1/products }
+    input_schema:
+      type: object
+      additionalProperties: false
+      properties:
+        brand: { type: string }
+        skus: { type: array, items: { type: string } }
+        changes: { type: object, properties: { name: { type: string } }, additionalProperties: false }
+      required: [brand, skus, changes]
+    manifest:
+      id_field: sku
+      ids_arg: skus
+      values_arg: changes
+      fields: [name]
+      scope_args: { brand: brand }
+      read_before: { operation: catalog.get_products, ids_arg: skus, args: { brand: { arg: brand } } }
+      rollback: { strategy: replay_previous_state }
+roles:
+  - id: releaser
+    ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
+    grants:
+      - { operation: issues.search, scope: { state: [open, closed] } }
+      - { operation: issues.milestone }
+      - { operation: catalog.update_content, scope: { brand: [acme] } }
+    approval: { required: ${options.approval ?? 'always'}, steps: [{ role: lead }] }
+  - id: lead
+    grants: []
+role_mapping:
+  - { group: release, roles: [releaser] }
+  - { group: leads, roles: [lead] }
+`;
+
+async function config(options: Parameters<typeof yaml>[0] = {}): Promise<LoadedConfiguration> {
+  const loaded = await loadConfigurationSources([{ file: 'config.yaml', text: yaml(options) }]);
+  if (!loaded.ok) throw new Error(JSON.stringify(loaded.issues));
+  return loaded.configuration;
+}
+
+const RUN = '11111111-1111-4111-8111-111111111111';
+const CS = '22222222-2222-4222-8222-222222222222';
+const NOW = new Date('2026-12-26T10:00:30.000Z');
+const HOUR = 3_600_000;
+const MARKER = 'zz-marker-value';
+
+const step = (id: string, call: string, args: ProcessStep['args'], extra: Partial<ProcessStep> = {}): ProcessStep => ({ id, call, args, require: [], submit: 'manual', ...extra });
+const SEARCH = step('found', 'issues.search', { state: { input: 'state' }, fields: ['id'] });
+const UPDATE = step('rename', 'catalog.update_content', { brand: 'acme', skus: { from: 'found', items: 'id' }, changes: { name: 'new' } });
+const definition = (...steps: ProcessStep[]): ProcessDefinition => ({ id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps });
+
+class FakeReader implements UpstreamReader {
+  readonly calls: { operationId: string; args: Readonly<Record<string, unknown>> }[] = [];
+  constructor(private readonly answer: (operationId: string, args: Readonly<Record<string, unknown>>) => ReadPage) {}
+  read(operationId: string, args: Readonly<Record<string, unknown>>): Promise<ReadPage> {
+    this.calls.push({ operationId, args });
+    return Promise.resolve(this.answer(operationId, args));
+  }
+}
+
+const issues = (n: number, from = 1): Record<string, unknown>[] => Array.from({ length: n }, (_, i) => ({ id: String(from + i), title: `${MARKER} ${String(from + i)}`, secret: MARKER }));
+/** Pages of `all` by the `page` and `limit` arguments, as a paged upstream answers. */
+const paged = (all: readonly Record<string, unknown>[]) => (_: string, args: Readonly<Record<string, unknown>>): ReadPage => {
+  const page = Number(args.page ?? 1);
+  const limit = Number(args.limit ?? all.length);
+  return { ok: true, items: all.slice((page - 1) * limit, page * limit), truncated: false };
+};
+
+interface Options {
+  configuration?: LoadedConfiguration;
+  steps?: ProcessStep[];
+  input?: Record<string, unknown>;
+  groups?: string[];
+  reader?: FakeReader;
+  rateCounter?: RateCounter;
+  idleHours?: number;
+}
+
+async function setup(o: Options = {}) {
+  const audit = new InMemoryAuditLog();
+  const runs = new InMemoryProcessRunRepository(audit);
+  const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
+  const reader = o.reader ?? new FakeReader(paged(issues(3)));
+  const started: string[] = [];
+  const ensured: string[] = [];
+  const signalled: string[] = [];
+  const state = { configuration: o.configuration ?? (await config()), failStart: false };
+  let n = 0;
+  const activities = createProcessActivities({
+    runs,
+    repository,
+    configuration: () => state.configuration,
+    audit,
+    rateCounter: o.rateCounter ?? new InMemoryRateCounter(),
+    readerFor: () => reader,
+    starter: {
+      start: (id) => {
+        started.push(id);
+        return state.failStart ? Promise.reject(new Error('temporal unreachable')) : Promise.resolve();
+      },
+    },
+    ensureStarted: (id) => {
+      ensured.push(id);
+      return Promise.resolve();
+    },
+    signalRun: (id) => {
+      signalled.push(id);
+      return Promise.resolve();
+    },
+    newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    now: () => NOW,
+  });
+  const at = new Date(NOW.getTime() - (o.idleHours ?? 0) * HOUR);
+  const run: ProcessRun = {
+    id: RUN,
+    processId: 'release.close',
+    definition: definition(...(o.steps ?? [SEARCH, UPDATE])),
+    starter: { subject: 'alice-id', groups: o.groups ?? ['release'], clientId: 'mandate-mcp' },
+    input: o.input ?? { state: 'open' },
+    configHash: state.configuration.hash,
+    correlationId: 'corr-run',
+    status: 'running',
+    cancelRequested: false,
+    createdAt: at,
+    progressedAt: at,
+  };
+  await runs.create(run, { id: 'e-start', actor: 'alice-id', action: 'process.started', outcome: 'ok', correlationId: 'corr-run', details: { run_id: RUN } });
+  const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
+  const stepRow = async (position: number) => (await runs.steps(RUN))[position];
+  const event = (id: string): AuditEventInput => ({ id, actor: 'system', action: 'changeset.transition', outcome: 'ok', correlationId: 'c', changesetId: CS, details: {} });
+  /** What the change-set workflow does: seals the change-set with one item per SKU. */
+  const prepare = async (id = CS, skus: string[] = ['1', '2', '3']): Promise<void> => {
+    await repository.appendItems(id, skus.map((targetId) => ({ targetId, status: 'pending' as const, before: { name: 'old' }, after: { name: 'new' } })));
+    const sealed = await repository.completePreparation(id, { status: 'prepared', hashVersion: 1, hash: 'h', stats: await repository.stats(id), preparedAt: NOW }, event(`p-${id}`));
+    if (sealed === undefined) throw new Error('not sealed');
+  };
+  const finish = async (id = CS, written: string[] = ['1', '2', '3']): Promise<void> => {
+    const status = (await repository.get(id))?.status;
+    if (status === undefined) throw new Error('no change-set');
+    await repository.transition(id, [status], 'executing', event(`x-${id}`));
+    await repository.recordItemOutcomes(id, written.map((targetId) => ({ targetId, status: 'written' as const })));
+    await repository.transition(id, ['executing'], 'completed', event(`d-${id}`));
+  };
+  return { activities, audit, runs, repository, reader, started, ensured, signalled, state, rows, stepRow, prepare, finish, event };
+}
+
+describe('PRC-4 a step is authorized as the starter, when it is reached', () => {
+  it('PRC-4 the decision row names the starter, the operation and the correlation ID of the run', async () => {
+    const t = await setup();
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(t.rows('policy.decision')).toHaveLength(1);
+    expect(t.rows('policy.decision')[0]).toMatchObject({ actor: 'alice-id', clientId: 'mandate-mcp', decision: 'allow', correlationId: 'corr-run', details: { operation: 'issues.search' } });
+  });
+
+  it('PRC-4 PRC-7 a starter who lost the grant is denied: the run stops policy_denied with the decision audited and nothing later is prepared', async () => {
+    const t = await setup({ groups: ['other'] });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect(t.rows('policy.decision')[0]).toMatchObject({ decision: 'deny' });
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'stopped', stopCode: 'policy_denied' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'no_grant' });
+    expect(t.reader.calls).toHaveLength(0);
+    // Asking for the next step of an ended run prepares nothing.
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect(await t.repository.ofProcessStep(RUN, 1)).toBeUndefined();
+  });
+
+  it('PRC-4 a scope the starter does not hold is denied on the real arguments', async () => {
+    const t = await setup({ input: { state: 'archived' } });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect(t.reader.calls).toHaveLength(0);
+  });
+
+  it('PRC-4 calls_per_minute delays a step: retry_later, the run and the step unchanged, the refusal audited', async () => {
+    const t = await setup({ configuration: await config({ callsPerMinute: 1 }), steps: [SEARCH, { ...SEARCH, id: 'again' }] });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'retry_later' });
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'running' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'pending' });
+    expect(t.rows('policy.decision').map((e) => e.decision)).toEqual(['allow', 'deny']);
+  });
+
+  it('PRC-4 a rate counter that is down fails the attempt, so it is retried; the run does not stop', async () => {
+    const down: RateCounter = { hit: () => Promise.reject(new Error('db down')) };
+    const t = await setup({ configuration: await config({ callsPerMinute: 1 }), rateCounter: down });
+    await expect(t.activities.advanceStep(RUN, 0, CS)).rejects.toThrow('rate_limit_unavailable');
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'running' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'pending' });
+  });
+
+  it('PRC-4 a step is evaluated against the current configuration, the definition against the stored one', async () => {
+    const t = await setup();
+    // The configuration declares no process at all: the steps come from the run.
+    expect(t.state.configuration.processes.size).toBe(0);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    // The operation of the next step is gone from the configuration that is current when it is reached.
+    const current = await config();
+    t.state.configuration = { ...current, policy: { ...current.policy, operations: current.policy.operations.filter((o) => o.id !== 'catalog.update_content') } };
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'operation_missing' });
+    expect(await t.repository.ofProcessStep(RUN, 1)).toBeUndefined();
+  });
+});
+
+describe('PRC-5 read steps', () => {
+  it('PRC-5 a paged read is walked to its end and kept reduced to the referenced fields', async () => {
+    const t = await setup({ reader: new FakeReader(paged(issues(5))) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(t.reader.calls.map((c) => [c.args.page, c.args.limit])).toEqual([[1, 2], [2, 2], [3, 2]]);
+    expect(t.reader.calls[0]?.args).toMatchObject({ state: 'open', fields: ['id'] });
+    expect(await t.stepRow(0)).toEqual({ runId: RUN, stepId: 'found', position: 0, status: 'read_done', result: { kind: 'list', items: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' }] } });
+  });
+
+  it('PRC-5 a list that ends exactly on a page boundary takes one more, empty, page', async () => {
+    const t = await setup({ reader: new FakeReader(paged(issues(4))) });
+    await t.activities.advanceStep(RUN, 0, CS);
+    expect(t.reader.calls).toHaveLength(3);
+    expect((await t.stepRow(0))?.result).toMatchObject({ kind: 'list', items: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }] });
+  });
+
+  it('PRC-5 PRC-7 more records than a run may hold stop it read_truncated instead of acting on a part', async () => {
+    const t = await setup({ configuration: await config({ pageSize: 1000 }), reader: new FakeReader(paged(issues(MAX_STEP_RECORDS + 1))) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped' });
+    expect((await t.stepRow(0))?.result).toBeUndefined();
+  });
+
+  it('PRC-5 exactly the most a run may hold is kept', async () => {
+    const t = await setup({ configuration: await config({ pageSize: 1000 }), reader: new FakeReader(paged(issues(MAX_STEP_RECORDS))) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+  });
+
+  it('PRC-5 PRC-7 a page the upstream cut short stops the run read_truncated', async () => {
+    const t = await setup({ reader: new FakeReader(() => ({ ok: true, items: issues(2), truncated: true })) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
+  });
+
+  it('PRC-5 PRC-7 a read that fails stops the run read_failed with the fixed code only', async () => {
+    const t = await setup({ reader: new FakeReader(() => ({ ok: false, code: 'upstream_error', status: 502 })) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_failed' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'upstream_error' });
+  });
+
+  it('PRC-5 an operation without paging answers one record, read once, kept as a record', async () => {
+    const one = step('m', 'issues.milestone', { name: 'v1' });
+    const use = step('found', 'issues.search', { state: { from: 'm', value: 'state' }, fields: ['id'] });
+    const reader = new FakeReader((operationId, args) => (operationId === 'issues.milestone' ? { ok: true, items: [{ name: 'v1', state: 'closed', note: MARKER }], truncated: false } : paged(issues(1))(operationId, args)));
+    const t = await setup({ steps: [one, use], reader });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'read_done', result: { kind: 'record', value: { state: 'closed' } } });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    expect(reader.calls[1]?.args).toMatchObject({ state: 'closed' });
+  });
+
+  it('PRC-5 a step whose list is empty is skipped without a call or a decision, and the run goes on', async () => {
+    const t = await setup({ reader: new FakeReader(paged([])) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'skipped_empty', result: { kind: 'skipped' } });
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+    expect(await t.repository.ofProcessStep(RUN, 1)).toBeUndefined();
+  });
+});
+
+describe('PRC-6 write steps', () => {
+  async function atWrite(o: Options = {}) {
+    const t = await setup(o);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    return t;
+  }
+
+  it('PRC-6 a write step opens an ordinary change-set with the drawn ID as the starter, starts its workflow and waits', async () => {
+    const t = await atWrite();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.repository.get(CS)).toMatchObject({ status: 'preparing', requester: 'alice-id', clientId: 'mandate-mcp', operation: 'catalog.update_content', correlationId: 'corr-run', processRun: { id: RUN, position: 1 }, args: { brand: 'acme', skus: ['1', '2', '3'], changes: { name: 'new' } } });
+    expect(t.started).toEqual([CS]);
+    expect(await t.stepRow(1)).toMatchObject({ status: 'waiting' });
+    expect(t.rows('process.step').at(-1)).toMatchObject({ changesetId: CS, details: { step: 'rename', status: 'waiting' } });
+  });
+
+  it('PRC-6 an attempt repeated after the change-set was created finds it: no second change-set, no second decision, its workflow made sure of', async () => {
+    const t = await atWrite();
+    // The first attempt died after creating the change-set and before recording the step.
+    await t.repository.create({ id: CS, operation: 'catalog.update_content', connection: 'tracker', requester: 'alice-id', args: {}, configHash: 'cfg', correlationId: 'corr-run', createdAt: NOW, expiresAt: new Date(NOW.getTime() + HOUR), processRun: { id: RUN, position: 1 } }, t.event('c0'));
+    const decisions = t.rows('policy.decision').length;
+    // The retry may even come with another drawn ID.
+    expect(await t.activities.advanceStep(RUN, 1, '33333333-3333-4333-8333-333333333333')).toEqual({ kind: 'wait' });
+    expect(await t.repository.get('33333333-3333-4333-8333-333333333333')).toBeUndefined();
+    expect(t.ensured).toEqual([CS]);
+    expect(t.started).toEqual([]);
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+    expect(await t.stepRow(1)).toMatchObject({ status: 'waiting' });
+  });
+
+  it('PRC-6 PRC-7 a change-set whose workflow cannot be started stops the run preparation_failed', async () => {
+    const t = await atWrite();
+    t.state.failStart = true;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'preparation_failed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'executor_unavailable' });
+  });
+
+  it('PRC-6 submit: manual waits for the starter: nothing is submitted and no decision is written while it waits', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+  });
+
+  it('PRC-6 submit: auto with approval required submits as the starter, once; an approver decides on the sealed hash', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(await t.repository.get(CS)).toMatchObject({ status: 'pending_approval', awaitingRole: 'lead', submission: { actor: 'alice-id', groups: ['release'], role: 'releaser', correlationId: 'corr-run' } });
+    expect(t.rows('policy.decision').at(-1)).toMatchObject({ actor: 'alice-id', decision: 'allow', changesetId: CS, subject: 'submit_for_approval', details: { operation: 'catalog.update_content' } });
+    expect(t.rows('approval.requested')).toHaveLength(1);
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+  });
+
+  it('PRC-6 submit: auto without approval starts nothing: the change-set stays prepared for the starter to confirm, and is looked at once', async () => {
+    const t = await atWrite({ configuration: await config({ approval: 'never' }), steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect(t.rows('approval.requested')).toHaveLength(0);
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+  });
+
+  it('PRC-6 PRC-7 submit: auto by a starter who lost the grant meanwhile stops the run policy_denied; the change-set is not submitted', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    const current = await config();
+    t.state.configuration = { ...current, policy: { ...current.policy, roleMapping: [] } };
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+  });
+
+  it('PRC-6 PRC-7 the run goes on when the change-set completed, keeping the written target IDs', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await t.finish(CS, ['1', '3']);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'completed', result: { kind: 'write', written: ['1', '3'] } });
+    // Past the last step the run completes.
+    expect(await t.activities.advanceStep(RUN, 2, CS)).toEqual({ kind: 'ended', status: 'completed' });
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'completed' });
+    expect(t.rows('process.ended')).toHaveLength(1);
+  });
+
+  it('CS-5 PRC-6 after an exclusion the run follows the derived change-set that took the step', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    const derived = '44444444-4444-4444-8444-444444444444';
+    await t.repository.create({ id: derived, operation: 'catalog.update_content', connection: 'tracker', requester: 'alice-id', args: { brand: 'acme', skus: ['1', '2'], changes: { name: 'new' } }, configHash: 'cfg', correlationId: 'corr-x', createdAt: NOW, expiresAt: new Date(NOW.getTime() + HOUR), derivedFrom: CS }, t.event('d0'));
+    await t.prepare(derived, ['1', '2']);
+    expect((await t.repository.ofProcessStep(RUN, 1))?.id).toBe(derived);
+    // The derived change-set is submitted as the step's holder.
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+    expect((await t.repository.get(derived))?.status).toBe('pending_approval');
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    await t.finish(derived, ['1', '2']);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    expect((await t.stepRow(1))?.result).toEqual({ kind: 'write', written: ['1', '2'] });
+  });
+
+  it.each(['rejected', 'expired', 'cancelled', 'failed'] as const)('PRC-7 a change-set that ended %s stops the run step_not_completed and prepares nothing later', async (status) => {
+    const t = await atWrite({ steps: [SEARCH, UPDATE, { ...SEARCH, id: 'after' }] });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await t.repository.transition(CS, ['prepared'], status, t.event('end'));
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'step_not_completed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: status });
+    expect(await t.stepRow(2)).toMatchObject({ status: 'pending' });
+  });
+});
+
+describe('PRC-7 the life of a run', () => {
+  it('PRC-7 a failed requirement stops the run requirement_failed with its code, before any call', async () => {
+    const guarded = { ...UPDATE, require: [{ code: 'issues_still_open', require: [{ equals: [{ from: 'found', count: true }, { value: 0 }] as const }] }] };
+    const t = await setup({ steps: [SEARCH, guarded] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    const decisions = t.rows('policy.decision').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'requirement_failed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'issues_still_open' });
+    expect(t.rows('policy.decision')).toHaveLength(decisions);
+    expect(t.rows('process.ended')[0]).toMatchObject({ actor: 'alice-id', subject: 'release.close', details: { run_id: RUN, status: 'stopped', stop_code: 'requirement_failed', step: 'rename', code: 'issues_still_open' } });
+  });
+
+  it('PRC-7 a requirement that holds lets the step run', async () => {
+    const guarded = { ...UPDATE, require: [{ code: 'nothing_found', require: [{ equals: [{ from: 'found', count: true }, { value: 3 }] as const }] }] };
+    const t = await setup({ steps: [SEARCH, guarded] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait' });
+  });
+
+  it('PRC-7 an argument that cannot be resolved stops the run invalid_arguments', async () => {
+    const t = await setup({ input: {} });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'invalid_arguments' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'reference_unresolved' });
+    expect(t.rows('policy.decision')).toHaveLength(0);
+  });
+
+  it('PRC-7 arguments the operation refuses stop the run invalid_arguments, before policy', async () => {
+    const t = await setup({ input: { state: 7 } });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'invalid_arguments' });
+    expect(t.rows('policy.decision')).toHaveLength(0);
+    expect(t.reader.calls).toHaveLength(0);
+  });
+
+  it('PRC-7 a cancel request ends the run cancelled before the next step', async () => {
+    const t = await setup();
+    await t.activities.advanceStep(RUN, 0, CS);
+    expect(await t.runs.requestCancel(RUN)).toBe('requested');
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'cancelled' });
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'cancelled' });
+    expect(await t.repository.ofProcessStep(RUN, 1)).toBeUndefined();
+  });
+
+  it('PRC-7 a run without progress for longer than process_runs.expire_after_hours stops expired', async () => {
+    const t = await setup({ idleHours: 169 });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'expired' });
+    expect(t.reader.calls).toHaveLength(0);
+    const fresh = await setup({ idleHours: 167 });
+    expect(await fresh.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+  });
+
+  it('PRC-7 a step that is already done is not run again', async () => {
+    const t = await setup();
+    await t.activities.advanceStep(RUN, 0, CS);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(t.reader.calls).toHaveLength(2);
+    expect(t.rows('policy.decision')).toHaveLength(1);
+  });
+
+  it('PRC-7 an unknown run fails the attempt for good', async () => {
+    const t = await setup();
+    await expect(t.activities.advanceStep('99999999-9999-4999-8999-999999999999', 0, CS)).rejects.toThrow('process_run_not_found');
+  });
+
+  it('SEC-3 PRC-9 no input or argument or upstream value in any audit row of a run', async () => {
+    const t = await setup({ input: { state: 'open', note: MARKER }, steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.finish();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.activities.advanceStep(RUN, 2, CS);
+    const text = JSON.stringify(t.audit.events);
+    expect(text).not.toContain(MARKER);
+    expect(text).not.toContain('"skus"');
+    expect(t.rows('process.step').map((e) => e.details)).toEqual([
+      { run_id: RUN, step: 'found', status: 'read_done', items: 3 },
+      { run_id: RUN, step: 'rename', status: 'waiting' },
+      { run_id: RUN, step: 'rename', status: 'waiting', submitted: true },
+      { run_id: RUN, step: 'rename', status: 'completed', written: 3 },
+    ]);
+  });
+});
+
+describe('PRC-7 notifyRun', () => {
+  it('PRC-7 signals the run of a change-set that is a step, and nothing for any other', async () => {
+    const t = await setup();
+    await t.activities.advanceStep(RUN, 0, CS);
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.activities.notifyRun(CS);
+    expect(t.signalled).toEqual([RUN]);
+    const free = '55555555-5555-4555-8555-555555555555';
+    await t.repository.create({ id: free, operation: 'catalog.update_content', connection: 'tracker', requester: 'alice-id', args: {}, configHash: 'cfg', correlationId: 'c', createdAt: NOW, expiresAt: new Date(NOW.getTime() + HOUR) }, t.event('f0'));
+    await t.activities.notifyRun(free);
+    await t.activities.notifyRun('99999999-9999-4999-8999-999999999999');
+    expect(t.signalled).toEqual([RUN]);
+  });
+});

@@ -8,11 +8,8 @@
  * approved one starts with the identity it was submitted under. The caller maps the outcome to its
  * own answer; texts and audit details stay with the channel.
  */
-import { submissionPlan } from '@mandate/upstream';
+import { sendForApproval, submissionPlan } from '@mandate/upstream';
 import {
-  approvalRequestedEvent,
-  approvalRequestNotifications,
-  changesetTransitionEvent,
   ExecutorUnavailable,
   type ApprovalPlan,
   type AuditLog,
@@ -155,40 +152,7 @@ export class SubmitService {
     const { deps } = this;
     const { caller, correlationId, hash, snapshot } = req;
     const id = record.id;
-    const first = plan.steps[0];
-    // A required plan always has steps; the unroutable case was answered before.
-    if (first === undefined) throw new Error('approval plan has no steps');
-    const clientId = caller.clientId === undefined ? {} : { clientId: caller.clientId };
-    const round = record.approvalRound + 1;
-    const outcome = await deps.repository.submitForApproval({
-      changesetId: id,
-      expectedHash: hash,
-      submission,
-      plan,
-      audit: {
-        transition: changesetTransitionEvent({
-          id: deps.newId(),
-          actor: caller.subject,
-          ...clientId,
-          changeset: record,
-          from: 'prepared',
-          to: 'pending_approval',
-          correlationId,
-        }),
-        requested: approvalRequestedEvent({
-          id: deps.newId(),
-          actor: caller.subject,
-          ...clientId,
-          changeset: record,
-          round,
-          step: 1,
-          role: first,
-          correlationId,
-        }),
-      },
-      // NTF-1: the step-1 role is asked to decide, not the requester's role.
-      notifications: approvalRequestNotifications(snapshot.configuration.notify, { role: first, round, step: 1 }),
-    });
+    const outcome = await sendForApproval(deps, { notify: snapshot.configuration.notify, caller, correlationId, record, hash, submission, plan });
     if (!outcome.ok) {
       if (outcome.reason === 'not_prepared') {
         // Someone else moved it first: name the status it has now.

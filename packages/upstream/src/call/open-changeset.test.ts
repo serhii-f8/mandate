@@ -92,6 +92,16 @@ describe('openChangeSet: one way to open a change-set and start its workflow (AD
     expect(starter.started).toEqual([ID]);
   });
 
+  it('PRC-6 a change-set opened for a step of a process run has the ID the run drew and carries the run and position', async () => {
+    const { deps, input, repository, starter } = setup();
+    const drawn = '99999999-9999-4999-8999-999999999999';
+    const outcome = await openChangeSet(deps, { ...input, processRun: { id: '77777777-7777-4777-8777-777777777777', position: 2, changesetId: drawn } });
+    expect(outcome.ok).toBe(true);
+    expect((await repository.get(drawn))?.processRun).toEqual({ id: '77777777-7777-4777-8777-777777777777', position: 2 });
+    expect((await repository.ofProcessStep('77777777-7777-4777-8777-777777777777', 2))?.id).toBe(drawn);
+    expect(starter.started).toEqual([drawn]);
+  });
+
   it('AUD-1 onCreated runs once the row exists and before the start', async () => {
     const { deps, input, repository, starter } = setup();
     const seen: string[] = [];

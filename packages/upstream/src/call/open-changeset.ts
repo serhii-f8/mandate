@@ -33,6 +33,8 @@ export interface OpenChangeSetInput {
   readonly correlationId: string;
   /** Called once the row exists and before the workflow start, so the ID is on record even if the start throws (AUD-1). */
   readonly onCreated?: (changeset: ChangeSetRecord) => void;
+  /** PRC-6: the step of a process run the change-set is opened for, with the change-set ID the run drew. */
+  readonly processRun?: { readonly id: string; readonly position: number; readonly changesetId: string };
 }
 
 export type OpenChangeSetOutcome =
@@ -53,6 +55,7 @@ export async function openChangeSet(deps: OpenChangeSetDeps, input: OpenChangeSe
       correlationId,
       configHash: configuration.hash,
       expireAfterHours: configuration.changesets.expireAfterHours,
+      ...(input.processRun === undefined ? {} : { processRun: input.processRun }),
     },
   );
   if (!created.ok) return { ok: false, code: created.code, ...(created.pointer === undefined ? {} : { pointer: created.pointer }) };

@@ -25,12 +25,13 @@ import {
   PostgresCredentialVault,
   PostgresFileStore,
   PostgresNotificationOutbox,
+  PostgresProcessRunRepository,
   PostgresRateCounter,
   runAuditRetention,
   sealAuditChain,
   type Database,
 } from '@mandate/db';
-import { clientDataConverter, parseTemporalKeys, TemporalExecutor, workerDataConverter, type ActivityTuning } from '@mandate/temporal';
+import { clientDataConverter, parseTemporalKeys, TemporalExecutor, TemporalProcessLinks, TemporalWorkflowStarter, workerDataConverter, type ActivityTuning } from '@mandate/temporal';
 import {
   assertFullyChecked,
   configurationLoadOptions,
@@ -47,7 +48,7 @@ import { Client } from '@temporalio/client';
 import { OpenTelemetryWorkflowClientInterceptor } from '@temporalio/interceptors-opentelemetry';
 import { NativeConnection, type Worker } from '@temporalio/worker';
 import type { Logger } from 'pino';
-import { createActivities, createExecutionGuard, echo, type WorkerActivities } from './activities/index.js';
+import { createActivities, createExecutionGuard, createProcessActivities, echo, type WorkerActivities } from './activities/index.js';
 import { createAuditJobs } from './audit-jobs.js';
 import { createFileJobs, FILE_PURGE_BATCH } from './file-jobs.js';
 import { startWorkerHttpServer } from './http-server.js';
@@ -92,6 +93,11 @@ interface RuntimeStores {
   readonly executor: TemporalExecutor;
   /** CS-10: the staged files' content the execution guard checks. */
   readonly files: PostgresFileStore;
+  /** PRC-7: the storage of process runs, the counter of `calls_per_minute` and the run's links to Temporal. */
+  readonly runs: PostgresProcessRunRepository;
+  readonly rateCounter: PostgresRateCounter;
+  readonly processLinks: TemporalProcessLinks;
+  readonly changesetStarter: TemporalWorkflowStarter;
 }
 
 /**
@@ -128,6 +134,20 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
       }),
       executor: stores.executor,
       tuning: stores.tuning,
+      newId: randomUUID,
+      now: () => new Date(),
+    }),
+    // PRC-4: a process step goes through the same call path as a tool call (ADR 0079), as the run's starter.
+    ...createProcessActivities({
+      runs: stores.runs,
+      repository,
+      configuration: () => configuration.current,
+      audit: stores.audit,
+      rateCounter: stores.rateCounter,
+      readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log }),
+      starter: stores.changesetStarter,
+      ensureStarted: (changesetId) => stores.processLinks.ensureChangesetStarted(changesetId),
+      signalRun: (runId) => stores.processLinks.signalRun(runId),
       newId: randomUUID,
       now: () => new Date(),
     }),
@@ -278,8 +298,10 @@ export async function startWorkerRuntime(
     // Preset sensitive fields are covered: the configuration was loaded with the preset directories (AUD-4).
     const audit = new DrizzleAuditLog(database.db, { sensitiveKeys: () => configuration.current.sensitiveFields });
     connection = await NativeConnection.connect({ address: env.temporalAddress });
+    const temporalClient = createWorkerTemporalClient(connection, env.temporalNamespace, temporalKeys);
+    const rateCounter = new PostgresRateCounter(database.db);
     const executor = new TemporalExecutor({
-      client: createWorkerTemporalClient(connection, env.temporalNamespace, temporalKeys),
+      client: temporalClient,
       taskQueue: env.taskQueue,
       repository,
       newId: randomUUID,
@@ -296,6 +318,10 @@ export async function startWorkerRuntime(
       logger,
       executor,
       files,
+      runs: new PostgresProcessRunRepository(database.db),
+      rateCounter,
+      processLinks: new TemporalProcessLinks({ client: temporalClient, taskQueue: env.taskQueue }),
+      changesetStarter: new TemporalWorkflowStarter({ client: temporalClient, taskQueue: env.taskQueue }),
     }), meter);
     const dispatcher = createNotificationDispatcher({
       outbox: new PostgresNotificationOutbox(database.db),
@@ -308,7 +334,6 @@ export async function startWorkerRuntime(
       now: () => new Date(),
       logger,
     });
-    const rateCounter = new PostgresRateCounter(database.db);
     const auditJobs = createAuditJobs({
       seal: () => sealAuditChain(database.pool),
       // The configuration is read on every run, so a reload changes the retention period (CFG-2).

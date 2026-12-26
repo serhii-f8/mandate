@@ -77,16 +77,36 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
     return structuredClone(step);
   }
 
-  async end(runId: string, status: Exclude<RunStatus, 'running'>, stopCode: StopCode | undefined, audit: AuditEventInput): Promise<boolean> {
+  async end(
+    runId: string,
+    status: Exclude<RunStatus, 'running'>,
+    stopCode: StopCode | undefined,
+    audit: AuditEventInput,
+    step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+  ): Promise<boolean> {
     const entry = this.entries.get(runId);
     if (entry?.run.status !== 'running') return false;
     const before = entry.run;
+    const index = step === undefined ? -1 : entry.steps.findIndex((s) => s.stepId === step.stepId);
+    const stepBefore = entry.steps[index];
+    if (step !== undefined) {
+      if (stepBefore === undefined || !step.from.includes(stepBefore.status)) return false;
+      entry.steps[index] = {
+        runId,
+        stepId: step.stepId,
+        position: stepBefore.position,
+        status: step.change.status,
+        ...(step.change.result === undefined ? {} : { result: structuredClone(step.change.result) }),
+        ...(step.change.code === undefined ? {} : { code: step.change.code }),
+      };
+    }
     // A running run has no stop code, so nothing is carried over.
     entry.run = { ...before, status, ...(stopCode === undefined ? {} : { stopCode }) };
     try {
       await this.audit.append(audit);
     } catch (error) {
       entry.run = before;
+      if (stepBefore !== undefined) entry.steps[index] = stepBefore;
       throw error;
     }
     return true;
