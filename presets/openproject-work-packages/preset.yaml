@@ -1,0 +1,221 @@
+# OpenProject work packages preset 1.0.0 (CONN-8, OPS-2, OPS-3, OPS-5, OPS-6), written to the
+# operation profile for tracker presets (docs/conventions/tracker-profile.md, ADR 0078).
+# Bind it to an openapi connection whose base_url is the root of the OpenProject installation,
+# without /api/v3 (the code sends paths that start with it, as in the vendored spec), for example
+#   base_url: https://openproject.example.test
+# The credential is an API token of an OpenProject user, sent as a bearer token.
+# Every operation is code (dist/index.js): OpenProject answers HAL+JSON, in which the profile's
+# fields have other names (`subject`, `_links.status.title`, `_links.targetVersions`), and a
+# mapping can rename neither a field nor an argument. The README says so per operation.
+version: 1
+spec: spec/openproject.openapi.json
+auth: { scheme: bearer }
+# One work package of any project, any status: works on every installation the token can read.
+test: { operation: issues.search, args: { fields: [id], page_size: 1 } }
+operations:
+  - id: issues.search
+    risk: read
+    title: Search work packages
+    description: >-
+      List work packages, newest first, of one project or of every project the token can see,
+      optionally by status name, by version name or by a search text. Returns only the requested
+      fields, at most 100 per page, and the total.
+    input_schema:
+      type: object
+      properties:
+        scope: &scope
+          type: string
+          maxLength: 10
+          pattern: '^[1-9][0-9]{0,9}$'
+          description: The numeric ID of the project, as a decimal string (for example "3").
+        q:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Search text, matched by OpenProject's own search filter over subjects, descriptions and comments.
+        state: &state
+          type: string
+          minLength: 1
+          maxLength: 255
+          # One line, no control characters.
+          pattern: '^[^\x00-\x1f\x7f]+$'
+          description: The exact name of a status of the installation, for example "New" or "Closed". Without it, every status.
+        milestone: &milestone
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '^[^\x00-\x1f\x7f]+$'
+          description: The exact name of a version, for example "1.0".
+        page:
+          type: integer
+          minimum: 1
+          description: Page number, starting at 1 (default 1).
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Work packages per page (1-100, default 20).
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Work package fields to return.
+          items:
+            type: string
+            enum: [id, title, state, milestone, milestones, assignees, updated_at, scope]
+      required: [fields]
+      additionalProperties: false
+    fields_arg: fields
+    upstream:
+      code: search_issues
+      response: { fields_from_arg: fields }
+
+  # The manifest's read_before: it takes the ids and declares fields_arg.
+  - id: issues.get_many
+    risk: read
+    title: Get work packages by ID
+    description: >-
+      Look up to 50 work packages by ID. An ID that does not exist, that the token cannot see or
+      that belongs to another project than the given one is left out. Returns only the requested
+      fields.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Work package IDs, as decimal strings (for example "38").
+          items: &id
+            type: string
+            maxLength: 10
+            pattern: '^[1-9][0-9]{0,9}$'
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Work package fields to return.
+          items:
+            type: string
+            enum: [id, title, state, milestone, milestones, assignees, updated_at, scope, body]
+      required: [ids, fields]
+      additionalProperties: false
+    fields_arg: fields
+    upstream:
+      code: get_issues
+      response: { fields_from_arg: fields }
+
+  - id: milestones.search
+    risk: read
+    title: List versions
+    description: >-
+      List the versions a project can use, or every version the token can see, optionally by
+      state. A version is what other trackers call a milestone. Returns only the requested fields.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        state:
+          type: string
+          enum: [open, locked, closed]
+          description: Only versions in this state. Without it, every state.
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Version fields to return.
+          items:
+            type: string
+            enum: [id, title, state, due_on]
+      required: [fields]
+      additionalProperties: false
+    fields_arg: fields
+    upstream:
+      code: search_milestones
+      response: { fields_from_arg: fields }
+
+  - id: issues.update_fields
+    risk: write
+    title: Update work package title, status or version
+    description: >-
+      Change the title, the status or the version of work packages of one project, named by ID.
+      The status and the version are given by name; a version of null removes it. Prepared as a
+      change-set for approval; nothing is written until approved.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          description: Work package IDs, as decimal strings (for example "38").
+          items: *id
+        changes:
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          description: Field to new value.
+          properties:
+            title:
+              type: string
+              minLength: 1
+              maxLength: 255
+              pattern: '^[^\x00-\x1f\x7f]+$'
+              description: The new title (the subject), one line.
+            state: *state
+            milestone:
+              type: [string, 'null']
+              minLength: 1
+              maxLength: 255
+              pattern: '^[^\x00-\x1f\x7f]+$'
+              description: The exact name of a version the work package's project can use, or null for none.
+      # The scope is required here: a write compares it with the project of every work package,
+      # and a missing scope matches nothing.
+      required: [scope, ids, changes]
+      additionalProperties: false
+    upstream: { code: update_fields }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      fields: [title, state, milestone]
+      scope_args: { scope: scope }
+      # Every record carries the project it was read in: the code writer compares it with the scope
+      # of the call and with the project of the work package it reads itself.
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.get_many
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 50
+      max_targets: 500
+      rollback: { strategy: replay_previous_state }
+
+  # Opaque: a comment cannot be shown as a before and after, and OpenProject offers no call that removes one.
+  - id: issues.comment
+    risk: write_opaque
+    title: Comment on a work package
+    description: >-
+      Add a comment to one work package. With a scope, the work package must belong to that
+      project. Sent once after approval; it cannot be rolled back.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        id:
+          type: string
+          maxLength: 10
+          pattern: '^[1-9][0-9]{0,9}$'
+          description: The work package ID, as a decimal string (for example "38").
+        body:
+          type: string
+          minLength: 1
+          maxLength: 65535
+          description: The comment text (Markdown).
+      required: [id, body]
+      additionalProperties: false
+    upstream: { code: comment }

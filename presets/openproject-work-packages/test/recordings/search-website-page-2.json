@@ -1,0 +1,1220 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v3/work_packages",
+        "query": {
+          "filters": "[{\"project\":{\"operator\":\"=\",\"values\":[\"3\"]}},{\"status\":{\"operator\":\"*\",\"values\":[]}}]",
+          "sortBy": "[[\"id\",\"desc\"]]",
+          "offset": "2",
+          "pageSize": "3"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "_type": "WorkPackageCollection",
+          "total": 10,
+          "count": 3,
+          "pageSize": 3,
+          "offset": 2,
+          "_embedded": {
+            "elements": [
+              {
+                "derivedStartDate": null,
+                "derivedDueDate": null,
+                "spentTime": "PT0S",
+                "hasProjectAttributes": false,
+                "laborCosts": "0.00 €",
+                "_type": "WorkPackage",
+                "id": 44,
+                "displayId": "44",
+                "lockVersion": 1,
+                "subject": "Website item 07",
+                "description": {
+                  "format": "markdown",
+                  "raw": "",
+                  "html": ""
+                },
+                "scheduleManually": true,
+                "startDate": null,
+                "dueDate": null,
+                "estimatedTime": null,
+                "derivedEstimatedTime": null,
+                "derivedRemainingTime": null,
+                "duration": null,
+                "ignoreNonWorkingDays": false,
+                "percentageDone": null,
+                "derivedPercentageDone": null,
+                "createdAt": "2026-12-26T19:05:17.438Z",
+                "updatedAt": "2026-12-26T19:05:18.946Z",
+                "position": 7,
+                "storyPoints": null,
+                "_links": {
+                  "attachments": {
+                    "href": "/api/v3/work_packages/44/attachments"
+                  },
+                  "addAttachment": {
+                    "href": "/api/v3/work_packages/44/attachments",
+                    "method": "post"
+                  },
+                  "update": {
+                    "href": "/api/v3/work_packages/44/form",
+                    "method": "post"
+                  },
+                  "schema": {
+                    "href": "/api/v3/work_packages/schemas/3-1"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/work_packages/44",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/work_packages/44",
+                    "method": "delete"
+                  },
+                  "logTime": {
+                    "href": "/api/v3/time_entries",
+                    "title": "Log time on work package 'Website item 07'"
+                  },
+                  "move": {
+                    "href": "/work_packages/44/move/new",
+                    "type": "text/html",
+                    "title": "Move work package 'Website item 07'"
+                  },
+                  "copy": {
+                    "href": "/work_packages/44/copy",
+                    "type": "text/html",
+                    "title": "Copy work package 'Website item 07'"
+                  },
+                  "pdf": {
+                    "href": "/work_packages/44.pdf",
+                    "type": "application/pdf",
+                    "title": "Export as PDF"
+                  },
+                  "generate_pdf": {
+                    "href": "/work_packages/44/generate_pdf_dialog",
+                    "type": "text/vnd.turbo-stream.html",
+                    "title": "Generate PDF"
+                  },
+                  "atom": {
+                    "href": "/work_packages/44.atom",
+                    "type": "application/rss+xml",
+                    "title": "Atom feed"
+                  },
+                  "availableRelationCandidates": {
+                    "href": "/api/v3/work_packages/44/available_relation_candidates",
+                    "title": "Potential work packages to relate to"
+                  },
+                  "customFields": {
+                    "href": "/projects/acme-website/settings/custom_fields",
+                    "type": "text/html",
+                    "title": "Custom fields"
+                  },
+                  "configureForm": {
+                    "href": "/types/1/form_configuration/edit",
+                    "type": "text/html",
+                    "title": "Configure form"
+                  },
+                  "activities": {
+                    "href": "/api/v3/work_packages/44/activities"
+                  },
+                  "availableWatchers": {
+                    "href": "/api/v3/work_packages/44/available_watchers"
+                  },
+                  "relations": {
+                    "href": "/api/v3/work_packages/44/relations"
+                  },
+                  "watchers": {
+                    "href": "/api/v3/work_packages/44/watchers"
+                  },
+                  "addWatcher": {
+                    "href": "/api/v3/work_packages/44/watchers",
+                    "method": "post",
+                    "payload": {
+                      "user": {
+                        "href": "/api/v3/users/{user_id}"
+                      }
+                    },
+                    "templated": true
+                  },
+                  "removeWatcher": {
+                    "href": "/api/v3/work_packages/44/watchers/{user_id}",
+                    "method": "delete",
+                    "templated": true
+                  },
+                  "addRelation": {
+                    "href": "/api/v3/work_packages/44/relations",
+                    "method": "post",
+                    "title": "Add relation"
+                  },
+                  "addChild": {
+                    "href": "/api/v3/workspaces/acme-website/work_packages",
+                    "method": "post",
+                    "title": "Add child of Website item 07"
+                  },
+                  "changeParent": {
+                    "href": "/api/v3/work_packages/44",
+                    "method": "patch",
+                    "title": "Change parent of Website item 07"
+                  },
+                  "addComment": {
+                    "href": "/api/v3/work_packages/44/activities",
+                    "method": "post",
+                    "title": "Add comment"
+                  },
+                  "previewMarkup": {
+                    "href": "/api/v3/render/markdown?context=/api/v3/work_packages/44",
+                    "method": "post"
+                  },
+                  "timeEntries": {
+                    "href": "/api/v3/time_entries?filters=%5B%7B%22entity_type%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%22WorkPackage%22%5D%7D%7D%2C%7B%22entity_id%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%2244%22%5D%7D%7D%5D",
+                    "title": "Time entries"
+                  },
+                  "category": {
+                    "href": null
+                  },
+                  "type": {
+                    "href": "/api/v3/types/1",
+                    "title": "Task"
+                  },
+                  "priority": {
+                    "href": "/api/v3/priorities/8",
+                    "title": "Normal"
+                  },
+                  "projectPhaseDefinition": {
+                    "href": null
+                  },
+                  "status": {
+                    "href": "/api/v3/statuses/12",
+                    "title": "Closed"
+                  },
+                  "author": {
+                    "href": "/api/v3/users/4",
+                    "title": "OpenProject Admin"
+                  },
+                  "responsible": {
+                    "href": null
+                  },
+                  "assignee": {
+                    "href": null
+                  },
+                  "targetVersions": [],
+                  "observedInVersions": [],
+                  "showCosts": {
+                    "href": "/projects/3/cost_reports?fields%5B%5D=WorkPackageId&operators%5BWorkPackageId%5D=%3D&set_filter=1&values%5BWorkPackageId%5D=44",
+                    "type": "text/html",
+                    "title": "Show cost entries"
+                  },
+                  "sprint": {
+                    "href": null
+                  },
+                  "backlogBucket": {
+                    "href": null
+                  },
+                  "github_pull_requests": {
+                    "href": "/api/v3/work_packages/44/github_pull_requests",
+                    "title": "GitHub pull requests"
+                  },
+                  "gitlab_merge_requests": {
+                    "href": "/api/v3/work_packages/44/gitlab_merge_requests",
+                    "title": "Gitlab merge requests"
+                  },
+                  "gitlab_issues": {
+                    "href": "/api/v3/work_packages/44/gitlab_issues",
+                    "title": "Gitlab Issues"
+                  },
+                  "meetings": {
+                    "href": "/work_packages/44/tabs/meetings",
+                    "title": "meetings"
+                  },
+                  "fileLinks": {
+                    "href": "/api/v3/work_packages/44/file_links"
+                  },
+                  "addFileLink": {
+                    "href": "/api/v3/work_packages/44/file_links",
+                    "method": "post"
+                  },
+                  "self": {
+                    "href": "/api/v3/work_packages/44",
+                    "title": "Website item 07"
+                  },
+                  "unwatch": {
+                    "href": "/api/v3/work_packages/44/watchers/4",
+                    "method": "delete"
+                  },
+                  "ancestors": [],
+                  "project": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  },
+                  "parent": {
+                    "href": null
+                  },
+                  "budget": {
+                    "href": null
+                  },
+                  "customActions": []
+                }
+              },
+              {
+                "derivedStartDate": null,
+                "derivedDueDate": null,
+                "spentTime": "PT0S",
+                "hasProjectAttributes": false,
+                "laborCosts": "0.00 €",
+                "_type": "WorkPackage",
+                "id": 43,
+                "displayId": "43",
+                "lockVersion": 2,
+                "subject": "Website item 06",
+                "description": {
+                  "format": "markdown",
+                  "raw": "",
+                  "html": ""
+                },
+                "scheduleManually": true,
+                "startDate": null,
+                "dueDate": null,
+                "estimatedTime": null,
+                "derivedEstimatedTime": null,
+                "derivedRemainingTime": null,
+                "duration": null,
+                "ignoreNonWorkingDays": false,
+                "percentageDone": null,
+                "derivedPercentageDone": null,
+                "createdAt": "2026-12-26T19:05:17.297Z",
+                "updatedAt": "2026-12-26T19:15:33.270Z",
+                "position": 6,
+                "storyPoints": null,
+                "_links": {
+                  "attachments": {
+                    "href": "/api/v3/work_packages/43/attachments"
+                  },
+                  "addAttachment": {
+                    "href": "/api/v3/work_packages/43/attachments",
+                    "method": "post"
+                  },
+                  "update": {
+                    "href": "/api/v3/work_packages/43/form",
+                    "method": "post"
+                  },
+                  "schema": {
+                    "href": "/api/v3/work_packages/schemas/3-1"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/work_packages/43",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/work_packages/43",
+                    "method": "delete"
+                  },
+                  "logTime": {
+                    "href": "/api/v3/time_entries",
+                    "title": "Log time on work package 'Website item 06'"
+                  },
+                  "move": {
+                    "href": "/work_packages/43/move/new",
+                    "type": "text/html",
+                    "title": "Move work package 'Website item 06'"
+                  },
+                  "copy": {
+                    "href": "/work_packages/43/copy",
+                    "type": "text/html",
+                    "title": "Copy work package 'Website item 06'"
+                  },
+                  "pdf": {
+                    "href": "/work_packages/43.pdf",
+                    "type": "application/pdf",
+                    "title": "Export as PDF"
+                  },
+                  "generate_pdf": {
+                    "href": "/work_packages/43/generate_pdf_dialog",
+                    "type": "text/vnd.turbo-stream.html",
+                    "title": "Generate PDF"
+                  },
+                  "atom": {
+                    "href": "/work_packages/43.atom",
+                    "type": "application/rss+xml",
+                    "title": "Atom feed"
+                  },
+                  "availableRelationCandidates": {
+                    "href": "/api/v3/work_packages/43/available_relation_candidates",
+                    "title": "Potential work packages to relate to"
+                  },
+                  "customFields": {
+                    "href": "/projects/acme-website/settings/custom_fields",
+                    "type": "text/html",
+                    "title": "Custom fields"
+                  },
+                  "configureForm": {
+                    "href": "/types/1/form_configuration/edit",
+                    "type": "text/html",
+                    "title": "Configure form"
+                  },
+                  "activities": {
+                    "href": "/api/v3/work_packages/43/activities"
+                  },
+                  "availableWatchers": {
+                    "href": "/api/v3/work_packages/43/available_watchers"
+                  },
+                  "relations": {
+                    "href": "/api/v3/work_packages/43/relations"
+                  },
+                  "watchers": {
+                    "href": "/api/v3/work_packages/43/watchers"
+                  },
+                  "addWatcher": {
+                    "href": "/api/v3/work_packages/43/watchers",
+                    "method": "post",
+                    "payload": {
+                      "user": {
+                        "href": "/api/v3/users/{user_id}"
+                      }
+                    },
+                    "templated": true
+                  },
+                  "removeWatcher": {
+                    "href": "/api/v3/work_packages/43/watchers/{user_id}",
+                    "method": "delete",
+                    "templated": true
+                  },
+                  "addRelation": {
+                    "href": "/api/v3/work_packages/43/relations",
+                    "method": "post",
+                    "title": "Add relation"
+                  },
+                  "addChild": {
+                    "href": "/api/v3/workspaces/acme-website/work_packages",
+                    "method": "post",
+                    "title": "Add child of Website item 06"
+                  },
+                  "changeParent": {
+                    "href": "/api/v3/work_packages/43",
+                    "method": "patch",
+                    "title": "Change parent of Website item 06"
+                  },
+                  "addComment": {
+                    "href": "/api/v3/work_packages/43/activities",
+                    "method": "post",
+                    "title": "Add comment"
+                  },
+                  "previewMarkup": {
+                    "href": "/api/v3/render/markdown?context=/api/v3/work_packages/43",
+                    "method": "post"
+                  },
+                  "timeEntries": {
+                    "href": "/api/v3/time_entries?filters=%5B%7B%22entity_type%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%22WorkPackage%22%5D%7D%7D%2C%7B%22entity_id%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%2243%22%5D%7D%7D%5D",
+                    "title": "Time entries"
+                  },
+                  "category": {
+                    "href": null
+                  },
+                  "type": {
+                    "href": "/api/v3/types/1",
+                    "title": "Task"
+                  },
+                  "priority": {
+                    "href": "/api/v3/priorities/8",
+                    "title": "Normal"
+                  },
+                  "projectPhaseDefinition": {
+                    "href": null
+                  },
+                  "status": {
+                    "href": "/api/v3/statuses/1",
+                    "title": "New"
+                  },
+                  "author": {
+                    "href": "/api/v3/users/4",
+                    "title": "OpenProject Admin"
+                  },
+                  "responsible": {
+                    "href": null
+                  },
+                  "assignee": {
+                    "href": null
+                  },
+                  "targetVersions": [],
+                  "observedInVersions": [],
+                  "showCosts": {
+                    "href": "/projects/3/cost_reports?fields%5B%5D=WorkPackageId&operators%5BWorkPackageId%5D=%3D&set_filter=1&values%5BWorkPackageId%5D=43",
+                    "type": "text/html",
+                    "title": "Show cost entries"
+                  },
+                  "sprint": {
+                    "href": null
+                  },
+                  "backlogBucket": {
+                    "href": null
+                  },
+                  "github_pull_requests": {
+                    "href": "/api/v3/work_packages/43/github_pull_requests",
+                    "title": "GitHub pull requests"
+                  },
+                  "gitlab_merge_requests": {
+                    "href": "/api/v3/work_packages/43/gitlab_merge_requests",
+                    "title": "Gitlab merge requests"
+                  },
+                  "gitlab_issues": {
+                    "href": "/api/v3/work_packages/43/gitlab_issues",
+                    "title": "Gitlab Issues"
+                  },
+                  "meetings": {
+                    "href": "/work_packages/43/tabs/meetings",
+                    "title": "meetings"
+                  },
+                  "fileLinks": {
+                    "href": "/api/v3/work_packages/43/file_links"
+                  },
+                  "addFileLink": {
+                    "href": "/api/v3/work_packages/43/file_links",
+                    "method": "post"
+                  },
+                  "self": {
+                    "href": "/api/v3/work_packages/43",
+                    "title": "Website item 06"
+                  },
+                  "unwatch": {
+                    "href": "/api/v3/work_packages/43/watchers/4",
+                    "method": "delete"
+                  },
+                  "ancestors": [],
+                  "project": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  },
+                  "parent": {
+                    "href": null
+                  },
+                  "budget": {
+                    "href": null
+                  },
+                  "customActions": []
+                }
+              },
+              {
+                "derivedStartDate": null,
+                "derivedDueDate": null,
+                "spentTime": "PT0S",
+                "hasProjectAttributes": false,
+                "laborCosts": "0.00 €",
+                "_type": "WorkPackage",
+                "id": 42,
+                "displayId": "42",
+                "lockVersion": 2,
+                "subject": "Website item 05",
+                "description": {
+                  "format": "markdown",
+                  "raw": "",
+                  "html": ""
+                },
+                "scheduleManually": true,
+                "startDate": null,
+                "dueDate": null,
+                "estimatedTime": null,
+                "derivedEstimatedTime": null,
+                "derivedRemainingTime": null,
+                "duration": null,
+                "ignoreNonWorkingDays": false,
+                "percentageDone": null,
+                "derivedPercentageDone": null,
+                "createdAt": "2026-12-26T19:05:17.190Z",
+                "updatedAt": "2026-12-26T19:22:42.794Z",
+                "position": 5,
+                "storyPoints": null,
+                "_links": {
+                  "attachments": {
+                    "href": "/api/v3/work_packages/42/attachments"
+                  },
+                  "addAttachment": {
+                    "href": "/api/v3/work_packages/42/attachments",
+                    "method": "post"
+                  },
+                  "update": {
+                    "href": "/api/v3/work_packages/42/form",
+                    "method": "post"
+                  },
+                  "schema": {
+                    "href": "/api/v3/work_packages/schemas/3-1"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/work_packages/42",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/work_packages/42",
+                    "method": "delete"
+                  },
+                  "logTime": {
+                    "href": "/api/v3/time_entries",
+                    "title": "Log time on work package 'Website item 05'"
+                  },
+                  "move": {
+                    "href": "/work_packages/42/move/new",
+                    "type": "text/html",
+                    "title": "Move work package 'Website item 05'"
+                  },
+                  "copy": {
+                    "href": "/work_packages/42/copy",
+                    "type": "text/html",
+                    "title": "Copy work package 'Website item 05'"
+                  },
+                  "pdf": {
+                    "href": "/work_packages/42.pdf",
+                    "type": "application/pdf",
+                    "title": "Export as PDF"
+                  },
+                  "generate_pdf": {
+                    "href": "/work_packages/42/generate_pdf_dialog",
+                    "type": "text/vnd.turbo-stream.html",
+                    "title": "Generate PDF"
+                  },
+                  "atom": {
+                    "href": "/work_packages/42.atom",
+                    "type": "application/rss+xml",
+                    "title": "Atom feed"
+                  },
+                  "availableRelationCandidates": {
+                    "href": "/api/v3/work_packages/42/available_relation_candidates",
+                    "title": "Potential work packages to relate to"
+                  },
+                  "customFields": {
+                    "href": "/projects/acme-website/settings/custom_fields",
+                    "type": "text/html",
+                    "title": "Custom fields"
+                  },
+                  "configureForm": {
+                    "href": "/types/1/form_configuration/edit",
+                    "type": "text/html",
+                    "title": "Configure form"
+                  },
+                  "activities": {
+                    "href": "/api/v3/work_packages/42/activities"
+                  },
+                  "availableWatchers": {
+                    "href": "/api/v3/work_packages/42/available_watchers"
+                  },
+                  "relations": {
+                    "href": "/api/v3/work_packages/42/relations"
+                  },
+                  "watchers": {
+                    "href": "/api/v3/work_packages/42/watchers"
+                  },
+                  "addWatcher": {
+                    "href": "/api/v3/work_packages/42/watchers",
+                    "method": "post",
+                    "payload": {
+                      "user": {
+                        "href": "/api/v3/users/{user_id}"
+                      }
+                    },
+                    "templated": true
+                  },
+                  "removeWatcher": {
+                    "href": "/api/v3/work_packages/42/watchers/{user_id}",
+                    "method": "delete",
+                    "templated": true
+                  },
+                  "addRelation": {
+                    "href": "/api/v3/work_packages/42/relations",
+                    "method": "post",
+                    "title": "Add relation"
+                  },
+                  "addChild": {
+                    "href": "/api/v3/workspaces/acme-website/work_packages",
+                    "method": "post",
+                    "title": "Add child of Website item 05"
+                  },
+                  "changeParent": {
+                    "href": "/api/v3/work_packages/42",
+                    "method": "patch",
+                    "title": "Change parent of Website item 05"
+                  },
+                  "addComment": {
+                    "href": "/api/v3/work_packages/42/activities",
+                    "method": "post",
+                    "title": "Add comment"
+                  },
+                  "previewMarkup": {
+                    "href": "/api/v3/render/markdown?context=/api/v3/work_packages/42",
+                    "method": "post"
+                  },
+                  "timeEntries": {
+                    "href": "/api/v3/time_entries?filters=%5B%7B%22entity_type%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%22WorkPackage%22%5D%7D%7D%2C%7B%22entity_id%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%2242%22%5D%7D%7D%5D",
+                    "title": "Time entries"
+                  },
+                  "category": {
+                    "href": null
+                  },
+                  "type": {
+                    "href": "/api/v3/types/1",
+                    "title": "Task"
+                  },
+                  "priority": {
+                    "href": "/api/v3/priorities/8",
+                    "title": "Normal"
+                  },
+                  "projectPhaseDefinition": {
+                    "href": null
+                  },
+                  "status": {
+                    "href": "/api/v3/statuses/1",
+                    "title": "New"
+                  },
+                  "author": {
+                    "href": "/api/v3/users/4",
+                    "title": "OpenProject Admin"
+                  },
+                  "responsible": {
+                    "href": null
+                  },
+                  "assignee": {
+                    "href": null
+                  },
+                  "targetVersions": [],
+                  "observedInVersions": [],
+                  "showCosts": {
+                    "href": "/projects/3/cost_reports?fields%5B%5D=WorkPackageId&operators%5BWorkPackageId%5D=%3D&set_filter=1&values%5BWorkPackageId%5D=42",
+                    "type": "text/html",
+                    "title": "Show cost entries"
+                  },
+                  "sprint": {
+                    "href": null
+                  },
+                  "backlogBucket": {
+                    "href": null
+                  },
+                  "github_pull_requests": {
+                    "href": "/api/v3/work_packages/42/github_pull_requests",
+                    "title": "GitHub pull requests"
+                  },
+                  "gitlab_merge_requests": {
+                    "href": "/api/v3/work_packages/42/gitlab_merge_requests",
+                    "title": "Gitlab merge requests"
+                  },
+                  "gitlab_issues": {
+                    "href": "/api/v3/work_packages/42/gitlab_issues",
+                    "title": "Gitlab Issues"
+                  },
+                  "meetings": {
+                    "href": "/work_packages/42/tabs/meetings",
+                    "title": "meetings"
+                  },
+                  "fileLinks": {
+                    "href": "/api/v3/work_packages/42/file_links"
+                  },
+                  "addFileLink": {
+                    "href": "/api/v3/work_packages/42/file_links",
+                    "method": "post"
+                  },
+                  "self": {
+                    "href": "/api/v3/work_packages/42",
+                    "title": "Website item 05"
+                  },
+                  "unwatch": {
+                    "href": "/api/v3/work_packages/42/watchers/4",
+                    "method": "delete"
+                  },
+                  "ancestors": [],
+                  "project": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  },
+                  "parent": {
+                    "href": null
+                  },
+                  "budget": {
+                    "href": null
+                  },
+                  "customActions": []
+                }
+              }
+            ],
+            "schemas": {
+              "_type": "Collection",
+              "total": 1,
+              "count": 1,
+              "_embedded": {
+                "elements": [
+                  {
+                    "_attributeGroups": [
+                      {
+                        "_type": "WorkPackageFormAttributeGroup",
+                        "name": "People",
+                        "attributes": [
+                          "assignee",
+                          "responsible"
+                        ]
+                      },
+                      {
+                        "_type": "WorkPackageFormAttributeGroup",
+                        "name": "Estimates and progress",
+                        "attributes": [
+                          "estimatedTime",
+                          "remainingTime",
+                          "percentageDone",
+                          "spentTime",
+                          "storyPoints"
+                        ]
+                      },
+                      {
+                        "_type": "WorkPackageFormAttributeGroup",
+                        "name": "Details",
+                        "attributes": [
+                          "priority",
+                          "sprint",
+                          "backlogBucket",
+                          "targetVersions",
+                          "category",
+                          "projectPhase",
+                          "date"
+                        ]
+                      },
+                      {
+                        "_type": "WorkPackageFormAttributeGroup",
+                        "name": "Other",
+                        "attributes": [
+                          "position"
+                        ]
+                      },
+                      {
+                        "_type": "WorkPackageFormAttributeGroup",
+                        "name": "Costs",
+                        "attributes": [
+                          "laborCosts"
+                        ]
+                      }
+                    ],
+                    "_type": "Schema",
+                    "_dependencies": [],
+                    "lockVersion": {
+                      "type": "Integer",
+                      "name": "Lock version",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "id": {
+                      "type": "Integer",
+                      "name": "ID",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "subject": {
+                      "type": "String",
+                      "name": "Subject",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": true,
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "options": {}
+                    },
+                    "description": {
+                      "type": "Formattable",
+                      "name": "Description",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "duration": {
+                      "type": "Duration",
+                      "name": "Duration",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "scheduleManually": {
+                      "type": "Boolean",
+                      "name": "Manual scheduling",
+                      "required": false,
+                      "hasDefault": true,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "ignoreNonWorkingDays": {
+                      "type": "Boolean",
+                      "name": "Ignore non working days",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "startDate": {
+                      "type": "Date",
+                      "name": "Start date",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "dueDate": {
+                      "type": "Date",
+                      "name": "Finish date",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "options": {}
+                    },
+                    "derivedStartDate": {
+                      "type": "Date",
+                      "name": "Derived start date",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "derivedDueDate": {
+                      "type": "Date",
+                      "name": "Derived finish date",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "estimatedTime": {
+                      "type": "Duration",
+                      "name": "Work",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Estimates and progress",
+                      "options": {}
+                    },
+                    "derivedEstimatedTime": {
+                      "type": "Duration",
+                      "name": "Total work",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "remainingTime": {
+                      "type": "Duration",
+                      "name": "Remaining work",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Estimates and progress",
+                      "options": {}
+                    },
+                    "derivedRemainingTime": {
+                      "type": "Duration",
+                      "name": "Total remaining work",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "spentTime": {
+                      "type": "Duration",
+                      "name": "Spent time",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "attributeGroup": "Estimates and progress",
+                      "options": {}
+                    },
+                    "percentageDone": {
+                      "type": "Integer",
+                      "name": "% Complete",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Estimates and progress",
+                      "options": {}
+                    },
+                    "derivedPercentageDone": {
+                      "type": "Integer",
+                      "name": "Total % complete",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "createdAt": {
+                      "type": "DateTime",
+                      "name": "Created on",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "updatedAt": {
+                      "type": "DateTime",
+                      "name": "Updated on",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {}
+                    },
+                    "author": {
+                      "type": "User",
+                      "name": "Author",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": false,
+                      "options": {},
+                      "location": "_links"
+                    },
+                    "project": {
+                      "type": "Project",
+                      "name": "Project",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": true,
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "parent": {
+                      "type": "WorkPackage",
+                      "name": "Parent",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "assignee": {
+                      "type": "User",
+                      "name": "Assignee",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "People",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "responsible": {
+                      "type": "User",
+                      "name": "Accountable",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "People",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "type": {
+                      "type": "Type",
+                      "name": "Type",
+                      "required": true,
+                      "hasDefault": false,
+                      "writable": true,
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "status": {
+                      "type": "Status",
+                      "name": "Status",
+                      "required": true,
+                      "hasDefault": true,
+                      "writable": true,
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "category": {
+                      "type": "Category",
+                      "name": "Category",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Details",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "targetVersions": {
+                      "type": "[]Version",
+                      "name": "Target versions",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Details",
+                      "options": {
+                        "multiple": true
+                      },
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "observedInVersions": {
+                      "type": "[]Version",
+                      "name": "Observed in versions",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "priority": {
+                      "type": "Priority",
+                      "name": "Priority",
+                      "required": true,
+                      "hasDefault": true,
+                      "writable": true,
+                      "attributeGroup": "Details",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "laborCosts": {
+                      "type": "String",
+                      "name": "Labor costs",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "attributeGroup": "Costs",
+                      "options": {}
+                    },
+                    "position": {
+                      "type": "Integer",
+                      "name": "Position",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": false,
+                      "attributeGroup": "Other",
+                      "options": {}
+                    },
+                    "storyPoints": {
+                      "type": "Integer",
+                      "name": "Story Points",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Estimates and progress",
+                      "options": {}
+                    },
+                    "sprint": {
+                      "type": "Sprint",
+                      "name": "Sprint",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Details",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "backlogBucket": {
+                      "type": "BacklogBucket",
+                      "name": "Backlog bucket",
+                      "required": false,
+                      "hasDefault": false,
+                      "writable": true,
+                      "attributeGroup": "Details",
+                      "location": "_links",
+                      "_links": {}
+                    },
+                    "_links": {
+                      "self": {
+                        "href": "/api/v3/work_packages/schemas/3-1"
+                      },
+                      "attachments": {
+                        "href": null
+                      }
+                    }
+                  }
+                ]
+              },
+              "_links": {
+                "self": {
+                  "href": "/api/v3/work_packages/schemas?filters=%5B%7Bid%3A+%7Boperator%3A+%22%3D%22%2C+values%3A+%5B%223-1%22%5D%7D%7D%5D"
+                }
+              }
+            }
+          },
+          "_links": {
+            "self": {
+              "href": "/api/v3/work_packages?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D"
+            },
+            "jumpTo": {
+              "href": "/api/v3/work_packages?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=%7Boffset%7D&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D",
+              "templated": true
+            },
+            "changeSize": {
+              "href": "/api/v3/work_packages?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=%7Bsize%7D&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D",
+              "templated": true
+            },
+            "previousByOffset": {
+              "href": "/api/v3/work_packages?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=1&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D"
+            },
+            "nextByOffset": {
+              "href": "/api/v3/work_packages?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=3&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D"
+            },
+            "editWorkPackage": {
+              "href": "/api/v3/work_packages/{work_package_id}/form",
+              "method": "post",
+              "templated": true
+            },
+            "createWorkPackage": {
+              "href": "/api/v3/work_packages/form",
+              "method": "post"
+            },
+            "createWorkPackageImmediate": {
+              "href": "/api/v3/work_packages",
+              "method": "post"
+            },
+            "schemas": {
+              "href": "/api/v3/work_packages/schemas?filters=%5B%7Bid%3A+%7Boperator%3A+%22%3D%22%2C+values%3A+%5B%223-1%22%5D%7D%7D%5D"
+            },
+            "representations": [
+              {
+                "href": "/work_packages.pdf?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D&pdf_export_type=table",
+                "identifier": "pdf",
+                "type": "application/pdf",
+                "title": "PDF Table"
+              },
+              {
+                "href": "/work_packages.pdf?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D&pdf_export_type=report&show_images=true",
+                "identifier": "pdf-with-descriptions",
+                "type": "application/pdf",
+                "title": "PDF Report with images"
+              },
+              {
+                "href": "/work_packages.pdf?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D&pdf_export_type=report",
+                "identifier": "pdf-descr",
+                "type": "application/pdf",
+                "title": "PDF Report"
+              },
+              {
+                "href": "/work_packages.xls?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D",
+                "identifier": "xls",
+                "type": "application/vnd.ms-excel",
+                "title": "XLS"
+              },
+              {
+                "href": "/work_packages.xls?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D&show_descriptions=true",
+                "identifier": "xls-with-descriptions",
+                "type": "application/vnd.ms-excel",
+                "title": "XLS with descriptions"
+              },
+              {
+                "href": "/work_packages.xls?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D&show_relations=true",
+                "identifier": "xls-with-relations",
+                "type": "application/vnd.ms-excel",
+                "title": "XLS with relations"
+              },
+              {
+                "href": "/work_packages.csv?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D",
+                "identifier": "csv",
+                "type": "text/csv",
+                "title": "CSV"
+              },
+              {
+                "href": "/work_packages.atom?filters=%5B%7B%22project%22%3A%7B%22operator%22%3A%22%3D%22%2C%22values%22%3A%5B%223%22%5D%7D%7D%2C%7B%22status%22%3A%7B%22operator%22%3A%22%2A%22%2C%22values%22%3A%5B%5D%7D%7D%5D&includeSubprojects=true&offset=2&pageSize=3&showHierarchies=true&showSums=false&sortBy=%5B%5B%22id%22%2C%22desc%22%5D%5D",
+                "identifier": "atom",
+                "type": "application/atom+xml",
+                "title": "Atom"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

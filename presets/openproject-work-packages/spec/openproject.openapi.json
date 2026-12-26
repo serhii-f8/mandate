@@ -1,0 +1,286 @@
+{
+  "openapi": "3.2.0",
+  "info": {
+    "title": "OpenProject API V3 (Stable)",
+    "version": "3",
+    "description": "Reduced to the seven operations the preset uses. No description in this file is text of the vendor."
+  },
+  "paths": {
+    "/api/v3/work_packages": {
+      "get": {
+        "operationId": "list_work_packages",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "400": {
+            "description": "The request was malformed."
+          },
+          "403": {
+            "description": "The token may not do this."
+          }
+        }
+      }
+    },
+    "/api/v3/work_packages/{id}": {
+      "get": {
+        "operationId": "get_work_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_work_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPackagePatchModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "400": {
+            "description": "The request was malformed."
+          },
+          "403": {
+            "description": "The token may not do this."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          },
+          "406": {
+            "description": "The requested media type is not offered."
+          },
+          "409": {
+            "description": "The lock version sent is not the current one."
+          },
+          "415": {
+            "description": "The body is not JSON."
+          },
+          "422": {
+            "description": "A value was refused."
+          }
+        }
+      }
+    },
+    "/api/v3/work_packages/{id}/activities": {
+      "post": {
+        "operationId": "create_work_package_activity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityCommentWriteModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The comment was created."
+          },
+          "400": {
+            "description": "The request was malformed."
+          },
+          "403": {
+            "description": "The token may not do this."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          }
+        }
+      }
+    },
+    "/api/v3/statuses": {
+      "get": {
+        "operationId": "list_statuses",
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "403": {
+            "description": "The token may not do this."
+          }
+        }
+      }
+    },
+    "/api/v3/versions": {
+      "get": {
+        "operationId": "list_versions",
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "400": {
+            "description": "The request was malformed."
+          }
+        }
+      }
+    },
+    "/api/v3/projects/{id}/versions": {
+      "get": {
+        "operationId": "list_versions_available_in_a_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Link": {
+        "type": "object",
+        "properties": {
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkPackagePatchModel": {
+        "type": "object",
+        "required": [
+          "lockVersion"
+        ],
+        "properties": {
+          "lockVersion": {
+            "type": "integer"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "_links": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "$ref": "#/components/schemas/Link"
+              },
+              "targetVersions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ActivityCommentWriteModel": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "BasicAuth": {
+        "type": "http",
+        "scheme": "basic"
+      }
+    }
+  },
+  "security": [
+    {
+      "BasicAuth": []
+    }
+  ]
+}

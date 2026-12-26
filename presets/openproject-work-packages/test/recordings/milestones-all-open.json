@@ -1,0 +1,299 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v3/versions"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "_type": "Collection",
+          "total": 6,
+          "count": 6,
+          "_embedded": {
+            "elements": [
+              {
+                "_type": "Version",
+                "id": 6,
+                "name": "1.1",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:05:16.447Z",
+                "updatedAt": "2026-12-26T19:05:16.447Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/6",
+                    "title": "1.1"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/6/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/6",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/6",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/6/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 5,
+                "name": "1.0",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:05:16.412Z",
+                "updatedAt": "2026-12-26T19:05:16.412Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/5",
+                    "title": "1.0"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/5/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/5",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/5",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/5/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 4,
+                "name": "Sprint 2",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:04:35.769Z",
+                "updatedAt": "2026-12-26T19:04:35.769Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/4",
+                    "title": "Sprint 2"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/4/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/4",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/4",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/4/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/2",
+                    "title": "Scrum project"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 3,
+                "name": "Sprint 1",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:04:35.754Z",
+                "updatedAt": "2026-12-26T19:04:35.767Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/3",
+                    "title": "Sprint 1"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/3/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/3",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/3",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/3/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/2",
+                    "title": "Scrum project"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 2,
+                "name": "Product Backlog",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:04:35.752Z",
+                "updatedAt": "2026-12-26T19:04:35.752Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/2",
+                    "title": "Product Backlog"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/2/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/2",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/2",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/2/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/2",
+                    "title": "Scrum project"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 1,
+                "name": "Bug Backlog",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:04:35.745Z",
+                "updatedAt": "2026-12-26T19:04:35.745Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/1",
+                    "title": "Bug Backlog"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/1/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/1",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/1",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/1/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/2",
+                    "title": "Scrum project"
+                  }
+                }
+              }
+            ]
+          },
+          "_links": {
+            "self": {
+              "href": "/api/v3/versions?filters=%5B%5D"
+            },
+            "createVersionImmediately": {
+              "href": "/api/v3/versions",
+              "method": "post"
+            },
+            "createVersion": {
+              "href": "/api/v3/versions/form",
+              "method": "post"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

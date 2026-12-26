@@ -554,6 +554,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/testing
 
+  presets/openproject-work-packages:
+    devDependencies:
+      '@mandate/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
+      '@mandate/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@mandate/connector-sdk':
+        specifier: workspace:*
+        version: link:../../packages/connector-sdk
+      '@mandate/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+
   tooling:
     devDependencies:
       '@modelcontextprotocol/client':

@@ -1,0 +1,6 @@
+[
+  {"name": "patch-without-lock-version", "steps": [{"method": "PATCH", "path": "/api/v3/work_packages/46", "body": {"subject": "Website item 09 (no lock)"}}]},
+  {"name": "id-filter-unknown-id", "steps": [{"method": "GET", "path": "/api/v3/work_packages", "query": {"filters": "[{\"id\":{\"operator\":\"=\",\"values\":[\"44\",\"9999\"]}}]"}}]},
+  {"name": "patch-deprecated-version-link", "steps": [{"method": "GET", "path": "/api/v3/work_packages/46"}, {"method": "PATCH", "path": "/api/v3/work_packages/46", "body": {"lockVersion": "$lockVersion", "_links": {"version": {"href": "/api/v3/versions/5"}}}}, {"method": "GET", "path": "/api/v3/work_packages/46"}]},
+  {"name": "two-target-versions", "steps": [{"method": "GET", "path": "/api/v3/work_packages/46"}, {"method": "PATCH", "path": "/api/v3/work_packages/46", "body": {"lockVersion": "$lockVersion", "_links": {"targetVersions": [{"href": "/api/v3/versions/5"}, {"href": "/api/v3/versions/6"}]}}}, {"method": "GET", "path": "/api/v3/work_packages/46"}]}
+]
