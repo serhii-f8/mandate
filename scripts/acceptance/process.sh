@@ -256,7 +256,8 @@ if [[ -n "$run" ]] && poll_run "$run" "r.steps[1]?.changeset_id" 120; then
   cs="$(json "$RUN" '.structuredContent.steps[1].changeset_id')"
   poll_cs "$cs" '^(pending_approval|failed|cancelled|expired)$' 180 || true
 fi
-targets="$(json "${POLL:-}" '.structuredContent.items.map((i)=>i.targetId).join(" ")')"
+# Target IDs are strings and listed in string order; the check compares them as numbers.
+targets="$(json "${POLL:-}" '.structuredContent.items.map((i)=>Number(i.targetId)).sort((a,b)=>a-b).join(" ")')"
 hash="$(json "${POLL:-}" '.structuredContent.changeset.hash')"
 poll_run "${run:-none}" "r.status" 10 || true
 if [[ -n "$run" && -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == "$ISSUES" &&
