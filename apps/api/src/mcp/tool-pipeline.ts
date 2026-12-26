@@ -8,10 +8,9 @@
  */
 import { ProtocolError, ProtocolErrorCode, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
 import { createSchemaCompiler, type ArgumentValidator, type LoadedConfiguration, type PinEvaluation } from '@mandate/config';
-import type { UpstreamToolView } from '@mandate/upstream';
+import { snapshotOf, type Snapshot, type UpstreamToolView } from '@mandate/upstream';
 import {
   allowingRole,
-  createPolicyEngine,
   rolesOf,
   toolCallAuditEvent,
   type AuditLog,
@@ -20,7 +19,6 @@ import {
   type OperationDefinition,
   type OperationInvoker,
   type PolicyDecision,
-  type PolicyEngine,
   type RateCounter,
 } from '@mandate/core';
 import { minuteWindow } from '../http/rate-window.js';
@@ -34,12 +32,6 @@ import { NO_TELEMETRY, UNKNOWN_TOOL, type PipelineTelemetry, type ToolCallOutcom
 import { deniedResult, recordDecision } from './policy-answers.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import type { WidgetCatalog } from './widget-bundles.js';
-
-/** One configuration and its engine, taken once per HTTP request. */
-export interface Snapshot {
-  readonly configuration: LoadedConfiguration;
-  readonly engine: PolicyEngine;
-}
 
 export interface PipelineDeps {
   readonly snapshot: () => Snapshot;
@@ -67,7 +59,7 @@ export interface PipelineDeps {
   readonly upstreamTools?: UpstreamToolView;
 }
 
-export { minuteWindow };
+export { minuteWindow, snapshotOf, type Snapshot };
 
 const RATE_LIMIT_UNAVAILABLE: CallToolResult = {
   isError: true,
@@ -81,18 +73,6 @@ export interface PipelineRequest {
   readonly snapshot: Snapshot;
   /** The request declared the Tasks extension (MCP-7, MCP-1). */
   readonly tasks: boolean;
-}
-
-const engines = new WeakMap<LoadedConfiguration, PolicyEngine>();
-
-/** The engine for a configuration, built once per configuration (NFR-6). */
-export function snapshotOf(configuration: LoadedConfiguration): Snapshot {
-  let engine = engines.get(configuration);
-  if (engine === undefined) {
-    engine = createPolicyEngine(configuration.policy);
-    engines.set(configuration, engine);
-  }
-  return { configuration, engine };
 }
 
 /** Operations that prepare a change-set (opaque ones included) link the change-set widget (MCP-5). */

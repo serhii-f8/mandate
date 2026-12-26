@@ -102,6 +102,15 @@ describe('package boundaries (CONTRIBUTING.md repository layout and boundaries)'
     expect(await restrictedImportErrors('packages/adapters/src/mcp/probe.test.ts', '@mandate/core')).toBe(1);
   });
 
+  it('NFR-7 packages/upstream, where the shared call path lives, imports no MCP server SDK and no app (ADR 0079)', async () => {
+    for (const file of ['packages/upstream/src/call/probe.ts', 'packages/upstream/src/call/probe.test.ts', 'packages/upstream/src/probe.ts']) {
+      expect(await restrictedImportErrors(file, '@modelcontextprotocol/server'), file).toBe(1);
+      expect(await restrictedImportErrors(file, '@mandate/db'), file).toBe(1);
+    }
+    expect(await restrictedImportErrors('packages/upstream/src/call/probe.ts', '@mandate/core')).toBe(0);
+    expect(await restrictedImportErrors('packages/upstream/src/call/probe.ts', '@mandate/config')).toBe(0);
+  });
+
   it('CONN-1 the apps, the presets and packages/upstream never import the MCP client, statically or dynamically', async () => {
     const sdk = '@modelcontextprotocol/client';
     const dynamic = (specifier: string) => `export const m = import('${specifier}');\n`;
