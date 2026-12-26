@@ -174,6 +174,33 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       expect(ended).not.toHaveProperty('stopCode');
     });
 
+    it('PRC-10 SEC-3 the input and what the steps read are cleared when a run ends, however it ends; statuses and codes stay', async () => {
+      for (const status of ['completed', 'cancelled', 'stopped'] as const) {
+        const h = await setup();
+        const run = await started(h);
+        await h.repository.recordStep(run.id, 'open', ['pending'], { status: 'read_done', result: { kind: 'list', items: [{ id: 'zz-read' }] } }, runEvent(run, 'process.step'));
+        expect((await h.repository.get(run.id))?.input).toEqual({ milestone: 'v1' });
+        expect((await h.repository.steps(run.id))[0]).toHaveProperty('result');
+        const step = status === 'stopped' ? { stepId: 'label', from: ['pending'] as const, change: { status: 'stopped' as const, code: 'no_grant' } } : undefined;
+        expect(await h.repository.end(run.id, status, status === 'stopped' ? 'policy_denied' : undefined, runEvent(run, 'process.ended'), step)).toBe(true);
+        expect((await h.repository.get(run.id))?.input).toEqual({});
+        const steps = await h.repository.steps(run.id);
+        expect(steps.map((s) => s.status)).toEqual(['read_done', status === 'stopped' ? 'stopped' : 'pending']);
+        for (const s of steps) expect(s).not.toHaveProperty('result');
+        if (status === 'stopped') expect(steps[1]?.code).toBe('no_grant');
+      }
+    });
+
+    it('PRC-10 a run that did not end keeps its input and results: an end that loses changes nothing', async () => {
+      const h = await setup();
+      const run = await started(h);
+      await h.repository.recordStep(run.id, 'open', ['pending'], { status: 'read_done', result: { kind: 'list', items: [{ id: 'zz-read' }] } }, runEvent(run, 'process.step'));
+      // The step named is not in the status the end expects: nothing is written.
+      expect(await h.repository.end(run.id, 'stopped', 'policy_denied', runEvent(run, 'process.ended'), { stepId: 'label', from: ['waiting'], change: { status: 'stopped' } })).toBe(false);
+      expect((await h.repository.get(run.id))?.input).toEqual({ milestone: 'v1' });
+      expect((await h.repository.steps(run.id))[0]).toHaveProperty('result');
+    });
+
     it('PRC-7 only a stopped run keeps a stop code: one handed in with completed or cancelled is dropped', async () => {
       for (const status of ['completed', 'cancelled'] as const) {
         const h = await setup();

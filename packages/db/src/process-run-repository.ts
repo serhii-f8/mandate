@@ -154,10 +154,13 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
         }
         const [row] = await tx
           .update(processRun)
-          .set({ status, stopCode: status === 'stopped' ? (stopCode ?? null) : null })
+          // PRC-10: nothing reads the input after the end.
+          .set({ status, stopCode: status === 'stopped' ? (stopCode ?? null) : null, input: {} })
           .where(and(eq(processRun.id, runId), eq(processRun.status, 'running')))
           .returning({ id: processRun.id });
         if (row === undefined) return false;
+        // PRC-10: nor what the steps read; statuses and codes stay.
+        await tx.update(processRunStep).set({ result: null }).where(eq(processRunStep.runId, runId));
         await this.auditFor(tx).append(audit);
         return true;
       }),

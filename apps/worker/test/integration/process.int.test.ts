@@ -103,11 +103,15 @@ describe('PRC-7 process workflow', () => {
       await expect(handle.result()).resolves.toEqual({ status: 'completed' });
 
       expect(await worker.runs.get(runId)).toMatchObject({ status: 'completed' });
+      // PRC-10: what the steps read and wrote is cleared with the end of the run; the statuses stay.
       expect((await stepsOf(worker, runId)).map((s) => [s.stepId, s.status, s.result])).toEqual([
-        ['found', 'read_done', { kind: 'list', items: [{ id: 'sku-1' }, { id: 'sku-2' }, { id: 'sku-3' }] }],
-        ['closed', 'read_done', { kind: 'list', items: [] }],
-        ['rename', 'completed', { kind: 'write', written: ['sku-1', 'sku-2', 'sku-3'] }],
+        ['found', 'read_done', undefined],
+        ['closed', 'read_done', undefined],
+        ['rename', 'completed', undefined],
       ]);
+      expect((await worker.runs.get(runId))?.input).toEqual({});
+      // The write took its targets from the first read while the run was going.
+      expect((await infra.repository.itemsPage(prepared.id, { limit: 10 })).map((i) => i.targetId)).toEqual(['sku-1', 'sku-2', 'sku-3']);
       // EXE-10: the change-set of a run tells the run behind the patch.
       const changesetHistory = await historyOf(prepared.id);
       expect(patchIds(changesetHistory)).toContain(NOTIFY_PATCH);
@@ -133,7 +137,7 @@ describe('PRC-7 process workflow', () => {
       expect((await handle.describe()).status.name).toBe('RUNNING');
       expect((await worker.executor.start(reviewerStart(approved))).ok).toBe(true);
       await expect(handle.result()).resolves.toEqual({ status: 'completed' });
-      expect((await stepsOf(worker, runId))[1]).toMatchObject({ status: 'completed', result: { kind: 'write', written: ['sku-1', 'sku-2', 'sku-3'] } });
+      expect((await stepsOf(worker, runId))[1]).toMatchObject({ status: 'completed' });
     });
   });
 

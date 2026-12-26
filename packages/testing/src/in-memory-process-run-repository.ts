@@ -100,12 +100,15 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
         ...(step.change.code === undefined ? {} : { code: step.change.code }),
       };
     }
-    // A running run has no stop code, so nothing is carried over.
-    entry.run = { ...before, status, ...(status === 'stopped' && stopCode !== undefined ? { stopCode } : {}) };
+    const stepsBefore = [...entry.steps];
+    // A running run has no stop code, so nothing is carried over. PRC-10: nothing reads the input or a result after the end.
+    entry.run = { ...before, input: {}, status, ...(status === 'stopped' && stopCode !== undefined ? { stopCode } : {}) };
+    entry.steps = entry.steps.map((s) => ({ runId: s.runId, stepId: s.stepId, position: s.position, status: s.status, ...(s.code === undefined ? {} : { code: s.code }) }));
     try {
       await this.audit.append(audit);
     } catch (error) {
       entry.run = before;
+      entry.steps = stepsBefore;
       if (stepBefore !== undefined) entry.steps[index] = stepBefore;
       throw error;
     }
