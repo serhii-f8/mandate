@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The project follows [semantic versioning](docs/guide/versioning.md).
 
+## Unreleased
+
+### Added
+
+- An extension kit for AI coding agents: the binding preset standards `docs/conventions/presets.md` (rules `PSET-1` to `PSET-13`), the skills `write-preset` and `review-preset` in `.claude/skills/`, and `pnpm preset:check <preset-dir>`, which accepts a preset only when the mechanical rules hold, nothing outside the package changed, its own gates pass and `mandate validate` accepts it. No behaviour of the server and no versioned interface changes (NFR-19, ADR 0077). Guide: [Extending Mandate with a coding agent](docs/guide/extending-with-agents.md).
+
 ## 1.4.0
 
 Additive release: the configuration schema and the connector SDK are 1.4.0. A preset that declares

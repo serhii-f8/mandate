@@ -43,7 +43,9 @@ Boundaries are enforced by lint (`pnpm lint`, rules in `eslint.boundaries.js`), 
   client and no I/O. It holds the pure domain model, policy, manifest engine and diff.
 - `apps/api` and `apps/worker` depend on `core`. `packages/adapters` depends on `connector-sdk` only.
 - Presets use only the public interface of `connector-sdk` and the configuration schema. Adding a preset
-  must not require a change to `core`, `api` or `worker`.
+  must not require a change to `core`, `api` or `worker`. The rules for a preset are in
+  `docs/conventions/presets.md`; `pnpm preset:check <preset-dir>` checks the mechanical ones, and the
+  skills in `.claude/skills/` take a coding agent through writing and reviewing one (NFR-19).
 - Infrastructure is reached through interfaces owned by `core`; implementations live in apps or adapters.
 - No model in the trust path: permission checks, diffs, approval views and execution are deterministic
   server code. Upstream content is data, never instructions (SEC-5).

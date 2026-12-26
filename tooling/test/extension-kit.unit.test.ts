@@ -266,3 +266,14 @@ describe('NFR-19 agent skills', () => {
     for (const id of rules) expect(md, id).toMatch(new RegExp(`${id}\\b`));
   });
 });
+
+describe('NFR-19 where the kit is found', () => {
+  it('NFR-19 the guide page, the contributor files and the changelog name the kit', () => {
+    expect(read('docs/guide/README.md')).toContain('(extending-with-agents.md)');
+    const path = 'docs/guide/extending-with-agents.md';
+    const page = existsSync(join(root, path)) ? read(path) : '';
+    for (const s of ['pnpm preset:check', 'write-preset', 'review-preset', 'conventions/presets.md']) expect(page, s).toContain(s);
+    for (const f of ['CONTRIBUTING.md', 'CLAUDE.md']) expect(read(f), f).toContain('docs/conventions/presets.md');
+    expect(read('CHANGELOG.md')).toMatch(/NFR-19/);
+  });
+});

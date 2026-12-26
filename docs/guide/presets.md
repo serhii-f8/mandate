@@ -50,6 +50,9 @@ code changed, and `mandate config apply` stores the new revision.
 
 ## Write a preset
 
+An AI coding agent can do this work with the repository's extension kit; see
+[Extending Mandate with a coding agent](extending-with-agents.md).
+
 Copy `examples/preset-template`. It models a small notes API: a read, `notes.search`, and three
 writes sent as one request per record with rollback: `notes.update_title` (`PATCH /notes/{id}`, with
 a check), `notes.create` (`POST /notes`) and `notes.delete` (`DELETE /notes/{id}`).

@@ -30,6 +30,7 @@ MCP endpoint per single-tenant installation.
 | How it is put together | [docs/guide/architecture.md](docs/guide/architecture.md) |
 | Configuration keys and environment variables | [docs/guide/configuration.md](docs/guide/configuration.md) |
 | Rules for workflow code | [docs/conventions/temporal-workflows.md](docs/conventions/temporal-workflows.md) |
+| Rules for presets | [docs/conventions/presets.md](docs/conventions/presets.md) |
 | Every command | [docs/commands.md](docs/commands.md) |
 
 Read the specification section and the decision records for a subject before changing it. Do not

@@ -17,6 +17,7 @@ Reference and operations:
 
 - [Configuration reference](configuration.md)
 - [Presets](presets.md)
+- [Extending Mandate with a coding agent](extending-with-agents.md)
 - [MCP upstreams](mcp-upstreams.md)
 - [Service accounts](service-accounts.md)
 - [Backup and restore](backup-and-restore.md)
