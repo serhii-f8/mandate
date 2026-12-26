@@ -77,6 +77,24 @@ describe('NFR-19 tracker profile', () => {
     }
   });
 
+  it('SEC-3 a sandbox token script never puts a secret value on a command line', () => {
+    for (const sandbox of ['gitlab', 'openproject']) {
+      const script = read(`deploy/sandbox/${sandbox}/token.sh`);
+      expect(script.length, sandbox).toBeGreaterThan(0);
+      // `-e NAME=value` shows the value in the process list of the host; `-e NAME` passes it by name.
+      expect(script, sandbox).not.toMatch(/-e\s+[A-Z_]+=/);
+    }
+  });
+
+  it('NFR-19 the profile allows more operations and fields but not more arguments, as conforms is defined', () => {
+    expect(section(read(PROFILE), 'Rules')).toContain('more operations and fields');
+    expect(section(read(PROFILE), 'Rules')).not.toContain('operations, arguments and fields');
+  });
+
+  it('CONN-8 no README of a listed preset shows a prefixed ID that keeps the first segment', () => {
+    for (const preset of presets) expect(read(`presets/${preset}/README.md`), preset).not.toMatch(/\b[a-z]+\.issues\.[a-z_]+/);
+  });
+
   it('NFR-19 the profile lists the tracker presets, and each is a shipped preset', () => {
     expect(presets).toContain('gitea-issues');
     for (const preset of presets) expect(existsSync(join(root, 'presets', preset, 'preset.yaml')), preset).toBe(true);
