@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v4/projects/42/issues/7",
+    "body": {
+      "state_event": "close"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 9007,
+      "iid": 7,
+      "project_id": 42,
+      "title": "Checkout button overlaps the footer",
+      "description": "Seen on narrow screens.",
+      "state": "closed",
+      "created_at": "2026-01-05T09:00:00.000Z",
+      "updated_at": "2026-01-06T10:30:00.000Z",
+      "closed_at": "2026-01-07T08:00:00.000Z",
+      "closed_by": {
+        "id": 2,
+        "username": "example-closer",
+        "public_email": null,
+        "name": "Example Closer",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.example.test/example-closer"
+      },
+      "labels": [
+        "bug",
+        "frontend"
+      ],
+      "milestone": null,
+      "assignees": [],
+      "author": {
+        "id": 1,
+        "username": "example-author",
+        "public_email": null,
+        "name": "Example Author",
+        "state": "active",
+        "locked": false,
+        "avatar_url": null,
+        "web_url": "https://gitlab.example.test/example-author"
+      },
+      "type": "ISSUE",
+      "assignee": null,
+      "user_notes_count": 1,
+      "merge_requests_count": 0,
+      "upvotes": 0,
+      "downvotes": 0,
+      "due_date": null,
+      "confidential": false,
+      "discussion_locked": null,
+      "issue_type": "issue",
+      "web_url": "https://gitlab.example.test/acme/website/-/issues/7",
+      "time_stats": {
+        "time_estimate": 0,
+        "total_time_spent": 0,
+        "human_time_estimate": null,
+        "human_total_time_spent": null
+      },
+      "task_completion_status": {
+        "count": 0,
+        "completed_count": 0
+      },
+      "has_tasks": false,
+      "references": {
+        "short": "#7",
+        "relative": "#7",
+        "full": "acme/website#7"
+      },
+      "severity": "UNKNOWN",
+      "moved_to_id": null,
+      "imported": false,
+      "imported_from": "none",
+      "service_desk_reply_to": null
+    }
+  }
+}

@@ -1,0 +1,247 @@
+# GitLab issues preset 1.0.0 (CONN-8, OPS-2, OPS-3, OPS-5, OPS-6).
+# Bind it to an openapi connection whose base_url is the root of the GitLab installation, without
+# /api/v4 (the paths below carry it, as in the vendored spec), for example
+#   base_url: https://gitlab.example.test
+# The credential is an access token sent alone in the PRIVATE-TOKEN header (scheme api_key).
+# A project is named by its numeric ID everywhere: the manifest compares it with the `project_id`
+# GitLab returns, and a grant scopes on it.
+# There is no `test:`: a preset cannot know a project, so the connection names its own test.
+version: 1
+spec: spec/gitlab.openapi.json
+auth: { scheme: api_key, header: PRIVATE-TOKEN }
+operations:
+  # A read, and the manifest's read_before: it takes an optional `iids` array and declares fields_arg.
+  - id: issues.list
+    risk: read
+    title: List project issues
+    description: >-
+      List the issues of one project, newest first, optionally by state, labels (all of them),
+      a search text or issue numbers. Returns only the requested fields, at most 100 per page.
+    input_schema:
+      type: object
+      properties:
+        project: &project
+          type: integer
+          minimum: 1
+          description: The numeric ID of the project.
+        fields: &fields
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Issue fields to return.
+          items:
+            type: string
+            enum: [iid, id, project_id, title, description, state, labels, confidential, issue_type, due_date, created_at, updated_at, closed_at, user_notes_count, web_url]
+        iids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: Return only the issues with these numbers (the iid, as decimal strings, for example "12").
+          items: &iid_string
+            type: string
+            maxLength: 10
+            pattern: '^[1-9][0-9]{0,9}$'
+        state:
+          type: string
+          enum: [opened, closed, all]
+          description: Issue state (default all).
+        labels:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          description: Label names; an issue matches when it has all of them.
+          items: &label
+            type: string
+            minLength: 1
+            maxLength: 255
+            # No commas (the list is sent comma-joined) and no control characters.
+            pattern: '^[^,\x00-\x1f\x7f]+$'
+        search:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Search text matched against issue titles and descriptions.
+        page:
+          type: integer
+          minimum: 1
+          description: Page number, starting at 1 (default 1).
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+          description: Issues per page (1-100, default 20).
+      required: [project, fields]
+      additionalProperties: false
+    fields_arg: fields
+    upstream:
+      method: GET
+      path: /api/v4/projects/{id}/issues
+      path_params: { id: { arg: project } }
+      query:
+        iids: { arg: iids, join: ',' }
+        state: { arg: state }
+        labels: { arg: labels, join: ',' }
+        search: { arg: search }
+        page: { arg: page }
+        per_page: { arg: per_page, default: 20 }
+      # GitLab answers a bare JSON array; the total is only in a response header, so none is mapped.
+      response: { items: $, fields_from_arg: fields, max_items: 100 }
+
+  - id: issues.get
+    risk: read
+    title: Get an issue
+    description: Look up one issue of a project by its number. Returns only the requested fields.
+    input_schema:
+      type: object
+      properties:
+        project: *project
+        iid: &iid
+          type: integer
+          minimum: 1
+          description: The issue number within the project (the iid, as shown after # in GitLab).
+        fields: *fields
+      required: [project, iid, fields]
+      additionalProperties: false
+    fields_arg: fields
+    upstream:
+      method: GET
+      path: /api/v4/projects/{id}/issues/{issue_iid}
+      path_params: { id: { arg: project }, issue_iid: { arg: iid } }
+      response: { fields_from_arg: fields }
+
+  # Opaque: GitLab assigns the issue number, so there is no record to read before and no inverse.
+  - id: issues.create
+    risk: write_opaque
+    title: Create an issue
+    description: >-
+      Create one issue in a project, with a title and optionally a description, labels, a due date
+      and the confidential flag. A label name the project does not have yet is created as a new
+      project label. Sent once after approval; it cannot be rolled back.
+    input_schema:
+      type: object
+      properties:
+        project: *project
+        issue:
+          type: object
+          additionalProperties: false
+          description: The new issue.
+          properties:
+            title:
+              type: string
+              minLength: 1
+              maxLength: 255
+              # One line, no control characters.
+              pattern: '^[^\x00-\x1f\x7f]+$'
+              description: The title, one line.
+            description:
+              type: string
+              maxLength: 65535
+              # No line starts with a slash: GitLab runs such lines as quick actions.
+              pattern: &no_quick_action '^(?![ \t]*/)(?:[^\r\n]|[\r\n](?![ \t]*/))*$'
+              description: The description (Markdown). No line may start with a slash.
+            labels:
+              type: array
+              minItems: 1
+              maxItems: 20
+              uniqueItems: true
+              description: Label names to put on the issue.
+              items: *label
+            confidential:
+              type: boolean
+              description: Whether the issue is confidential (default false).
+            due_date:
+              type: string
+              maxLength: 10
+              pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+              description: Due date as YYYY-MM-DD.
+          required: [title]
+      required: [project, issue]
+      additionalProperties: false
+    upstream:
+      method: POST
+      path: /api/v4/projects/{id}/issues
+      path_params: { id: { arg: project } }
+      body: { arg: issue }
+
+  # Code: the state is read as `state: opened | closed` but written as `state_event: reopen | close`,
+  # which no mapping can translate (src/state.ts).
+  - id: issues.set_state
+    risk: write
+    title: Close or reopen issues
+    description: >-
+      Close or reopen issues of one project, named by number: state closed closes them, state
+      opened reopens them. Prepared as a change-set for approval; nothing is written until approved.
+    input_schema:
+      type: object
+      properties:
+        project: *project
+        iids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          description: Issue numbers (the iid, as decimal strings, for example "12").
+          items: *iid_string
+        changes:
+          type: object
+          additionalProperties: false
+          description: The new state.
+          properties:
+            state:
+              type: string
+              enum: [opened, closed]
+              description: The value closed closes the issues; the value opened reopens them.
+          required: [state]
+      required: [project, iids, changes]
+      additionalProperties: false
+    upstream: { code: set_state }
+    manifest:
+      id_field: iid
+      ids_arg: iids
+      values_arg: changes
+      fields: [state]
+      scope_args: { project: project_id }
+      # The code writer learns the project only from the carried field.
+      write: { carry_fields: [project_id] }
+      read_before:
+        operation: issues.list
+        ids_arg: iids
+        # A full page, so one read returns every issue of a batch; no state filter (GitLab's default is all).
+        args: { project: { arg: project }, per_page: 100 }
+      batch_size: 100
+      max_targets: 500
+      rollback: { strategy: replay_previous_state }
+
+  # Opaque: a comment cannot be shown as a before and after, and the preset does not delete notes.
+  - id: issues.comment
+    risk: write_opaque
+    title: Comment on an issue
+    description: Add a comment to one issue of a project. Sent once after approval; it cannot be rolled back.
+    input_schema:
+      type: object
+      properties:
+        project: *project
+        iid: *iid
+        note:
+          type: object
+          additionalProperties: false
+          description: The comment.
+          properties:
+            body:
+              type: string
+              minLength: 1
+              maxLength: 65535
+              # No line starts with a slash: GitLab runs such lines as quick actions.
+              pattern: *no_quick_action
+              description: The comment text (Markdown). No line may start with a slash.
+          required: [body]
+      required: [project, iid, note]
+      additionalProperties: false
+    upstream:
+      method: POST
+      path: /api/v4/projects/{id}/issues/{noteable_id}/notes
+      path_params: { id: { arg: project }, noteable_id: { arg: iid } }
+      body: { arg: note }

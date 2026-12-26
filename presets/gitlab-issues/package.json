@@ -1,0 +1,38 @@
+{
+  "name": "@mandate/gitlab-issues",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Curated operations and a manifest for GitLab project issues: list, get, create, close or reopen, comment.",
+  "license": "Apache-2.0",
+  "mandate": {
+    "preset": "preset.yaml",
+    "sdk": "^1.0.0",
+    "code": "dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "@mandate/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "preset.yaml",
+    "spec",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "tsc -p tsconfig.build.json && vitest run --project unit --passWithNoTests"
+  },
+  "devDependencies": {
+    "@mandate/adapters": "workspace:*",
+    "@mandate/config": "workspace:*",
+    "@mandate/connector-sdk": "workspace:*",
+    "@mandate/testing": "workspace:*"
+  }
+}
