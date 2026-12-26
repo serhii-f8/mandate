@@ -93,8 +93,16 @@ export function packageFindings(pkg) {
 const describesObject = (node) =>
   node.type === 'object' || (Array.isArray(node.type) && node.type.includes('object')) || isObject(node.properties);
 
+/** @param {Record<string, unknown>} node */
+const describesArray = (node) =>
+  node.type === 'array' || (Array.isArray(node.type) && node.type.includes('array')) || node.items !== undefined || node.prefixItems !== undefined;
+
+/** An array is bounded by `maxItems`, or by unique items drawn from an enum. @param {Record<string, unknown>} node */
+const boundedArray = (node) =>
+  node.maxItems !== undefined || (node.uniqueItems === true && isObject(node.items) && node.items.enum !== undefined);
+
 /**
- * Reports every object schema below `node` that is left open, wherever a schema can sit.
+ * Reports every object schema below `node` that is left open and every array with no bound, wherever a schema can sit.
  * @param {unknown} node @param {string} pointer @param {string} op @param {string[]} out
  */
 function walkSchema(node, pointer, op, out) {
@@ -103,6 +111,9 @@ function walkSchema(node, pointer, op, out) {
   if (keys.length === 1 && keys[0] === '$param') return;
   if (describesObject(node) && node.additionalProperties !== false) {
     out.push(`${op}: ${pointer} must set additionalProperties: false (PSET-4)`);
+  }
+  if (describesArray(node) && !boundedArray(node)) {
+    out.push(`${op}: ${pointer} must set maxItems, or uniqueItems over an enum (PSET-4)`);
   }
   for (const key of SCHEMA_MAPS) {
     const map = node[key];

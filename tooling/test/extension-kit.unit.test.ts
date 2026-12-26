@@ -89,13 +89,13 @@ describe('NFR-19 preset check', () => {
     const closed = {
       type: 'object',
       additionalProperties: false,
-      properties: { fields: { type: 'array', items: { type: 'string', enum: { $param: 'f' } } } },
+      properties: { fields: { type: 'array', uniqueItems: true, items: { type: 'string', enum: { $param: 'f' } } } },
     };
     expect(schemaFindings({ operations: [{ id: 'a.read', input_schema: closed }] })).toEqual([]);
     expect(
       schemaFindings({
         operations: [
-          { id: 'a.open', input_schema: { type: 'object', properties: { rows: { type: 'array', items: { type: 'object', properties: {} } } } } },
+          { id: 'a.open', input_schema: { type: 'object', properties: { rows: { type: 'array', maxItems: 5, items: { type: 'object', properties: {} } } } } },
           { id: 'a.none' },
         ],
       }),
@@ -107,6 +107,22 @@ describe('NFR-19 preset check', () => {
     expect(schemaFindings({})).toEqual(['preset.yaml: "operations" must be a list (PSET-4)']);
   });
 
+  it('NFR-19 PSET-4 schemaFindings reports an array with no bound: neither maxItems nor unique items of an enum', () => {
+    const at = (v: unknown): string[] => schemaFindings({ operations: [{ id: 'a', input_schema: { type: 'object', additionalProperties: false, properties: { v } } }] });
+    const finding = ['a: input_schema/properties/v must set maxItems, or uniqueItems over an enum (PSET-4)'];
+    expect(at({ type: 'array', items: { type: 'string', maxLength: 10 } })).toEqual(finding);
+    expect(at({ type: ['array', 'null'], items: { type: 'string' } })).toEqual(finding);
+    expect(at({ items: { type: 'string' } })).toEqual(finding);
+    expect(at({ type: 'array', uniqueItems: true, items: { type: 'string' } })).toEqual(finding);
+    expect(at({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toEqual(finding);
+    expect(at({ type: 'array', maxItems: 5, items: { type: 'string' } })).toEqual([]);
+    expect(at({ type: 'array', uniqueItems: true, items: { type: 'string', enum: ['a', 'b'] } })).toEqual([]);
+    expect(at({ type: 'array', uniqueItems: true, items: { type: 'string', enum: { $param: 'f' } } })).toEqual([]);
+    expect(at({ type: 'array', maxItems: { $param: 'n' }, items: { type: 'string' } })).toEqual([]);
+    expect(at({ type: 'array', items: { type: 'array', maxItems: 2 }, maxItems: 2 })).toEqual([]);
+    expect(at({ type: 'array', maxItems: 2, items: { type: 'array' } })).toEqual(['a: input_schema/properties/v/items must set maxItems, or uniqueItems over an enum (PSET-4)']);
+  });
+
   it('NFR-19 PSET-4 schemaFindings requires an object schema at the root and looks into every place a schema can sit', () => {
     const open = { type: 'object' };
     const at = (schema: unknown): string[] => schemaFindings({ operations: [{ id: 'a', input_schema: schema }] });
@@ -115,8 +131,8 @@ describe('NFR-19 preset check', () => {
     const root = (extra: Record<string, unknown>): unknown => ({ type: 'object', additionalProperties: false, ...extra });
     const finding = (pointer: string): string[] => [`a: input_schema/${pointer} must set additionalProperties: false (PSET-4)`];
     expect(at(root({ properties: { v: { type: ['object', 'null'] } } }))).toEqual(finding('properties/v'));
-    expect(at(root({ properties: { v: { type: 'array', items: [open] } } }))).toEqual(finding('properties/v/items/0'));
-    expect(at(root({ properties: { v: { type: 'array', prefixItems: [open] } } }))).toEqual(finding('properties/v/prefixItems/0'));
+    expect(at(root({ properties: { v: { type: 'array', maxItems: 1, items: [open] } } }))).toEqual(finding('properties/v/items/0'));
+    expect(at(root({ properties: { v: { type: 'array', maxItems: 1, prefixItems: [open] } } }))).toEqual(finding('properties/v/prefixItems/0'));
     expect(at(root({ patternProperties: { '^x': open } }))).toEqual(finding('patternProperties/^x'));
     expect(at(root({ $defs: { thing: open } }))).toEqual(finding('$defs/thing'));
     expect(at(root({ definitions: { thing: open } }))).toEqual(finding('definitions/thing'));

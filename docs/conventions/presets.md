@@ -22,7 +22,11 @@ by the command; whether the range is the lowest is not.*
 ### PSET-2 Vendored spec
 
 The OpenAPI document is a file in `spec/`, reduced to the paths the preset uses. It is never
-fetched when the preset is loaded or run.
+fetched when the preset is loaded or run. The reduced file is still a valid OpenAPI 3 document:
+the loader checks it, so keep what the format requires (a `description` on every response, for
+example). Remove `servers`, examples and links to the vendor's documentation. The README names the
+licence of the upstream document; when that licence is not Apache-2.0 or more permissive, the
+person who accepts the preset decides whether the file may be vendored, and the report says so.
 
 ### PSET-3 Declarative first
 
@@ -33,14 +37,21 @@ express the call, and the preset's README says why
 ### PSET-4 Closed input schemas
 
 Every object in an `input_schema` sets `additionalProperties: false`. Strings have a `maxLength`,
-arrays a `maxItems`, and a list of field names is an `enum`. The schema is what refuses a bad call
-before anything reaches the upstream. *The `additionalProperties` part is checked by the command.*
+unless an `enum` or a `const` bounds them. Arrays have a `maxItems`, unless they set
+`uniqueItems: true` over items with an `enum`, which bounds them as well; a list of field names is
+such an array. The schema is what refuses a bad call before anything reaches the upstream. *The
+`additionalProperties` part and the bound on arrays are checked by the command; the bound on
+strings is not.*
 
 ### PSET-5 Risk
 
 `risk` states what the call can do: `read`, `write`, `write_opaque` or `destructive`
 ([`operations`](../guide/configuration.md#operations)). A write that cannot be shown as a diff or
-undone is `write_opaque`, never `write`. A call that removes data is `destructive`.
+undone is `write_opaque`, never `write`. A create whose identifier the upstream assigns is
+`write_opaque`: there is no record to read before it and no inverse. A call that removes data is
+`destructive`. When the upstream runs text it is sent (commands in a comment, formulas, templates),
+the risk covers what that text can do: refuse it in the input schema or in code, or state in the
+README what a caller can trigger.
 
 ### PSET-6 Manifests
 
