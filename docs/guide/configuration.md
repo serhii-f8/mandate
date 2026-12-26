@@ -112,7 +112,8 @@ connections:
 - HTTP mapping: either `operation` (an operation of the OpenAPI spec) or `method`
   (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) with `path` (starts with `/`). Optional `path_params`,
   `query`, `headers` and `body` take literals, `{ arg: name, default, join }` or
-  `{ record: name, default, join }`. Optional `response` has `items`, `total`, `flatten`,
+  `{ record: name, default, join }`. Optional `response` has `items` (a dotted path to the list, or
+  `$` when the response body is the list itself), `total`, `flatten`,
   `fields_from_arg` and `max_items` (1-500, default 100). `bulk` (not together with `body`) maps a
   bulk endpoint: `batch_id`, `body.wrap`, `body.nest`, and `status` with `path` (contains only
   `{batch_id}`), `items`, `index` or `key` (exactly one), `state` and `states` lists `ok`,
@@ -133,7 +134,7 @@ connections:
 | `fields` | list | required | At least 1 |
 | `required_fields` | list | `[]` | For a create each must be one of `fields` (they are checked against the new record) |
 | `sensitive_fields` | list | `[]` | Each must be in `fields`; the audit trail redacts their values |
-| `scope_args` | map | `{}` | Scope name to argument name |
+| `scope_args` | map | `{}` | Argument name to record field: a record is in scope when the field's value equals the argument, or is one of its values |
 | `read_before` | object | required | `operation`, `ids_arg`, `args`. For an update `args` passes every scope argument as `{ arg: <name> }`; for a create or delete it must pass none, so the read finds a record by identifier whatever its scope |
 | `selector` | object | none | `operation`, `args`, `page_arg`, `page_size_arg`, `page_size` (1-1000, default 100) |
 | `write.carry_fields` | list | none | At least 1 |
