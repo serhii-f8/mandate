@@ -2,7 +2,7 @@
 
 A convention for presets that bind an issue tracker (ADR 0078). It fixes the operation IDs, the
 argument names and the field names a tracker preset offers, so that a process step or a report can
-be written once against `<prefix>.issues.search` and bound to any tracker. The platform does not
+be written once against `<prefix>.search` and bound to any tracker. The platform does not
 enforce it: `core` knows nothing about trackers. A test compares what each preset's README says
 about the profile with the preset's own operations.
 
@@ -17,11 +17,18 @@ The profile is in addition to the [rules for presets](presets.md), which bind ev
 | `issues.update_fields` | write | `ids`, `changes` (`title`, `state`, `milestone`) | |
 | `issues.set_labels` | write | `ids`, `labels` | |
 | `issues.comment` | write_opaque | `id`, `body` | |
-| `milestones.search` | read | `state`, `fields` | `id`, `title`, `state`, `due_on` |
+| `issues.milestones` | read | `state`, `fields` | `id`, `title`, `state`, `due_on` |
 
 A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.search` (PSET-6).
 
 ## Rules
+
+- **One namespace, `issues`.** A connection's `operation_prefix` replaces the first segment of
+  every operation ID (`issues.search` bound with the prefix `gt` is `gt.search`), so two tracker
+  presets in one configuration each get a prefix, and a process names `<prefix>.search`. Two
+  operations that differ only in their first segment would become one ID under a prefix and the
+  preset would not load; that is why the list of milestones is `issues.milestones`. A tracker
+  preset keeps what follows the first segment unique among all its operations.
 
 - **`id`** is what identifies an issue to a person in that tracker within its scope: Gitea's issue
   number, GitLab's `iid`, a Jira key. It is a string in `ids` and in the `id` argument of

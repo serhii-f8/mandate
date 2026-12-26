@@ -22,8 +22,9 @@ connections:
     operation_prefix: gt        # optional
 ```
 
-`operation_prefix` prefixes every operation ID of the preset (`gt.issues.search`), so two presets,
-or two uses of one preset, do not collide. `preset_params` sets the preset's
+`operation_prefix` replaces the first segment of every operation ID of the preset
+(`issues.search` becomes `gt.search`), so two presets, or two uses of one preset, do not collide.
+A preset whose operations differ only in their first segment cannot be bound with a prefix. `preset_params` sets the preset's
 [parameters](#parameters) for this connection. It needs `preset` and matches `^[a-z][a-z0-9_]{0,30}$`.
 `overrides` apply after the preset, so you can rename or disable one of its operations. The key
 reference is in [Configuration reference](configuration.md).

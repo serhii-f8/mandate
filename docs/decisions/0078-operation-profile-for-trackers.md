@@ -33,7 +33,10 @@ writes it as `state_event`, which already forced one code operation in `gitlab-i
 
 Option 1. The profile is `docs/conventions/tracker-profile.md`: six operations
 (`issues.search`, `issues.get_many`, `issues.update_fields`, `issues.set_labels`,
-`issues.comment`, `milestones.search`), one optional `scope` argument, and names without values.
+`issues.comment`, `issues.milestones`), one optional `scope` argument, and names without values.
+All six are in the namespace `issues`: `operation_prefix` replaces the first segment of an
+operation ID (CONN-8), and two tracker presets in one configuration need a prefix each, so a
+second namespace with its own `search` would collide under the prefix.
 Each tracker preset's README states per operation whether it conforms, differs or does not offer
 it, and `tooling/test/tracker-profile.unit.test.ts` compares a `conforms` or `not offered` row
 with the preset's `preset.yaml`.
@@ -60,3 +63,10 @@ code operations where its names differ.
 
 2026-12-26: the profile test fails without the document and passes with it and with the
 `## Tracker profile` section in the README of each listed preset.
+
+2026-12-26, acceptance of the tracker presets: the image was built and a configuration binding
+`gitea-issues`, `gitlab-issues` and `openproject-work-packages` was validated in it. Unprefixed it
+is refused for duplicate operation IDs, as expected. With a prefix per connection it was refused
+again, because the profile's first form named the milestone list `milestones.search`, which
+becomes the same ID as `issues.search` under a prefix. The profile was changed to one namespace
+and the test now checks that every listed preset stays loadable under a prefix.

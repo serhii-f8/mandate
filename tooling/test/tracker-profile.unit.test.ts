@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROFILE = 'docs/conventions/tracker-profile.md';
 const read = (path: string): string => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
 
-const OPERATIONS = ['issues.search', 'issues.get_many', 'issues.update_fields', 'issues.set_labels', 'issues.comment', 'milestones.search'] as const;
+const OPERATIONS = ['issues.search', 'issues.get_many', 'issues.update_fields', 'issues.set_labels', 'issues.comment', 'issues.milestones'] as const;
 
 /** The cells of the table rows of `text` whose first cell is a code span, keyed by that span. */
 function rows(text: string): Map<string, string[]> {
@@ -63,6 +63,18 @@ describe('NFR-19 tracker profile', () => {
     expect(text).toContain('`conforms, without: <names>`');
     for (const name of ['`milestone`', '`body`', '`url`']) expect(section(text, 'Rules'), name).toContain(name);
     expect(read('docs/conventions/presets.md')).toMatch(/PSET-10[\s\S]*compares the scope/);
+  });
+
+  // A binding's `operation_prefix` replaces the first segment of every operation ID (CONN-8), so
+  // two operations that differ only in that segment become one ID and the preset no longer loads.
+  it('CONN-8 the profile and every listed preset stay loadable under an operation prefix: no two operations share what follows the first segment', () => {
+    const rest = (id: string): string => id.slice(id.indexOf('.') + 1);
+    expect(new Set(OPERATIONS.map(rest)).size).toBe(OPERATIONS.length);
+    expect(new Set(OPERATIONS.map((id) => id.slice(0, id.indexOf('.'))))).toEqual(new Set(['issues']));
+    for (const preset of presets) {
+      const ids = operationsOf(preset).map((op) => op.id);
+      expect(new Set(ids.map(rest)).size, preset).toBe(ids.length);
+    }
   });
 
   it('NFR-19 the profile lists the tracker presets, and each is a shipped preset', () => {

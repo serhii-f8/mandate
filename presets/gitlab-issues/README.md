@@ -102,7 +102,7 @@ arguments, which is a 2.0.
 | `issues.update_fields` | differs: offered as `issues.set_state`, for the state only; `project` for `scope`, `iids` for `ids`; `changes` has `state` and neither `title` nor `milestone` |
 | `issues.set_labels` | not offered |
 | `issues.comment` | differs: `project` for `scope`; `iid` (an integer) for `id`; the text is `note.body` |
-| `milestones.search` | not offered |
+| `issues.milestones` | not offered |
 
 `state` carries GitLab's values: `opened` and `closed` on an issue, and also `all` as the filter of
 `issues.list`. `issues.create` is outside the profile.
