@@ -1,0 +1,173 @@
+# Processes
+
+A process is a declared, ordered list of steps. Each step calls one operation. Reads run as the
+person who started the process; every write is an ordinary change-set with its own hash, approval,
+execution, audit and rollback. A process adds order and a record of where a run stands; it adds no
+way around a grant, an approval rule or a limit, and it keeps no business data of its own.
+
+Use a process when the same sequence is done often enough that it should be named, reviewed once as
+configuration, and granted to a role as a whole: "close a release", "defer what was not triaged",
+"prepare the weekly price update".
+
+This page shows one process from declaration to rollback. The keys are specified in the
+[configuration reference](configuration.md#processes).
+
+## Declare it
+
+The example is [`examples/processes/defer-triage.yaml`](../../examples/processes/defer-triage.yaml),
+for a tracker bound through the preset `@mandate/gitea-issues` (1.1.0 or later, which declares how
+`issues.search` pages):
+
+```yaml
+version: 1
+processes:
+  - id: triage.defer
+    title: Defer untriaged issues
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$' }
+        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$' }
+    steps:
+      - id: deferred
+        call: issues.search
+        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+      - id: defer
+        call: issues.set_labels
+        submit: auto
+        require:
+          - code: already_deferred
+            require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
+        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }
+```
+
+What the parts mean:
+
+- **`id`** is the name of the tool a client calls to start the process. It must not be the name of an
+  operation or of a built-in tool.
+- **`input_schema`** is what the starter gives. An argument may be taken only from an input the
+  schema requires.
+- **`steps`** run in order. A step's arguments are literals and references from a closed set:
+  `{ input: <name> }`, `{ from: <step>, items: <field> }` (one field over the items of an earlier
+  list read), `{ from: <step>, value: <field> }` (one field of an earlier single-record read),
+  `{ from: <step>, count: true }` and `{ from: <step>, targets: written }` (the target IDs an earlier
+  write step wrote). There are no expressions.
+- **`require`** stops the run before the step is prepared when a predicate does not hold; the run
+  then ends `stopped` with the code `requirement_failed` and the step carries your code
+  (`already_deferred` here). The predicates are `present`, `absent`, `equals` and `in`.
+- **`submit: auto`** asks for approval as the starter when the starter's approval rule requires it.
+  When no approval is required the change-set stays prepared for the starter to confirm, so a
+  process never executes a write that no person confirmed or approved. The default, `manual`, leaves
+  the submission to the starter in both cases.
+
+A step that takes the items or the count of a read needs to know it has the whole list. The read
+operation says so with `paging`: `none` when the upstream answers everything at once, or its page
+and page-size arguments. The loader refuses a process whose list read declares neither, and a run
+that reads more than 5000 records, or gets an answer the upstream cut short, stops instead of acting
+on part of the list.
+
+## Grant it
+
+A role lists the processes it may start, and it must also hold a grant for every operation the steps
+call. Scope, field denials, approval rules and limits are those of the grants: the process is
+authorized step by step as its starter, by the same path as a tool call.
+
+```yaml
+roles:
+  - id: issue_manager
+    grants:
+      - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.get_many, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+    approval: { required: always, steps: [{ role: content_lead }] }
+    processes: [triage.defer]
+```
+
+After `config apply`, ask whether a group may start it (the answer is for the active revision):
+
+```bash
+docker compose exec api node dist/cli.js config explain --process triage.defer --groups content
+```
+
+A caller none of whose roles lists the process does not see the tool and gets the answer of an
+unknown tool. A role that lists it without granting one of its operations is denied when it starts
+it, before a run exists.
+
+## Run it
+
+The starter calls the tool with the input:
+
+```json
+{ "name": "triage.defer", "arguments": { "owner": "acme", "repo": "website" } }
+```
+
+The answer carries a run ID. `get_process_run` shows where the run stands:
+
+```json
+{
+  "run_id": "…",
+  "status": "running",
+  "steps": [
+    { "id": "deferred", "status": "read_done" },
+    { "id": "defer", "status": "waiting", "changeset_id": "…" }
+  ]
+}
+```
+
+The write step is now a change-set of the starter, waiting for approval. It is reviewed, approved
+and executed like any other; its page and the `get_changeset` answer name the run and the step it
+belongs to, and the run's page (`/app/processes/<run id>`, linked from the change-set) lists the
+steps with the change-set of each write. The page is for the starter and for those who may view the
+audit log.
+
+When the change-set completes, the run goes on to its next step, and ends `completed` after the
+last one. A run that cannot go on ends `stopped` with one code:
+
+| Code | What happened |
+| --- | --- |
+| `step_not_completed` | The step's change-set was rejected, cancelled, expired, failed, or an earlier write step was rolled back. |
+| `policy_denied` | The starter may no longer call the step's operation or start the process. |
+| `invalid_arguments` | The resolved arguments are not valid for the operation. |
+| `requirement_failed` | A `require` of the step did not hold; the step carries the requirement's code. |
+| `read_truncated` | A read gave more than 5000 records, or an answer the upstream cut short. |
+| `read_failed` | A read failed upstream. |
+| `operation_missing` | The operation is no longer defined or enabled. |
+| `preparation_failed` | The step could not be prepared. |
+| `expired` | No progress for `process_runs.expire_after_hours` (168 by default). |
+
+The starter may stop a run with `cancel_process_run`. It stops before its next step; a change-set it
+already prepared stays the starter's, to cancel or to carry through.
+
+## Roll a step back
+
+Rollback stays per change-set. A step of a run can be rolled back while no later step of the run is
+executing or holds writes that were not rolled back; otherwise the request is refused with
+`process_order`. Roll the steps of a run back last to first.
+
+## What a run keeps
+
+A run stores the definition it started with, its input, and what its read steps returned (reduced to
+the fields later steps refer to), so it can go on after a restart. When the run ends, its input and
+those read results are cleared. The run, the status of each step and the change-sets stay; what was
+written is in the change-sets and in the audit log, which records the start, every step change and
+the end with the starter as actor, and never an input, an argument or anything a step read.
+
+## Limits
+
+- 1 to 20 steps in a process; at most 5000 records kept from one read step.
+- An operation of an MCP upstream cannot be a step.
+- A change-set of a run cannot be put in a plan.
+- Steps run one after another. There is no branching, no loop and no parallel step.
+
+## Try it
+
+`bash scripts/acceptance/process.sh` runs this example against the Gitea sandbox on the composed
+stack: it starts the process as one user, approves the step as another, checks the labels in Gitea,
+shows that a second run is stopped by the guard, rolls the step back and cancels a third run.
+
+## Background
+
+- [Specification](../SPEC.md), section 5.13: requirements `PRC-1` to `PRC-10`, and `UI-8`.
+- [ADR 0080](../decisions/0080-processes.md): why a process is a list of change-sets.

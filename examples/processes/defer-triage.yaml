@@ -1,0 +1,50 @@
+# An example process for a tracker bound through the preset @mandate/gitea-issues (PRC-1 to PRC-9).
+# Copy it into your configuration directory next to the file that binds the preset; the role that
+# may start it lists it under `processes` and holds a grant for each operation it calls:
+#
+#   roles:
+#     - id: issue_manager
+#       grants:
+#         - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
+#         - { operation: issues.get_many, scope: { owner: [acme], repo: [website] } }
+#         - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+#       approval: { required: always, steps: [{ role: content_lead }] }
+#       processes: [triage.defer]
+#
+# What it does: before a release, the open issues that are still labelled `triage` are marked
+# `bug` and `wontfix` in one reviewed change-set. It refuses to run twice: when an open issue
+# already carries `wontfix`, the run stops with the code `already_deferred` before anything is
+# prepared. Nothing is written without the approval the role's rule asks for, and the step can be
+# rolled back like any change-set.
+#
+# `scripts/acceptance/process.sh` runs exactly this file against the Gitea sandbox.
+version: 1
+processes:
+  - id: triage.defer
+    title: Defer untriaged issues
+    description: >-
+      Marks every open issue of a repository that is still labelled triage as bug and wontfix,
+      unless an open issue is already marked wontfix.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
+        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+    steps:
+      # A read, walked to its end by the paging the preset declares: how many open issues are
+      # already deferred.
+      - id: deferred
+        call: issues.search
+        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+      # The write. The operation selects its targets itself (`with_labels`), so the change-set
+      # shows every issue with its labels before and after. `submit: auto` asks for approval as
+      # the starter; without an approval rule the change-set would wait for the starter instead.
+      - id: defer
+        call: issues.set_labels
+        submit: auto
+        require:
+          - code: already_deferred
+            require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
+        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }

@@ -10,6 +10,7 @@
 //   page-api.mjs <api-base-url> put-credential <ref>      → {"status":204}  (body: {"token": stdin})
 //   page-api.mjs <api-base-url> test <connection-id>      → {"status":200,"body":<CONN-7 report>}
 //   page-api.mjs <api-base-url> approvals [after] | changeset <id> | items <id> [after]
+//   page-api.mjs <api-base-url> process-run <id>          → {"status":<n>,"body":<the run's page view>} (UI-8)
 //   page-api.mjs <api-base-url> decide <id> <approve|reject|return> <hash> <count> [comment] | start <id>
 //                                                         → {"status":<n>,"body":<json>} (APR-7)
 //   page-api.mjs <api-base-url> rollback <id> <hash>      → {"status":<n>,"body":<json>} (EXE-8, UI-4; needs a fresh login)
@@ -24,7 +25,7 @@ import { writeFile } from 'node:fs/promises';
 const [base, command, ...args] = process.argv.slice(2);
 const cookie = process.env.MANDATE_PAGE_COOKIE;
 const USAGE =
-  'usage: page-api.mjs <api-base-url> session | put-credential <ref> | test <connection-id> | approvals [after] | changeset <id> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
+  'usage: page-api.mjs <api-base-url> session | put-credential <ref> | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
 // Required and optional argument counts per subcommand.
 const ARITY = {
   session: [0, 0],
@@ -32,6 +33,7 @@ const ARITY = {
   test: [1, 1],
   approvals: [0, 1],
   changeset: [1, 1],
+  'process-run': [1, 1],
   items: [1, 2],
   decide: [4, 5],
   start: [1, 1],
@@ -101,6 +103,8 @@ if (command === 'put-credential') {
   await printResponse(await fetch(new URL(cursor('/api/v1/approvals', args[0]), api), { headers: { cookie } }));
 } else if (command === 'changeset') {
   await printResponse(await fetch(new URL(`/api/v1/changesets/${id}`, api), { headers: { cookie } }));
+} else if (command === 'process-run') {
+  await printResponse(await fetch(new URL(`/api/v1/process-runs/${id}`, api), { headers: { cookie } }));
 } else if (command === 'items') {
   await printResponse(await fetch(new URL(cursor(`/api/v1/changesets/${id}/items`, args[1]), api), { headers: { cookie } }));
 } else if (command === 'decide') {
