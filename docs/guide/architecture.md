@@ -230,7 +230,7 @@ packages/
   config/         YAML schema, loader, revisions, preset packages
   connector-sdk/  public interface for presets and code operations
   adapters/       OpenAPI adapter, MCP adapter, guarded HTTP client
-  upstream/       code shared by api and worker to reach upstream systems
+  upstream/       code shared by api and worker: the authorization of a call, and upstream access
   temporal/       workflow contract, payload encryption
   widgets/        shared React views, built as pages and as MCP Apps
   testing/        fakes, fixtures and contract suites
