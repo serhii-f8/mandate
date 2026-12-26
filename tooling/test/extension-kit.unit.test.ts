@@ -232,3 +232,37 @@ describe('NFR-19 preset check run', () => {
     expect(pnpmCalls(r.calls)[3]?.[1]).toEqual(['mandate', 'validate', join(root, 'presets/x/test/config'), '--preset-dir', join(root, 'presets')]);
   });
 });
+
+describe('NFR-19 agent skills', () => {
+  const rules = new Set([...read('docs/conventions/presets.md').matchAll(/^### (PSET-\d+) /gm)].map((m) => m[1]));
+  const skill = (name: string): string => (existsSync(join(root, `.claude/skills/${name}/SKILL.md`)) ? read(`.claude/skills/${name}/SKILL.md`) : '');
+
+  for (const name of ['write-preset', 'review-preset']) {
+    it(`NFR-19 ${name} has front matter with its name and a description of at most 1024 characters`, () => {
+      const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(skill(name))?.[1] ?? '';
+      expect(frontMatter).toMatch(new RegExp(`^name: ${name}$`, 'm'));
+      const description = /^description: (.+)$/m.exec(frontMatter)?.[1] ?? '';
+      expect(description.length).toBeGreaterThan(20);
+      expect(description.length).toBeLessThanOrEqual(1024);
+    });
+
+    it(`NFR-19 ${name} names only repository paths and rules that exist`, () => {
+      const md = skill(name);
+      for (const match of md.matchAll(/`((?:docs|examples|presets|packages|tooling)\/[^`\s*<]+)`/g)) {
+        const path = match[1] ?? '';
+        expect(existsSync(join(root, path)), path).toBe(true);
+      }
+      for (const match of md.matchAll(/PSET-\d+/g)) expect(rules.has(match[0]), match[0]).toBe(true);
+    });
+
+    it(`NFR-19 ${name} ends on the check command`, () => {
+      expect(skill(name)).toContain('pnpm preset:check');
+    });
+  }
+
+  it('NFR-19 review-preset covers every rule', () => {
+    const md = skill('review-preset');
+    expect(rules.size).toBe(13);
+    for (const id of rules) expect(md, id).toMatch(new RegExp(`${id}\\b`));
+  });
+});
