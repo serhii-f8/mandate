@@ -7,7 +7,7 @@
  * argument validation (MCP-3) → policy decision, audited (POL-8) → run (SEC-1).
  */
 import { ProtocolError, ProtocolErrorCode, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
-import type { LoadedConfiguration, PinEvaluation } from '@mandate/config';
+import { processStartCheck, type ArgumentCheck, type LoadedConfiguration, type PinEvaluation } from '@mandate/config';
 import { authorizeOperationCall, snapshotOf, type Snapshot, type UpstreamToolView } from '@mandate/upstream';
 import {
   rolesOf,
@@ -18,6 +18,7 @@ import {
   type OperationDefinition,
   type OperationInvoker,
   type PolicyDecision,
+  type ProcessDefinition,
   type RateCounter,
 } from '@mandate/core';
 import { minuteWindow } from '../http/rate-window.js';
@@ -29,6 +30,8 @@ import { createTaskResult, isTaskAnswer, type ToolAnswer } from './tasks/task-re
 import { AUDIT_UNAVAILABLE, auditedRun } from './audited-tool.js';
 import { NO_TELEMETRY, UNKNOWN_TOOL, type PipelineTelemetry, type ToolCallOutcome } from './pipeline-telemetry.js';
 import { deniedResult, recordDecision } from './policy-answers.js';
+import { listedProcesses, processTool, runAnswer, startFailedAnswer } from './process-tools.js';
+import type { ProcessRuns } from '../processes/process-runs.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import type { WidgetCatalog } from './widget-bundles.js';
 
@@ -56,6 +59,8 @@ export interface PipelineDeps {
   readonly telemetry?: PipelineTelemetry;
   /** Pin states of MCP-backed operations (CONN-4); without it they are never listed and always refused. */
   readonly upstreamTools?: UpstreamToolView;
+  /** Starts process runs (PRC-7); without it no process is listed or callable. */
+  readonly processes?: Pick<ProcessRuns, 'start'>;
 }
 
 export { minuteWindow, snapshotOf, type Snapshot };
@@ -143,10 +148,19 @@ function operationTools(deps: PipelineDeps, configuration: LoadedConfiguration, 
   return tools;
 }
 
+/** The processes a role of the caller lists (PRC-3); none without the run service (fail closed). */
+function callableProcesses(deps: PipelineDeps, configuration: LoadedConfiguration, caller: Caller): ProcessDefinition[] {
+  return deps.processes === undefined ? [] : listedProcesses(configuration, caller);
+}
+
 export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promise<Tool[]> {
   const granted = req.snapshot.engine.grantedOperations(req.caller);
   const builtins = visibleBuiltins(deps.builtins, req.caller, req.snapshot.configuration);
-  const tools = [...builtins.map((t) => builtinTool(t, deps.widgets)), ...operationTools(deps, req.snapshot.configuration, granted)];
+  const tools = [
+    ...builtins.map((t) => builtinTool(t, deps.widgets)),
+    ...operationTools(deps, req.snapshot.configuration, granted),
+    ...callableProcesses(deps, req.snapshot.configuration, req.caller).map(processTool),
+  ];
   try {
     await deps.audit.append({
       id: deps.newId(),
@@ -165,11 +179,11 @@ export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promi
 
 /**
  * The metric label and span attribute of a called name (NFR-12, SEC-3): the name itself when it is
- * a built-in (visible to the caller or not) or a configured operation tool of the snapshot,
+ * a built-in (visible to the caller or not), a configured operation tool or a process of the snapshot,
  * `_unknown` otherwise, so a caller cannot grow the label set. Not taken from the caller's grants.
  */
 function toolLabel(builtins: readonly BuiltinTool[], configuration: LoadedConfiguration, name: string): string {
-  const known = builtins.some((t) => t.name === name) || configuration.policy.operations.some((op) => op.toolName === name);
+  const known = builtins.some((t) => t.name === name) || configuration.policy.operations.some((op) => op.toolName === name) || configuration.processes.has(name);
   return known ? name : UNKNOWN_TOOL;
 }
 
@@ -214,9 +228,11 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
   const builtin = visibleBuiltins(deps.builtins, req.caller, configuration).find((t) => t.name === name);
   const operation = builtin === undefined ? engine.grantedOperations(req.caller).find((op) => op.toolName === name) : undefined;
 
+  const process = builtin === undefined && operation === undefined ? callableProcesses(deps, configuration, req.caller).find((p) => p.id === name) : undefined;
+
   // 1. Lookup (MCP-2): unknown, not granted and not visible get the same answer, so the list does not leak.
-  if (builtin === undefined && operation === undefined) {
-    const exists = configuration.policy.operations.some((op) => op.toolName === name);
+  if (builtin === undefined && operation === undefined && process === undefined) {
+    const exists = configuration.policy.operations.some((op) => op.toolName === name) || configuration.processes.has(name);
     const reason: DenyReason = exists ? 'no_grant' : 'unknown_tool';
     await recordDecision(deps, req, name, {
       effect: 'deny',
@@ -265,11 +281,12 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         derivedFrom = authorization.derivedFrom;
     }
   } else {
-    // Step 1 returned unless a built-in or a granted operation was found.
-    if (builtin === undefined) throw new Error('no tool after lookup');
-    // 2. Arguments (MCP-3), before any policy call.
+    // Step 1 returned unless a built-in, a granted operation or a listed process was found.
+    if (builtin === undefined && process === undefined) throw new Error('no tool after lookup');
+    // 2. Arguments (MCP-3), before any policy call. A process without a compiled schema validates nothing (fail closed).
     const args = rawArgs ?? {};
-    const check = builtin.validate(args);
+    const check: ArgumentCheck =
+      builtin !== undefined ? builtin.validate(args) : (configuration.processValidators.get(name)?.(args) ?? { ok: false, message: 'the input schema is unavailable' });
     if (!check.ok) {
       // Nothing ran, so an audit failure does not change the answer.
       await deps.audit
@@ -290,9 +307,19 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
     }
     // The schema root is `type: object`, so validated arguments are an object.
     validArgs = args as Readonly<Record<string, unknown>>;
-    // 3. Decision, audited before anything runs (POL-8). Built-ins are not counted against calls_per_minute.
-    const decision: PolicyDecision = { effect: 'allow', rule: 'builtin', roles: rolesOf(req.caller, configuration.policy) };
-    if (!(await recordDecision(deps, req, name, decision))) return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
+    // 3. Decision, audited before anything runs (POL-8). Built-ins and the start of a process are
+    // not counted against calls_per_minute; each step of a run is, when it is reached (PRC-4).
+    const roles = rolesOf(req.caller, configuration.policy);
+    let decision: PolicyDecision = { effect: 'allow', rule: 'builtin', roles };
+    if (process !== undefined) {
+      // PRC-3: a role that lists the process and grants every operation its steps call.
+      const check = processStartCheck(configuration, req.caller, process.id);
+      if (check.effect === 'allow') decision = { effect: 'allow', rule: check.rule, roles };
+      else decision = { effect: 'deny', rule: check.reason === 'operation_not_granted' ? `role:${check.role}/process:${process.id}` : 'default-deny', reason: 'no_grant', roles };
+    }
+    const recorded = await recordDecision(deps, req, name, decision);
+    if (decision.effect === 'deny') return { answer: deniedResult(decision), outcome: 'denied', denial: 'no_grant' };
+    if (!recorded) return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
   }
 
   // 4. Run (SEC-1: only after an allow decision of this request is on record).
@@ -307,7 +334,16 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         if (isTaskAnswer(answer) && !req.tasks) throw new Error('task answer for a request without the Tasks declaration');
         return answer;
       }
-      // Step 1 returned unless a built-in or a granted operation was found.
+      if (process !== undefined) {
+        // Step 1 found the process only with the run service.
+        if (deps.processes === undefined) throw new Error('no run service after lookup');
+        report({ process: process.id });
+        // The input is an object: the schema root of a process is `type: object`.
+        const started = await deps.processes.start({ definition: process, caller: req.caller, correlationId: req.correlationId, input: validArgs, configHash: configuration.hash });
+        report({ runId: started.ok ? started.view.runId : started.runId });
+        return started.ok ? runAnswer(started.view) : startFailedAnswer(started.runId);
+      }
+      // Step 1 returned unless a built-in, a granted operation or a listed process was found.
       if (operation === undefined) throw new Error('no operation after lookup');
       report({ operation: operation.id });
       // R8 on the evaluation the arguments were validated with: not `ok` there is refused here,

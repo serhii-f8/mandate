@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import type { AuditEventInput, Caller, ProcessDefinition, ProcessStep } from '@mandate/core';
+import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository } from '@mandate/testing';
+import { ProcessRuns } from './process-runs.js';
+
+const NOW = new Date('2026-12-26T10:00:00.000Z');
+const alice: Caller = { subject: 'alice-id', groups: ['release'], clientId: 'mandate-mcp' };
+const bob: Caller = { subject: 'bob-id', groups: ['release'] };
+const MARKER = 'zz-input-value';
+
+const step = (id: string, call: string): ProcessStep => ({ id, call, args: {}, require: [], submit: 'manual' });
+const DEFINITION: ProcessDefinition = { id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps: [step('found', 'issues.search'), step('rename', 'catalog.update')] };
+
+function setup(options: { failStart?: boolean; failSignal?: boolean } = {}) {
+  const audit = new InMemoryAuditLog();
+  const runs = new InMemoryProcessRunRepository(audit);
+  const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
+  const started: string[] = [];
+  const signalled: string[] = [];
+  const failures: string[] = [];
+  let n = 0;
+  const service = new ProcessRuns({
+    runs,
+    repository,
+    links: {
+      startProcess: (id) => {
+        started.push(id);
+        return options.failStart === true ? Promise.reject(new Error('temporal unreachable')) : Promise.resolve();
+      },
+      signalRun: (id) => {
+        signalled.push(id);
+        return options.failSignal === true ? Promise.reject(new Error('temporal unreachable')) : Promise.resolve();
+      },
+    },
+    newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    now: () => NOW,
+    onStartFailure: (runId) => failures.push(runId),
+  });
+  const start = (caller: Caller = alice) => service.start({ definition: DEFINITION, caller, correlationId: 'corr-1', input: { milestone: MARKER }, configHash: 'cfg' });
+  const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
+  return { audit, runs, repository, service, started, signalled, failures, start, rows };
+}
+
+describe('PRC-7 starting a process run', () => {
+  it('PRC-7 stores the run with its definition, starter, input and configuration, then starts its one workflow', async () => {
+    const t = setup();
+    const result = await t.start();
+    expect(result).toEqual({
+      ok: true,
+      view: { runId: '00000000-0000-4000-8000-000000000001', processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'pending' }, { id: 'rename', status: 'pending' }] },
+    });
+    expect(await t.runs.get('00000000-0000-4000-8000-000000000001')).toMatchObject({
+      processId: 'release.close',
+      definition: DEFINITION,
+      starter: { subject: 'alice-id', groups: ['release'], clientId: 'mandate-mcp' },
+      input: { milestone: MARKER },
+      configHash: 'cfg',
+      correlationId: 'corr-1',
+      status: 'running',
+      createdAt: NOW,
+    });
+    expect(t.started).toEqual(['00000000-0000-4000-8000-000000000001']);
+  });
+
+  it('PRC-9 SEC-3 the start is audited with the process, the run and the step count, never the input', async () => {
+    const t = setup();
+    await t.start();
+    expect(t.rows('process.started')).toHaveLength(1);
+    expect(t.rows('process.started')[0]).toMatchObject({ actor: 'alice-id', clientId: 'mandate-mcp', subject: 'release.close', correlationId: 'corr-1', details: { run_id: '00000000-0000-4000-8000-000000000001', steps: 2 } });
+    expect(JSON.stringify(t.audit.events)).not.toContain(MARKER);
+  });
+
+  it('PRC-7 a workflow that cannot be started leaves no running run: it is stopped preparation_failed and the caller is told', async () => {
+    const t = setup({ failStart: true });
+    const result = await t.start();
+    expect(result).toEqual({ ok: false, reason: 'executor_unavailable', runId: '00000000-0000-4000-8000-000000000001' });
+    expect(await t.runs.get('00000000-0000-4000-8000-000000000001')).toMatchObject({ status: 'stopped', stopCode: 'preparation_failed' });
+    expect(t.rows('process.ended')[0]).toMatchObject({ details: { status: 'stopped', stop_code: 'preparation_failed' } });
+    expect(t.failures).toEqual(['00000000-0000-4000-8000-000000000001']);
+  });
+});
+
+describe('PRC-7 looking at a run', () => {
+  it('PRC-7 the starter sees the status, each step and the change-set a step holds', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    const { runId } = started.view;
+    await t.runs.recordStep(runId, 'found', ['pending'], { status: 'read_done', result: { kind: 'list', items: [{ id: MARKER }] } }, { id: 'e1', actor: 'alice-id', action: 'process.step', outcome: 'ok', correlationId: 'c', details: {} });
+    const CS = '22222222-2222-4222-8222-222222222222';
+    await t.repository.create({ id: CS, operation: 'catalog.update', connection: 'shop', requester: 'alice-id', args: {}, configHash: 'cfg', correlationId: 'c', createdAt: NOW, expiresAt: new Date(NOW.getTime() + 3_600_000), processRun: { id: runId, position: 1 } }, { id: 'e2', actor: 'alice-id', action: 'changeset.transition', outcome: 'ok', correlationId: 'c', details: {} });
+    await t.runs.recordStep(runId, 'rename', ['pending'], { status: 'waiting', code: `auto:${CS}` }, { id: 'e3', actor: 'alice-id', action: 'process.step', outcome: 'ok', correlationId: 'c', details: {} });
+    const view = await t.service.view(runId, alice);
+    expect(view).toEqual({ runId, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changesetId: CS }] });
+    // What a step read stays in the run: the view carries no result and no internal marker.
+    expect(JSON.stringify(view)).not.toContain(MARKER);
+    expect(JSON.stringify(view)).not.toContain('auto:');
+  });
+
+  it('PRC-7 a stopped run shows its stop code and the code of the step that stopped it', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    const { runId } = started.view;
+    await t.runs.end(runId, 'stopped', 'requirement_failed', { id: 'e1', actor: 'alice-id', action: 'process.ended', outcome: 'ok', correlationId: 'c', details: {} }, { stepId: 'found', from: ['pending'], change: { status: 'stopped', code: 'issues_still_open' } });
+    expect(await t.service.view(runId, alice)).toEqual({ runId, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }, { id: 'rename', status: 'pending' }] });
+  });
+
+  it('SEC-1 PRC-7 another caller, an unknown ID and a malformed one all see nothing', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.view(started.view.runId, bob)).toBeUndefined();
+    expect(await t.service.view('99999999-9999-4999-8999-999999999999', alice)).toBeUndefined();
+    expect(await t.service.view("x' OR 1=1 --", alice)).toBeUndefined();
+    expect(await t.service.view('\u0000', alice)).toBeUndefined();
+  });
+});
+
+describe('PRC-7 cancelling a run', () => {
+  it('PRC-7 the starter requests the cancel and the run is told', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.cancel(started.view.runId, alice)).toBe('requested');
+    expect(await t.runs.get(started.view.runId)).toMatchObject({ status: 'running', cancelRequested: true });
+    expect(t.signalled).toEqual([started.view.runId]);
+  });
+
+  it('PRC-7 a signal that fails does not fail the cancel: the run sees the request at its next look', async () => {
+    const t = setup({ failSignal: true });
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.cancel(started.view.runId, alice)).toBe('requested');
+    expect(await t.runs.get(started.view.runId)).toMatchObject({ cancelRequested: true });
+  });
+
+  it('PRC-7 cancel on an ended run says so', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    await t.runs.end(started.view.runId, 'completed', undefined, { id: 'e1', actor: 'alice-id', action: 'process.ended', outcome: 'ok', correlationId: 'c', details: {} });
+    expect(await t.service.cancel(started.view.runId, alice)).toBe('not_running');
+    expect(t.signalled).toEqual([]);
+  });
+
+  it('SEC-1 PRC-7 another caller cannot cancel and learns nothing; neither does an unknown or malformed ID', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.cancel(started.view.runId, bob)).toBe('not_found');
+    expect(await t.service.cancel('99999999-9999-4999-8999-999999999999', alice)).toBe('not_found');
+    expect(await t.service.cancel('not-a-uuid', alice)).toBe('not_found');
+    expect(await t.runs.get(started.view.runId)).toMatchObject({ cancelRequested: false });
+  });
+});

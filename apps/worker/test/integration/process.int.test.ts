@@ -156,8 +156,8 @@ describe('PRC-7 process workflow', () => {
       const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
       const rejected = await recordApproval(infra.repository, pending, { approver: 'rita', decision: 'rejected', comment: 'no' });
       expect(rejected.status).toBe('rejected');
-      // A rejection happens outside the change-set workflow: the api tells the run.
-      await worker.processLinks.signalRun(runId);
+      // A rejection happens in the api, which wakes the change-set's workflow; its look tells the run.
+      await worker.executor.wake(pending.id);
       await expect(handle.result()).resolves.toEqual({ status: 'stopped', stopCode: 'step_not_completed' });
       expect(await worker.runs.get(runId)).toMatchObject({ status: 'stopped', stopCode: 'step_not_completed' });
       expect((await stepsOf(worker, runId)).map((s) => [s.stepId, s.status, s.code])).toEqual([

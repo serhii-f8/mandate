@@ -1,0 +1,19 @@
+version: 1
+roles:
+  - id: content_manager
+    grants:
+      - { operation: shop.search_products, id: search, scope: { brand: [acme, globex, initech] } }
+      - { operation: shop.update_content, id: own-brands, scope: { brand: [acme, globex] } }
+    approval: { required: always, steps: [{ role: content_lead }], allow_widget: true }
+    processes: [catalog.name_drafts, catalog.name_drafts_by_hand]
+  - id: content_lead
+    grants: []
+  # Lists the process without granting the write its last step calls.
+  - id: catalog_viewer
+    grants:
+      - { operation: shop.search_products, id: search }
+    processes: [catalog.name_drafts]
+role_mapping:
+  - { group: content, roles: [content_manager] }
+  - { group: content-leads, roles: [content_lead] }
+  - { group: viewers, roles: [catalog_viewer] }

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import type { CallToolResult } from '@modelcontextprotocol/server';
+import { describe, expect, it } from 'vitest';
+import type { LoadedConfiguration } from '@mandate/config';
+import type { Caller } from '@mandate/core';
+import type { RunView } from '../processes/process-runs.js';
+import type { AuditDetails } from './audited-tool.js';
+import { cancelProcessRunTool, CANCEL_PROCESS_RUN_TOOL, getProcessRunTool, GET_PROCESS_RUN_TOOL, runAnswer } from './process-tools.js';
+import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
+import type { BuiltinContext } from './tool-catalog.js';
+
+const RUN = '11111111-1111-4111-8111-111111111111';
+const CS = '22222222-2222-4222-8222-222222222222';
+const alice: Caller = { subject: 'alice-id', groups: ['release'] };
+const VIEW: RunView = { runId: RUN, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changesetId: CS }] };
+
+function plain(answer: ToolAnswer): CallToolResult {
+  if (isTaskAnswer(answer)) throw new Error('unexpected task answer');
+  return answer;
+}
+
+function context(): { ctx: BuiltinContext; reported: AuditDetails[] } {
+  const reported: AuditDetails[] = [];
+  // The run tools read nothing from the snapshot.
+  const ctx = { caller: alice, correlationId: 'corr-1', tasks: false, report: (d: AuditDetails) => reported.push(d) } as unknown as BuiltinContext;
+  return { ctx, reported };
+}
+
+const text = (result: CallToolResult): string => result.content.map((c) => (c as { text?: string }).text ?? '').join('');
+
+describe('PRC-7 the answer that shows a run', () => {
+  it('PRC-7 one line of text and the run as structured content', () => {
+    const answer = runAnswer(VIEW);
+    expect(text(answer)).toBe(`Process run ${RUN} of release.close is running: step 2 of 2 (rename) waits on change-set ${CS}.`);
+    expect(answer.structuredContent).toEqual({ run_id: RUN, process: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changeset_id: CS }] });
+    expect(answer.isError).toBeUndefined();
+  });
+
+  it('PRC-7 a stopped run names its stop code and the step', () => {
+    const answer = runAnswer({ runId: RUN, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] });
+    expect(text(answer)).toBe(`Process run ${RUN} of release.close is stopped (requirement_failed) at step found: issues_still_open.`);
+    expect(answer.structuredContent).toMatchObject({ status: 'stopped', stop_code: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] });
+  });
+
+  it('PRC-7 a completed run says so', () => {
+    expect(text(runAnswer({ ...VIEW, status: 'completed', steps: [{ id: 'found', status: 'read_done' }] }))).toBe(`Process run ${RUN} of release.close is completed.`);
+  });
+});
+
+describe('PRC-7 get_process_run', () => {
+  const tool = getProcessRunTool({ view: (id) => Promise.resolve(id === RUN ? VIEW : undefined) });
+
+  it('PRC-7 is a read-only built-in that takes one run ID', () => {
+    expect(tool.name).toBe(GET_PROCESS_RUN_TOOL);
+    expect(tool.readOnlyHint ?? true).toBe(true);
+    expect(tool.validate({ run_id: RUN }).ok).toBe(true);
+    expect(tool.validate({}).ok).toBe(false);
+    expect(tool.validate({ run_id: RUN, extra: 1 }).ok).toBe(false);
+    expect(tool.validate({ run_id: 'x'.repeat(65) }).ok).toBe(false);
+  });
+
+  it('MCP-2 the run tools are listed only to callers a role of whom lists a process', () => {
+    const configuration = {
+      processes: new Map([['release.close', { id: 'release.close', title: 'Close', inputSchema: {}, steps: [] }]]),
+      processGrants: new Map([['releaser', new Set(['release.close'])]]),
+      policy: { roles: [], operations: [], roleMapping: [{ group: 'release', roles: ['releaser'] }], serviceAccounts: [] },
+    } as unknown as LoadedConfiguration;
+    expect(tool.visibleTo?.(alice, configuration)).toBe(true);
+    expect(tool.visibleTo?.({ subject: 'bob-id', groups: ['support'] }, configuration)).toBe(false);
+    expect(cancelProcessRunTool({ cancel: () => Promise.resolve('requested'), view: () => Promise.resolve(undefined) }).visibleTo?.({ subject: 'bob-id', groups: [] }, configuration)).toBe(false);
+  });
+
+  it('PRC-7 answers the run and audits its ID', async () => {
+    const { ctx, reported } = context();
+    const answer = plain(await tool.handler({ run_id: RUN }, ctx));
+    expect(answer.structuredContent).toMatchObject({ run_id: RUN, status: 'running' });
+    expect(reported).toEqual([{ runId: RUN }]);
+  });
+
+  it('SEC-1 PRC-7 get_process_run hides another caller\'s run: the same answer as for an unknown or malformed ID, and nothing audited from the argument', async () => {
+    const { ctx, reported } = context();
+    const unknown = plain(await tool.handler({ run_id: '99999999-9999-4999-8999-999999999999' }, ctx));
+    const malformed = plain(await tool.handler({ run_id: 'not-a-uuid' }, ctx));
+    expect(unknown).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } });
+    expect(malformed).toEqual(unknown);
+    expect(reported).toEqual([]);
+  });
+});
+
+describe('PRC-7 cancel_process_run', () => {
+  const tool = (outcome: 'requested' | 'not_running' | 'not_found') => cancelProcessRunTool({ cancel: () => Promise.resolve(outcome), view: (id) => Promise.resolve(id === RUN ? VIEW : undefined) });
+
+  it('PRC-7 changes state, so it is not announced read-only', () => {
+    expect(tool('requested').name).toBe(CANCEL_PROCESS_RUN_TOOL);
+    expect(tool('requested').readOnlyHint).toBe(false);
+  });
+
+  it('PRC-7 a requested cancel says what happens next', async () => {
+    const { ctx, reported } = context();
+    const answer = plain(await tool('requested').handler({ run_id: RUN }, ctx));
+    expect(text(answer)).toBe(`Cancel requested for process run ${RUN}: it stops before its next step. A change-set that is already prepared or waiting for approval stays as it is; cancel it with cancel_changeset.`);
+    expect(answer.structuredContent).toEqual({ run_id: RUN, cancel: 'requested' });
+    expect(reported).toEqual([{ runId: RUN }]);
+  });
+
+  it('PRC-7 cancel on an ended run says so', async () => {
+    const { ctx } = context();
+    const answer = plain(await tool('not_running').handler({ run_id: RUN }, ctx));
+    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: `Process run ${RUN} has already ended.` }], structuredContent: { reason: 'not_running' } });
+  });
+
+  it('SEC-1 PRC-7 a run the caller did not start is not found', async () => {
+    const { ctx, reported } = context();
+    const answer = plain(await tool('not_found').handler({ run_id: RUN }, ctx));
+    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } });
+    expect(reported).toEqual([]);
+  });
+});

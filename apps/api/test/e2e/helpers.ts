@@ -13,11 +13,12 @@ import type { Logger } from 'pino';
 import { createAdapters, type OpenApiAdapter } from '@mandate/adapters';
 import { ConfigurationHolder, type ApiEnv } from '@mandate/config';
 import type { ChangeSetExecutor, CredentialVault, OperationInvoker, RateCounter, WorkflowStarter } from '@mandate/core';
-import { createDb, parseMasterKeys, PostgresChangeSetRepository, PostgresCredentialVault, runMigrations } from '@mandate/db';
+import { createDb, DrizzleAuditLog, parseMasterKeys, PostgresChangeSetRepository, PostgresCredentialVault, PostgresProcessRunRepository, PostgresRateCounter, runMigrations } from '@mandate/db';
 import { InMemoryExecutor, ScriptedWriter, startPostgres, TEST_WEB_CLIENT_SECRET, type StartedPostgres, type TestIssuer } from '@mandate/testing';
 import { createApp } from '../../src/app.js';
 import { CONFIGURATION, CREDENTIAL_VAULT } from '../../src/tokens.js';
 import { configurationLoadOptions, createUpstreamReader } from '@mandate/upstream';
+import { InProcessRuns } from './in-process-runs.js';
 import { InProcessStarter } from './in-process-starter.js';
 
 export const MODERN = '2026-07-28';
@@ -210,7 +211,26 @@ async function startApiOn(databaseUrl: string, options: StartApiOptions, port: n
         })
       : options.starter;
   const executor = options.executor ?? new InMemoryExecutor({ repository, writer: new ScriptedWriter(), batchSizeOf: () => 100 });
+  // Process runs are driven in this process by the worker's step logic: what `processWorkflow` would do (PRC-7).
+  const runs = new InProcessRuns(
+    {
+      runs: new PostgresProcessRunRepository(database.db),
+      repository,
+      configuration: () => configuration.current,
+      audit: new DrizzleAuditLog(database.db),
+      rateCounter: options.rateCounter ?? new PostgresRateCounter(database.db),
+      readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, ...upstreamLog }),
+      starter,
+      ensureStarted: (changesetId) => starter.start(changesetId),
+      newId: randomUUID,
+      now: () => new Date(),
+    },
+    (error) => {
+      console.error('in-process run failed', error);
+    },
+  );
   const closeStack = async (): Promise<void> => {
+    await runs.close().catch(() => undefined);
     if (starter instanceof InProcessStarter) await starter.settled().catch(() => undefined);
     await database.close();
   };
@@ -223,6 +243,7 @@ async function startApiOn(databaseUrl: string, options: StartApiOptions, port: n
       adapter,
       executor,
       starter,
+      processLinks: runs,
       ...(options.invoker === undefined ? {} : { invoker: options.invoker }),
       ...(options.wallClock === undefined ? {} : { wallClock: options.wallClock }),
       ...(options.rateCounter === undefined ? {} : { rateCounter: options.rateCounter }),

@@ -131,3 +131,25 @@ export function processAuditEvent(input: {
     details: { run_id: input.runId, ...input.details },
   };
 }
+
+/** How long a run waits for the signal of a change before it looks by itself, so a lost signal delays a run and never strands it. */
+export const PROCESS_LOOK_MS = 900_000;
+/** How long a run waits after a `calls_per_minute` refusal of a step: the next minute window. */
+export const PROCESS_RATE_RETRY_MS = 60_000;
+
+/** The waits of a run; they travel with the answer of a step, never in workflow code. */
+export interface ProcessTuning {
+  readonly lookMs: number;
+  readonly rateRetryMs: number;
+}
+
+/** What looking at a step of a run answered (PRC-7). */
+export type StepAdvance =
+  /** The step is done or was skipped: go on to the next position. */
+  | { readonly kind: 'next' }
+  /** The step's change-set waits for a person or runs: look again on the signal, or after `lookMs` without one. */
+  | { readonly kind: 'wait'; readonly lookMs: number }
+  /** `calls_per_minute` refused the step: try it again after `afterMs`. */
+  | { readonly kind: 'retry_later'; readonly afterMs: number }
+  /** The run ended; the look recorded it. */
+  | { readonly kind: 'ended'; readonly status: Exclude<RunStatus, 'running'>; readonly stopCode?: StopCode };

@@ -6,9 +6,9 @@
  * type-only imports, so the workflow bundle pulls in nothing non-deterministic (EXE-10).
  * Workflow code imports the core types it needs from here, never from `@mandate/core`.
  */
-import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StopCode, VerificationEnd } from '@mandate/core';
+import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StepAdvance, StopCode, VerificationEnd } from '@mandate/core';
 
-export type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StopCode, VerificationEnd } from '@mandate/core';
+export type { ChangeSetStatus, FinishOutcome, ProcessTuning, RollbackCounts, RollbackOutcome, RunStatus, StepAdvance, StopCode, VerificationEnd } from '@mandate/core';
 
 export const CHANGESET_WORKFLOW = 'changesetWorkflow';
 export const DEFAULT_TASK_QUEUE = 'mandate-operations';
@@ -175,17 +175,6 @@ export interface ChangesetActivities {
 export const PROCESS_WORKFLOW = 'processWorkflow';
 /** Tells a run that a change-set of it changed. It carries no data: the run reads the state through an activity. */
 export const PROCESS_STEP_SIGNAL = 'stepChanged';
-/** How long a run waits for that signal before it looks by itself, so a lost signal delays a run and never strands it. */
-export const PROCESS_LOOK_MS = 900_000;
-/** How long a run waits after a `calls_per_minute` refusal of a step: the next minute window. */
-export const PROCESS_RATE_RETRY_MS = 60_000;
-
-/** The waits of a run. The activity hands them to the workflow with its answer, as `inspect` hands the tuning to `changesetWorkflow`. */
-export interface ProcessTuning {
-  readonly lookMs: number;
-  readonly rateRetryMs: number;
-}
-
 /** Identifiers only. `nextStep` is where a continued run resumes. */
 export interface ProcessWorkflowInput {
   readonly runId: string;
@@ -196,16 +185,6 @@ export interface ProcessWorkflowResult {
   readonly status: Exclude<RunStatus, 'running'>;
   readonly stopCode?: StopCode;
 }
-
-export type StepAdvance =
-  /** The step is done or was skipped: go on to the next position. */
-  | { readonly kind: 'next' }
-  /** The step's change-set waits for a person or runs: look again on the signal, or after `lookMs` without one. */
-  | { readonly kind: 'wait'; readonly lookMs: number }
-  /** `calls_per_minute` refused the step: try it again after `afterMs`. */
-  | { readonly kind: 'retry_later'; readonly afterMs: number }
-  /** The run ended; the activity recorded it. */
-  | { readonly kind: 'ended'; readonly status: Exclude<RunStatus, 'running'>; readonly stopCode?: StopCode };
 
 export interface ProcessActivities {
   /**

@@ -28,9 +28,10 @@ import {
   type TaskRepository,
   type WorkflowStarter,
 } from '@mandate/core';
-import { parseTemporalKeys, TemporalExecutor, TemporalWorkflowStarter } from '@mandate/temporal';
+import { parseTemporalKeys, TemporalExecutor, TemporalProcessLinks, TemporalWorkflowStarter } from '@mandate/temporal';
+import { ProcessRuns, type ProcessRunsDeps } from './processes/process-runs.js';
 import type { Client, Connection } from '@temporalio/client';
-import { createDb, DrizzleAuditLog, parseMasterKeys, PostgresAuditReader, PostgresChangeSetRepository, PostgresCredentialVault, PostgresFileStore, PostgresRateCounter, PostgresSessionStore, PostgresTaskRepository, type Database } from '@mandate/db';
+import { createDb, DrizzleAuditLog, parseMasterKeys, PostgresAuditReader, PostgresChangeSetRepository, PostgresCredentialVault, PostgresFileStore, PostgresProcessRunRepository, PostgresRateCounter, PostgresSessionStore, PostgresTaskRepository, type Database } from '@mandate/db';
 import { createBearerGate } from './auth/bearer-gate.js';
 import { createJwtVerifier } from './auth/jwt-verifier.js';
 import { ProtectedResourceController } from './auth/protected-resource.controller.js';
@@ -75,6 +76,7 @@ import {
   PAGE_CHECKS,
   PAGE_SESSIONS,
   PIN_MONITOR,
+  PROCESS_RUNS,
   RATE_COUNTER,
   RATE_LIMITER,
   SUBMIT_SERVICE,
@@ -118,6 +120,11 @@ export interface AppOverrides {
   readonly executor?: ChangeSetExecutor;
   /** Starts the change-set workflow that prepares it; defaults to `TemporalWorkflowStarter` (EXE-1). */
   readonly starter?: WorkflowStarter;
+  /**
+   * Starts and signals the workflow of a process run; defaults to `TemporalProcessLinks` (PRC-7). Without it and
+   * without a Temporal client (both the executor and the starter replaced) no process is listed or callable.
+   */
+  readonly processLinks?: ProcessRunsDeps['links'];
   /** Tasks store; defaults to `PostgresTaskRepository` on the api database (MCP-7). */
   readonly tasks?: TaskRepository;
   /** Rate-limit counters; defaults to `PostgresRateCounter` on the api database (POL-4, NFR-3). */
@@ -330,6 +337,25 @@ class AppModule {
             overrides.starter ?? new TemporalWorkflowStarter({ client: temporalOf(temporal).client, taskQueue: env.taskQueue }),
         },
         {
+          // One run service for the process tools and the run page (PRC-7); `null` without a way to start a run's workflow.
+          provide: PROCESS_RUNS,
+          inject: [DATABASE, CHANGESET_REPOSITORY, TEMPORAL],
+          useFactory: (database: Database, repository: ChangeSetRepository, temporal: TemporalHandle | null): ProcessRuns | null => {
+            const links = overrides.processLinks ?? (temporal === null ? undefined : new TemporalProcessLinks({ client: temporal.client, taskQueue: env.taskQueue }));
+            if (links === undefined) return null;
+            return new ProcessRuns({
+              runs: new PostgresProcessRunRepository(database.db),
+              repository,
+              links,
+              newId: randomUUID,
+              now: () => new Date(),
+              onStartFailure: (runId, e) => {
+                logger.warn({ runId, err: e instanceof Error ? e.name : 'unknown' }, 'process workflow start failed');
+              },
+            });
+          },
+        },
+        {
           // Read once at start; a missing or empty bundle is warned about and left out (MCP-5, MCP-6).
           provide: WIDGET_BUNDLES,
           useFactory: (): Promise<WidgetBundles> =>
@@ -358,7 +384,7 @@ class AppModule {
         },
         {
           provide: MCP_HANDLER,
-          inject: [AUDIT_LOG, CREDENTIAL_VAULT, DATABASE, CHANGESET_REPOSITORY, CHANGESET_EXECUTOR, APPROVAL_SERVICE, WORKFLOW_STARTER, WIDGET_BUNDLES, PIN_MONITOR, RATE_COUNTER, FILE_STORE],
+          inject: [AUDIT_LOG, CREDENTIAL_VAULT, DATABASE, CHANGESET_REPOSITORY, CHANGESET_EXECUTOR, APPROVAL_SERVICE, WORKFLOW_STARTER, WIDGET_BUNDLES, PIN_MONITOR, RATE_COUNTER, FILE_STORE, PROCESS_RUNS],
           useFactory: (
             audit: AuditLog,
             vault: CredentialVault,
@@ -371,6 +397,7 @@ class AppModule {
             pinMonitor: PinMonitorRun | null,
             rateCounter: RateCounter,
             fileStore: FileStore,
+            processRuns: ProcessRuns | null,
           ) => {
             // One task store for the write path that creates tasks and the handlers that read them.
             const tasks = overrides.tasks ?? new PostgresTaskRepository(database.db);
@@ -401,6 +428,7 @@ class AppModule {
                       publicUrl: env.publicUrl,
                       files: fileStore,
                       ...(upstreamTools === undefined ? {} : { upstreamTools }),
+                      ...(processRuns === null ? {} : { processRuns }),
                     },
                     {
                       starter,
@@ -420,6 +448,7 @@ class AppModule {
                   publicUrl: env.publicUrl,
                   telemetry: pipelineTelemetry,
                   ...(upstreamTools === undefined ? {} : { upstreamTools }),
+                  ...(processRuns === null ? {} : { processes: processRuns }),
                 },
                 {
                   tasks,

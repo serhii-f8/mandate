@@ -13,6 +13,8 @@ import { createPlanTool } from './plan-tool.js';
 import { reviewChangesetTool } from './review-tool.js';
 import { rollbackChangesetTool } from './rollback-tool.js';
 import { submitForApprovalTool } from './submit-tool.js';
+import type { ProcessRuns } from '../processes/process-runs.js';
+import { cancelProcessRunTool, getProcessRunTool } from './process-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
 
 const PING_SCHEMA = {
@@ -56,6 +58,8 @@ export interface BuiltinToolDeps {
   readonly upstreamTools?: UpstreamToolView;
   /** The caller's staged files for `list_staged_files` (MCP-11, CS-10). */
   readonly files: Pick<FileStore, 'ownedBy' | 'ofChangeSet'>;
+  /** Process runs for `get_process_run` and `cancel_process_run` (PRC-7); without it the two tools do not exist. */
+  readonly processRuns?: Pick<ProcessRuns, 'view' | 'cancel'>;
 }
 
 /** What `exclude_changeset_items` needs besides the shared deps: the derived change-set's workflow start (EXE-1). */
@@ -77,5 +81,6 @@ export function createBuiltinTools(deps: BuiltinToolDeps, exclusion: ExclusionWi
     decideChangesetTool(deps),
     reviewChangesetTool(deps),
     createListStagedFilesTool({ files: deps.files, publicUrl: deps.publicUrl }),
+    ...(deps.processRuns === undefined ? [] : [getProcessRunTool(deps.processRuns), cancelProcessRunTool(deps.processRuns)]),
   ];
 }

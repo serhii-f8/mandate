@@ -856,7 +856,7 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
         const { runId, handle } = await startRun(worker, configuration, [FOUND, RENAME_AUTO], [APPROVING_RELEASE_GROUP]);
         const pending = await stepChangeSet(infra, runId, 1, 'pending_approval');
         await recordApproval(infra.repository, pending, { approver: 'rita', decision: 'rejected', comment: 'no' });
-        await worker.processLinks.signalRun(runId);
+        await worker.executor.wake(pending.id);
         const result = await handle.result();
         if (result.status !== 'stopped' || result.stopCode !== 'step_not_completed') throw new Error(`run ended ${result.status}`);
         return { 'processWorkflow/stopped': await handle.fetchHistory() };
