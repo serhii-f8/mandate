@@ -42,8 +42,12 @@ sandbox to record from, it writes the recordings from the spec and says so in th
 1. Run the check yourself, after `pnpm build`:
 
    ```bash
-   pnpm preset:check presets/<system>-<area>
+   pnpm preset:check presets/<system>-<area> --base <commit>
    ```
+
+   `<commit>` is the commit the work started from. Without `--base` the check compares with
+   `main`; when the base is the current commit it says so, because then only uncommitted changes
+   are compared.
 
    The last line is `preset check: PASS` or `preset check: FAIL`. It checks the package and the
    input schemas, that no file outside the package changed except `pnpm-lock.yaml`, the package's
@@ -59,7 +63,9 @@ sandbox to record from, it writes the recordings from the spec and says so in th
 ## Limits
 
 - The kit works inside a checkout of this repository only.
-- The check proves three of the thirteen rules. The others depend on the review and on you.
+- The check covers the mechanical part of three of the thirteen rules: the package fields, closed
+  objects in input schemas, and changes outside the package. Everything else depends on the review
+  and on you.
 - Recordings written from a spec show that the preset sends what the spec describes, not that the
   real system answers that way. Record against a test instance before you rely on a write.
 - A preset with a code operation is code you install. Read it like any other code that will run

@@ -2,6 +2,7 @@
 // Copyright 2026 The Mandate Authors
 /** The extension kit for AI coding agents (NFR-19, ADR 0077): standards, check command, skills. */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,6 +107,26 @@ describe('NFR-19 preset check', () => {
     expect(schemaFindings({})).toEqual(['preset.yaml: "operations" must be a list (PSET-4)']);
   });
 
+  it('NFR-19 PSET-4 schemaFindings requires an object schema at the root and looks into every place a schema can sit', () => {
+    const open = { type: 'object' };
+    const at = (schema: unknown): string[] => schemaFindings({ operations: [{ id: 'a', input_schema: schema }] });
+    expect(at({})).toEqual(['a: input_schema must be an object schema (PSET-4)']);
+    expect(at({ properties: {} })).toEqual(['a: input_schema must be an object schema (PSET-4)', 'a: input_schema must set additionalProperties: false (PSET-4)']);
+    const root = (extra: Record<string, unknown>): unknown => ({ type: 'object', additionalProperties: false, ...extra });
+    const finding = (pointer: string): string[] => [`a: input_schema/${pointer} must set additionalProperties: false (PSET-4)`];
+    expect(at(root({ properties: { v: { type: ['object', 'null'] } } }))).toEqual(finding('properties/v'));
+    expect(at(root({ properties: { v: { type: 'array', items: [open] } } }))).toEqual(finding('properties/v/items/0'));
+    expect(at(root({ properties: { v: { type: 'array', prefixItems: [open] } } }))).toEqual(finding('properties/v/prefixItems/0'));
+    expect(at(root({ patternProperties: { '^x': open } }))).toEqual(finding('patternProperties/^x'));
+    expect(at(root({ $defs: { thing: open } }))).toEqual(finding('$defs/thing'));
+    expect(at(root({ definitions: { thing: open } }))).toEqual(finding('definitions/thing'));
+    for (const key of ['not', 'if', 'then', 'else']) expect(at(root({ [key]: open }))).toEqual(finding(key));
+    expect(at({ type: 'object', additionalProperties: open })).toEqual([
+      'a: input_schema must set additionalProperties: false (PSET-4)',
+      'a: input_schema/additionalProperties must set additionalProperties: false (PSET-4)',
+    ]);
+  });
+
   it('NFR-19 validationConfig binds the package to one connection', () => {
     expect(validationConfig({ name: '@mandate/x', version: '1.2.0' })).toBe(
       [
@@ -147,14 +168,18 @@ describe('NFR-19 preset check run', () => {
   }
 
   /** Runs the check with a fake `exec`: git answers come from `git`, a pnpm step fails when its last word is in `failing`. */
-  function run(root: string, git: { base?: number; diff?: string; status?: string } = {}, failing: string[] = []): { code: number; out: string[]; calls: Call[] } {
+  interface Git { base?: number; sameAsHead?: boolean; diff?: string; diffStatus?: number; status?: string; statusStatus?: number }
+  function run(root: string, git: Git = {}, failing: string[] = []): { code: number; out: string[]; calls: Call[] } {
     const out: string[] = [];
     const calls: Call[] = [];
     const exec = (cmd: string, args: string[]): { status: number; stdout: string } => {
       calls.push([cmd, args]);
-      if (cmd === 'git' && args[0] === 'rev-parse') return { status: git.base ?? 0, stdout: '' };
-      if (cmd === 'git' && args[0] === 'diff') return { status: 0, stdout: git.diff ?? '' };
-      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: git.status ?? '' };
+      if (cmd === 'git' && args[0] === 'rev-parse') {
+        const head = args.at(-1) === 'HEAD';
+        return head ? { status: 0, stdout: 'bbb\n' } : { status: git.base ?? 0, stdout: git.sameAsHead === true ? 'bbb\n' : 'aaa\n' };
+      }
+      if (cmd === 'git' && args[0] === 'diff') return { status: git.diffStatus ?? 0, stdout: git.diff ?? '' };
+      if (cmd === 'git' && args[0] === 'status') return { status: git.statusStatus ?? 0, stdout: git.status ?? '' };
       const step = args.includes('validate') ? 'validate' : (args.at(-1) ?? '');
       return { status: failing.includes(step) ? 1 : 0, stdout: '' };
     };
@@ -185,7 +210,7 @@ describe('NFR-19 preset check run', () => {
   });
 
   it('NFR-19 PSET-11 runCheck answers 1 and skips the pnpm steps on a change outside the package', () => {
-    const r = run(repo(), { diff: 'presets/x/preset.yaml\npackages/core/src/a.ts\n', status: '?? docs/new.md\0' });
+    const r = run(repo(), { diff: 'presets/x/preset.yaml\0packages/core/src/a.ts\0', status: '?? docs/new.md\0' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('FAIL scope: docs/new.md (PSET-11)');
     expect(r.out).toContain('FAIL scope: packages/core/src/a.ts (PSET-11)');
@@ -202,13 +227,15 @@ describe('NFR-19 preset check run', () => {
 
   it('NFR-19 runCheck runs typecheck, lint, test and validate in that order and answers 0 when all pass', () => {
     const root = repo();
-    const r = run(root, { diff: 'presets/x/preset.yaml\npnpm-lock.yaml\n' });
+    const r = run(root, { diff: 'presets/x/preset.yaml\0pnpm-lock.yaml\0' });
     expect(r.code).toBe(0);
     const steps = pnpmCalls(r.calls);
+    // By directory, not by --filter: a filter that matches no workspace package exits 0 having run nothing.
+    const pkgDir = join(root, 'presets/x');
     expect(steps.slice(0, 3)).toEqual([
-      ['pnpm', ['--filter', '@mandate/x', 'typecheck']],
-      ['pnpm', ['--filter', '@mandate/x', 'lint']],
-      ['pnpm', ['--filter', '@mandate/x', 'test']],
+      ['pnpm', ['--dir', pkgDir, 'run', 'typecheck']],
+      ['pnpm', ['--dir', pkgDir, 'run', 'lint']],
+      ['pnpm', ['--dir', pkgDir, 'run', 'test']],
     ]);
     const validate = steps[3]?.[1] ?? [];
     expect(validate.slice(0, 2)).toEqual(['mandate', 'validate']);
@@ -226,10 +253,56 @@ describe('NFR-19 preset check run', () => {
     expect(r.out.at(-1)).toBe('preset check: FAIL');
   });
 
-  it('NFR-19 runCheck validates with test/config of the package when it exists', () => {
+  it('NFR-19 runCheck always validates the generated binding, never a configuration the package supplies', () => {
     const root = repo({ ownConfig: true });
     const r = run(root);
-    expect(pnpmCalls(r.calls)[3]?.[1]).toEqual(['mandate', 'validate', join(root, 'presets/x/test/config'), '--preset-dir', join(root, 'presets')]);
+    expect(pnpmCalls(r.calls)[3]?.[1]?.[2]).not.toContain(root);
+  });
+
+  it('NFR-19 PSET-11 runCheck asks git for renames as a deletion and an addition, and for every untracked file', () => {
+    const r = run(repo());
+    const gitArgs = (verb: string): string[] => r.calls.find(([cmd, args]) => cmd === 'git' && args[0] === verb)?.[1] ?? [];
+    expect(gitArgs('diff')).toEqual(['diff', '--name-only', '--no-renames', '-z', 'main...HEAD']);
+    expect(gitArgs('status')).toEqual(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  });
+
+  it('NFR-19 PSET-11 runCheck reads NUL-separated diff paths, so a non-ASCII name inside the package is not a violation', () => {
+    const r = run(repo(), { diff: 'presets/x/caf\u00e9.md\0' });
+    expect(r.code).toBe(0);
+  });
+
+  for (const [name, git] of [
+    ['git diff', { diffStatus: 128 }],
+    ['git status', { statusStatus: 128 }],
+  ] as const) {
+    it(`NFR-19 runCheck answers 2 and never passes when ${name} fails`, () => {
+      const r = run(repo(), git);
+      expect(r.code).toBe(2);
+      expect(r.out).toContain('cannot compare with base main: git failed');
+      expect(r.out.join('\n')).not.toContain('PASS');
+      expect(pnpmCalls(r.calls)).toEqual([]);
+    });
+  }
+
+  it('NFR-19 PSET-11 with real git, a committed move of an outside file into the package is a violation', () => {
+    const root = repo();
+    const git = (...args: string[]): { status: number; stdout: string } => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+      return { status: r.status ?? 1, stdout: r.stdout };
+    };
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'docs/long.md'), 'a document that is long enough for git to detect the rename\n'.repeat(5));
+    for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base'], ['checkout', '-q', '-b', 'work']]) expect(git(...args).status).toBe(0);
+    for (const args of [['mv', 'docs/long.md', 'presets/x/long.md'], ['commit', '-q', '-m', 'move']]) expect(git(...args).status).toBe(0);
+    const out: string[] = [];
+    const exec = (cmd: string, args: string[]): { status: number; stdout: string } => (cmd === 'git' ? git(...args) : { status: 0, stdout: '' });
+    expect(runCheck({ root, dir: 'presets/x', base: 'main', exec, out: (line) => out.push(line) })).toBe(1);
+    expect(out).toContain('FAIL scope: docs/long.md (PSET-11)');
+  });
+
+  it('NFR-19 runCheck says so when the base is HEAD and only uncommitted changes are compared', () => {
+    expect(run(repo(), { sameAsHead: true }).out).toContain('note: base main is HEAD; only uncommitted changes are checked for scope (PSET-11)');
+    expect(run(repo()).out.join('\n')).not.toContain('note:');
   });
 });
 
@@ -255,8 +328,9 @@ describe('NFR-19 agent skills', () => {
       for (const match of md.matchAll(/PSET-\d+/g)) expect(rules.has(match[0]), match[0]).toBe(true);
     });
 
-    it(`NFR-19 ${name} ends on the check command`, () => {
+    it(`NFR-19 ${name} ends on the check command and names the base to compare with`, () => {
       expect(skill(name)).toContain('pnpm preset:check');
+      expect(skill(name)).toContain('--base');
     });
   }
 
@@ -275,5 +349,8 @@ describe('NFR-19 where the kit is found', () => {
     for (const s of ['pnpm preset:check', 'write-preset', 'review-preset', 'conventions/presets.md']) expect(page, s).toContain(s);
     for (const f of ['CONTRIBUTING.md', 'CLAUDE.md']) expect(read(f), f).toContain('docs/conventions/presets.md');
     expect(read('CHANGELOG.md')).toMatch(/NFR-19/);
+    // The command checks parts of three rules; no document may say it proves them.
+    expect(page).not.toMatch(/proves/);
+    expect(page).toContain('--base');
   });
 });

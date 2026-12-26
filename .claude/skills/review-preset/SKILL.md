@@ -10,8 +10,10 @@ refer to are explained in `docs/guide/presets.md` and `docs/guide/configuration.
 
 ## Steps
 
-1. Run `pnpm preset:check presets/<dir>` (after `pnpm build`) and keep its full output. A failed
-   check is the first finding; go on with the review anyway.
+1. Run `pnpm preset:check presets/<dir> --base <commit>` (after `pnpm build`) and keep its full
+   output. `<commit>` is the commit the preset's work started from; without `--base` the check
+   compares with `main`. A failed check is the first finding; go on with the review anyway. A
+   passed check settles only the mechanical part of PSET-1, PSET-4 and PSET-11.
 2. Go through every rule below, in order. For each, look at the files named and decide: passed, or
    a finding.
 3. Report as described at the end.

@@ -9,7 +9,10 @@ import { parse } from 'yaml';
 
 const LOCKFILE = 'pnpm-lock.yaml';
 const SCRIPTS = ['typecheck', 'lint', 'test'];
-const COMBINATORS = ['anyOf', 'oneOf', 'allOf'];
+/** Keywords whose value is a list of schemas, a map of schemas, or one schema. */
+const SCHEMA_LISTS = ['anyOf', 'oneOf', 'allOf', 'prefixItems'];
+const SCHEMA_MAPS = ['properties', 'patternProperties', '$defs', 'definitions'];
+const SCHEMA_SINGLES = ['not', 'if', 'then', 'else', 'additionalProperties'];
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -86,24 +89,32 @@ export function packageFindings(pkg) {
   return out;
 }
 
+/** @param {Record<string, unknown>} node */
+const describesObject = (node) =>
+  node.type === 'object' || (Array.isArray(node.type) && node.type.includes('object')) || isObject(node.properties);
+
 /**
+ * Reports every object schema below `node` that is left open, wherever a schema can sit.
  * @param {unknown} node @param {string} pointer @param {string} op @param {string[]} out
  */
 function walkSchema(node, pointer, op, out) {
   if (!isObject(node)) return;
   const keys = Object.keys(node);
   if (keys.length === 1 && keys[0] === '$param') return;
-  if ((node.type === 'object' || isObject(node.properties)) && node.additionalProperties !== false) {
+  if (describesObject(node) && node.additionalProperties !== false) {
     out.push(`${op}: ${pointer} must set additionalProperties: false (PSET-4)`);
   }
-  if (isObject(node.properties)) {
-    for (const [name, child] of Object.entries(node.properties)) walkSchema(child, `${pointer}/properties/${name}`, op, out);
+  for (const key of SCHEMA_MAPS) {
+    const map = node[key];
+    if (isObject(map)) for (const [name, child] of Object.entries(map)) walkSchema(child, `${pointer}/${key}/${name}`, op, out);
   }
-  walkSchema(node.items, `${pointer}/items`, op, out);
-  for (const key of COMBINATORS) {
+  for (const key of SCHEMA_SINGLES) walkSchema(node[key], `${pointer}/${key}`, op, out);
+  for (const key of SCHEMA_LISTS) {
     const list = node[key];
-    if (Array.isArray(list)) list.forEach((child, i) => walkSchema(child, `${pointer}/${key}/${i}`, op, out));
+    if (Array.isArray(list)) list.forEach((child, n) => walkSchema(child, `${pointer}/${key}/${n}`, op, out));
   }
+  if (Array.isArray(node.items)) node.items.forEach((child, n) => walkSchema(child, `${pointer}/items/${n}`, op, out));
+  else walkSchema(node.items, `${pointer}/items`, op, out);
 }
 
 /**
@@ -117,8 +128,12 @@ export function schemaFindings(preset) {
   preset.operations.forEach((operation, i) => {
     const op = isObject(operation) && typeof operation.id === 'string' ? operation.id : `operations[${i}]`;
     const schema = isObject(operation) ? operation.input_schema : undefined;
-    if (!isObject(schema)) out.push(`${op}: input_schema is missing (PSET-4)`);
-    else walkSchema(schema, 'input_schema', op, out);
+    if (!isObject(schema)) {
+      out.push(`${op}: input_schema is missing (PSET-4)`);
+      return;
+    }
+    if (schema.type !== 'object') out.push(`${op}: input_schema must be an object schema (PSET-4)`);
+    walkSchema(schema, 'input_schema', op, out);
   });
   return out;
 }
@@ -165,9 +180,22 @@ export function runCheck({ root, dir, base, exec, out }) {
     out('run "pnpm build" first');
     return 2;
   }
-  if (exec('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).status !== 0) {
+  const baseCommit = exec('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
+  if (baseCommit.status !== 0) {
     out(`unknown base ref: ${base}`);
     return 2;
+  }
+  // A failed comparison must never read as "nothing changed" (no merge base, a shallow clone).
+  // Renames are listed as a deletion and an addition, so a file moved into the package still counts
+  // where it was; untracked files are listed whatever the user's git configuration says.
+  const diff = exec('git', ['diff', '--name-only', '--no-renames', '-z', `${base}...HEAD`]);
+  const status = exec('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (diff.status !== 0 || status.status !== 0) {
+    out(`cannot compare with base ${base}: git failed`);
+    return 2;
+  }
+  if (baseCommit.stdout.trim() === exec('git', ['rev-parse', 'HEAD']).stdout.trim()) {
+    out(`note: base ${base} is HEAD; only uncommitted changes are checked for scope (PSET-11)`);
   }
 
   let failed = false;
@@ -191,10 +219,7 @@ export function runCheck({ root, dir, base, exec, out }) {
   }
   report('schemas', schemas);
 
-  const changed = [
-    ...exec('git', ['diff', '--name-only', `${base}...HEAD`]).stdout.split('\n').filter((p) => p !== ''),
-    ...parsePorcelainZ(exec('git', ['status', '--porcelain=v1', '-z']).stdout),
-  ];
+  const changed = [...diff.stdout.split('\0').filter((p) => p !== ''), ...parsePorcelainZ(status.stdout)];
   report('scope', scopeViolations(changed, dir), ' (PSET-11)');
 
   if (failed || !isObject(pkg) || typeof pkg.name !== 'string') {
@@ -203,27 +228,25 @@ export function runCheck({ root, dir, base, exec, out }) {
   }
 
   for (const step of SCRIPTS) {
-    if (exec('pnpm', ['--filter', pkg.name, step]).status === 0) out(`ok ${step}`);
+    // By directory: `--filter <name>` exits 0 without running anything when no workspace package matches.
+    if (exec('pnpm', ['--dir', abs, 'run', step]).status === 0) out(`ok ${step}`);
     else {
       failed = true;
       out(`FAIL ${step}`);
     }
   }
 
-  const ownConfig = join(abs, 'test', 'config');
-  const temporary = existsSync(ownConfig) ? undefined : mkdtempSync(join(tmpdir(), 'preset-check-'));
+  // Always the generated binding: a configuration supplied by the package could bind nothing and pass.
+  const temporary = mkdtempSync(join(tmpdir(), 'preset-check-'));
   try {
-    if (temporary !== undefined) {
-      writeFileSync(join(temporary, 'config.yaml'), validationConfig({ name: pkg.name, version: String(pkg.version ?? '0.0.0') }));
-    }
-    const status = exec('pnpm', ['mandate', 'validate', temporary ?? ownConfig, '--preset-dir', dirname(abs)]).status;
-    if (status === 0) out('ok validate');
+    writeFileSync(join(temporary, 'config.yaml'), validationConfig({ name: pkg.name, version: String(pkg.version ?? '0.0.0') }));
+    if (exec('pnpm', ['mandate', 'validate', temporary, '--preset-dir', dirname(abs)]).status === 0) out('ok validate');
     else {
       failed = true;
       out('FAIL validate');
     }
   } finally {
-    if (temporary !== undefined) rmSync(temporary, { recursive: true, force: true });
+    rmSync(temporary, { recursive: true, force: true });
   }
 
   out(failed ? 'preset check: FAIL' : 'preset check: PASS');

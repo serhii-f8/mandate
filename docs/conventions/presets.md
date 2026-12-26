@@ -3,7 +3,8 @@
 Binding for every package under `presets/` and for every preset written for an installation. They
 are written for people and for AI coding agents alike (NFR-19, [ADR 0077](../decisions/0077-extension-kit-for-ai-coding-agents.md)).
 
-`pnpm preset:check <preset-dir>` checks the rules marked *checked by the command*. The others are
+`pnpm preset:check <preset-dir> --base <commit>` checks the parts marked *checked by the command*,
+comparing with the commit the work started from. The others are
 checked in review, rule by rule. How each mechanism works is explained in
 [Presets](../guide/presets.md) and the [Configuration reference](../guide/configuration.md); read
 the key there before you use it.
@@ -15,7 +16,8 @@ the key there before you use it.
 One directory per preset, `presets/<system>-<area>/`. Its `package.json` has a `name`,
 `"private": true`, the scripts `typecheck`, `lint` and `test`, and a `mandate` field whose `sdk`
 is the lowest range that covers the features the preset uses
-([The `mandate` field](../guide/presets.md#the-mandate-field)). *Checked by the command.*
+([The `mandate` field](../guide/presets.md#the-mandate-field)). *The fields and scripts are checked
+by the command; whether the range is the lowest is not.*
 
 ### PSET-2 Vendored spec
 

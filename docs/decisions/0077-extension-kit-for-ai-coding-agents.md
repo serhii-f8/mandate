@@ -41,7 +41,8 @@ Option 1.
 - **The check command** is `pnpm preset:check <preset-dir>`, repository tooling under
   `tooling/extension-kit/`, not part of the `mandate` command line **(call)**. It accepts a preset
   when the package and its input schemas meet the mechanical rules (PSET-1, PSET-4), no file
-  outside the package changed except `pnpm-lock.yaml` (PSET-11), the package's type-check, lint and
+  outside the package changed against a base commit or in the working tree except
+  `pnpm-lock.yaml` (PSET-11; a comparison git cannot make refuses the check, it does not pass it), the package's type-check, lint and
   contract test pass, and `mandate validate` accepts a configuration that binds it. The other rules
   are checked in review.
 - **Acceptance** is a demonstration, not an evaluation harness: an agent with only the kit writes

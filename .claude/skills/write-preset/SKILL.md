@@ -19,12 +19,16 @@ in its own directory, and you change nothing else. The work is accepted when
    - the operations wanted, in the user's words;
    - which of them change data.
    Do not download a spec from the network unless the user tells you to.
+3. Note the commit you start from: run `git rev-parse HEAD` and keep the result. The check compares
+   your work with that commit, and you pass it as `--base`.
 
 ## Steps
 
 1. **Copy the template.** Copy `examples/preset-template` to `presets/<system>-<area>`. Rename the
-   package in `package.json`, set its version to `1.0.0`, and rename the preset id in the test.
-   Remove the notes operations, the notes spec and the notes recordings (PSET-1).
+   package in `package.json` and set its version to `1.0.0`. In `test/contract.unit.test.ts` change
+   the three values that name the template: the preset id, `package` and `version`; the test fails
+   until they match your `package.json`. Remove the notes operations, the notes spec and the notes
+   recordings (PSET-1).
 2. **Reduce the spec.** Put the OpenAPI document in `spec/`, cut down to the paths you use
    (PSET-2).
 3. **Decide each operation's risk** before you write it (PSET-5): `read`; `write` when the change
@@ -47,15 +51,19 @@ in its own directory, and you change nothing else. The work is accepted when
    ```bash
    pnpm install
    pnpm build
-   pnpm preset:check presets/<system>-<area>
+   pnpm preset:check presets/<system>-<area> --base <the commit you noted>
    ```
 
-   Fix what it names and run it again until the last line is `preset check: PASS`.
+   Fix what it names and run it again until the last line is `preset check: PASS`. Without
+   `--base` the check compares with `main`, which is wrong when you started from another branch.
 
 ## When the check names a file outside your package
 
-Stop. Do not edit that file to make the preset work, and do not weaken a rule (PSET-11). Undo the
-change outside the package and report what the platform lacks: which call you could not express
+First make sure the base is right: a `FAIL scope` line for a file you never touched means `--base`
+is not the commit you started from.
+
+If you did change the file: stop. Do not edit it to make the preset work, and do not weaken a rule
+(PSET-11). Undo the change outside the package and report what the platform lacks: which call you could not express
 and why. That is a separate change with its own decision record, and it is not yours to make here.
 
 ## Report
