@@ -1,0 +1,19 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v4/projects/1/issues/999",
+        "body": {
+          "state_event": "close"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Not found"
+        }
+      }
+    }
+  ]
+}

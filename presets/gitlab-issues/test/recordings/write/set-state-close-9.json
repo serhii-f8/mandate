@@ -1,0 +1,92 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v4/projects/1/issues/9",
+        "body": {
+          "state_event": "close"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 9,
+          "iid": 9,
+          "project_id": 1,
+          "title": "Website issue 09",
+          "description": null,
+          "state": "closed",
+          "created_at": "2026-12-26T18:53:56.474Z",
+          "updated_at": "2026-12-26T19:01:22.391Z",
+          "closed_at": "2026-12-26T19:01:22.390Z",
+          "closed_by": {
+            "id": 1,
+            "username": "root",
+            "public_email": null,
+            "name": "Administrator",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "http://gitlab-sandbox/root"
+          },
+          "labels": [],
+          "milestone": null,
+          "assignees": [],
+          "author": {
+            "id": 1,
+            "username": "root",
+            "public_email": null,
+            "name": "Administrator",
+            "state": "active",
+            "locked": false,
+            "avatar_url": null,
+            "web_url": "http://gitlab-sandbox/root"
+          },
+          "type": "ISSUE",
+          "assignee": null,
+          "user_notes_count": 0,
+          "merge_requests_count": 0,
+          "upvotes": 0,
+          "downvotes": 0,
+          "start_date": null,
+          "due_date": null,
+          "confidential": false,
+          "discussion_locked": null,
+          "issue_type": "issue",
+          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/9",
+          "time_stats": {
+            "time_estimate": 0,
+            "total_time_spent": 0,
+            "human_time_estimate": null,
+            "human_total_time_spent": null
+          },
+          "task_completion_status": {
+            "count": 0,
+            "completed_count": 0
+          },
+          "has_tasks": true,
+          "task_status": "",
+          "_links": {
+            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/9",
+            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/9/notes",
+            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/9/award_emoji",
+            "project": "http://gitlab-sandbox/api/v4/projects/1",
+            "closed_as_duplicate_of": null
+          },
+          "references": {
+            "short": "#9",
+            "relative": "#9",
+            "full": "acme/website#9"
+          },
+          "severity": "UNKNOWN",
+          "subscribed": true,
+          "moved_to_id": null,
+          "imported": false,
+          "imported_from": "none",
+          "service_desk_reply_to": null
+        }
+      }
+    }
+  ]
+}

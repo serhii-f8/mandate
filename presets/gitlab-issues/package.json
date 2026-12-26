@@ -27,7 +27,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "tsc -p tsconfig.build.json && vitest run --project unit --passWithNoTests"
+    "test": "tsc -p tsconfig.build.json && vitest run --project unit --passWithNoTests",
+    "record": "node scripts/record.mjs"
   },
   "devDependencies": {
     "@mandate/adapters": "workspace:*",

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "quick-action-comment",
+    "steps": [
+      { "method": "POST", "path": "/api/v4/projects/1/issues/5/notes", "body": { "body": "/close" } },
+      { "method": "GET", "path": "/api/v4/projects/1/issues/5" }
+    ]
+  },
+  {
+    "name": "quick-action-comment-after-text",
+    "steps": [
+      { "method": "POST", "path": "/api/v4/projects/1/issues/2/notes", "body": { "body": "Done.\n/close" } },
+      { "method": "GET", "path": "/api/v4/projects/1/issues/2" }
+    ]
+  },
+  {
+    "name": "quick-action-description",
+    "steps": [
+      { "method": "POST", "path": "/api/v4/projects/1/issues", "body": { "title": "Observed: a quick action in a description", "description": "Text.\n/close" } }
+    ]
+  },
+  {
+    "name": "indented-slash-comment",
+    "steps": [
+      { "method": "POST", "path": "/api/v4/projects/1/issues/4/notes", "body": { "body": "Done.\n  /close" } },
+      { "method": "GET", "path": "/api/v4/projects/1/issues/4" }
+    ]
+  }
+]
