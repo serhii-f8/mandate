@@ -328,6 +328,7 @@ Requirements are grouped by module. Each has a stable ID for reference in issues
 - **NFR-16** An MCP conformance suite runs against the endpoint in CI.
 - **NFR-17** Each preset ships contract tests that run against a recorded or sandbox upstream.
 - **NFR-18** Public interfaces of `connector-sdk` and the configuration schema are versioned; breaking changes require a major version.
+- **NFR-19** The repository ships an extension kit for AI coding agents: binding preset standards (`docs/conventions/presets.md`), agent skills for writing and reviewing a preset, and a check command that accepts a preset only when its package and input schemas meet the mechanical standards, no file outside the package changed except the lockfile, its type-check, lint and contract test pass and `mandate validate` accepts a configuration that binds it. The kit changes no behaviour of the server (ADR 0077).
 
 ## 7. Implementation sequence
 
@@ -457,7 +458,7 @@ Acceptance: a newcomer with only the public documentation installs the system, a
 - Direct database access to business systems.
 - Multi-tenancy inside one installation.
 - RAG, knowledge indexing and organizational memory.
-- A skills or prompt registry beyond per-operation descriptions.
+- A skills or prompt registry served to AI clients, beyond per-operation descriptions. The extension kit's skills are files for coding agents working on the repository (NFR-19).
 - Attribute-based policies with arbitrary conditions. The `PolicyEngine` interface allows adding them later without changing callers.
 - A visual workflow builder.
 - Sandboxed execution of untrusted third-party code. Presets are declarative; code operations are installed by the operator as trusted packages.

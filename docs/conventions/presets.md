@@ -1,0 +1,87 @@
+# Preset standards
+
+Binding for every package under `presets/` and for every preset written for an installation. They
+are written for people and for AI coding agents alike (NFR-19, [ADR 0077](../decisions/0077-extension-kit-for-ai-coding-agents.md)).
+
+`pnpm preset:check <preset-dir>` checks the rules marked *checked by the command*. The others are
+checked in review, rule by rule. How each mechanism works is explained in
+[Presets](../guide/presets.md) and the [Configuration reference](../guide/configuration.md); read
+the key there before you use it.
+
+## Rules
+
+### PSET-1 Package
+
+One directory per preset, `presets/<system>-<area>/`. Its `package.json` has a `name`,
+`"private": true`, the scripts `typecheck`, `lint` and `test`, and a `mandate` field whose `sdk`
+is the lowest range that covers the features the preset uses
+([The `mandate` field](../guide/presets.md#the-mandate-field)). *Checked by the command.*
+
+### PSET-2 Vendored spec
+
+The OpenAPI document is a file in `spec/`, reduced to the paths the preset uses. It is never
+fetched when the preset is loaded or run.
+
+### PSET-3 Declarative first
+
+An operation is a mapping in `preset.yaml`. A code operation is allowed only when no mapping can
+express the call, and the preset's README says why
+([Code operations](../guide/presets.md#code-operations)).
+
+### PSET-4 Closed input schemas
+
+Every object in an `input_schema` sets `additionalProperties: false`. Strings have a `maxLength`,
+arrays a `maxItems`, and a list of field names is an `enum`. The schema is what refuses a bad call
+before anything reaches the upstream. *The `additionalProperties` part is checked by the command.*
+
+### PSET-5 Risk
+
+`risk` states what the call can do: `read`, `write`, `write_opaque` or `destructive`
+([`operations`](../guide/configuration.md#operations)). A write that cannot be shown as a diff or
+undone is `write_opaque`, never `write`. A call that removes data is `destructive`.
+
+### PSET-6 Manifests
+
+A `write` has a manifest with `read_before`, `batch_size`, `max_targets` and `rollback`
+([Manifests](../guide/presets.md#manifests)). A create is bound to an endpoint that refuses an
+existing identifier, not to an upsert.
+
+### PSET-7 No secrets
+
+No credential, token, cookie, real host name or customer data in `preset.yaml`, the spec, the
+recordings, the tests or the README. Example hosts end in `.example.test`. The contract test
+asserts it with `recordingsFreeOf`.
+
+### PSET-8 Upstream content is data
+
+Titles and descriptions are written by the preset's author. Nothing read from the upstream is used
+as an instruction, a tool description, an operation name or a request path (SEC-5).
+
+### PSET-9 Contract test
+
+`test/contract.unit.test.ts` loads the preset the way the api does and replays at least one
+recording per operation; every write has a forward case (NFR-17,
+[Recordings and contract tests](../guide/presets.md#recordings-and-contract-tests)). The README
+says whether the recordings come from a sandbox or were written from the spec.
+
+### PSET-10 Code modules
+
+A code module is self-contained, calls the upstream only through `ctx.http.send`, builds every
+request from `records`, and makes each record write safe to repeat (NFR-2).
+
+### PSET-11 Stay in the package
+
+A preset changes no file outside its own directory, except `pnpm-lock.yaml`. A preset that seems
+to need a change in `core`, `api`, `worker`, the connector SDK or the configuration schema is
+stopped and reported; the platform lacks something, and that is a separate change with its own
+decision record. *Checked by the command.*
+
+### PSET-12 README
+
+The README lists every operation with its risk, the parameters with their defaults, and what
+cannot be rolled back.
+
+### PSET-13 A preset grants nothing
+
+A preset defines no role and no approval rule. A sample grant belongs in the README, for the
+person who writes the installation's roles.
