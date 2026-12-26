@@ -7,10 +7,9 @@
  * argument validation (MCP-3) → policy decision, audited (POL-8) → run (SEC-1).
  */
 import { ProtocolError, ProtocolErrorCode, type CallToolResult, type Tool } from '@modelcontextprotocol/server';
-import { createSchemaCompiler, type ArgumentValidator, type LoadedConfiguration, type PinEvaluation } from '@mandate/config';
-import { snapshotOf, type Snapshot, type UpstreamToolView } from '@mandate/upstream';
+import type { LoadedConfiguration, PinEvaluation } from '@mandate/config';
+import { authorizeOperationCall, snapshotOf, type Snapshot, type UpstreamToolView } from '@mandate/upstream';
 import {
-  allowingRole,
   rolesOf,
   toolCallAuditEvent,
   type AuditLog,
@@ -144,31 +143,6 @@ function operationTools(deps: PipelineDeps, configuration: LoadedConfiguration, 
   return tools;
 }
 
-/** Only checks that the arguments are an object: what a not-`ok` MCP-backed call is validated with, so policy decides and the call is refused after it (R8). */
-const validateObjectOnly: ArgumentValidator = createSchemaCompiler()({ type: 'object' });
-
-/** The validator of a call and, for a schema derived from a pinned tool, the pin evaluation it was chosen from. */
-interface ChosenValidator {
-  readonly validate: ArgumentValidator | undefined;
-  readonly derivedFrom?: PinEvaluation;
-}
-
-/**
- * The argument validator of an operation (MCP-3). For an MCP-backed one the pin is refreshed
- * first, so the router's check after policy is fresh (R8): a derived schema comes from the
- * pinned tool when it is `ok`; an explicit `input_schema` is the configured validator. A derived
- * choice carries its evaluation, so a call checked only as an object is refused even when the
- * pin is `ok` again by the time the router looks (fail closed on one evaluation).
- */
-async function operationValidator(deps: PipelineDeps, configuration: LoadedConfiguration, op: OperationDefinition): Promise<ChosenValidator> {
-  const binding = configuration.bindings.get(op.id);
-  if (binding?.kind !== 'mcp') return { validate: configuration.validators.get(op.id) };
-  const view = usablePin(binding, await deps.upstreamTools?.current(configuration, op.id));
-  if (!binding.schemaFromTool) return { validate: configuration.validators.get(op.id) };
-  // usablePin makes an `ok` view without a validator `schema_invalid`, which is refused.
-  return { validate: view.state === 'ok' && view.validator !== undefined ? view.validator : validateObjectOnly, derivedFrom: view };
-}
-
 export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promise<Tool[]> {
   const granted = req.snapshot.engine.grantedOperations(req.caller);
   const builtins = visibleBuiltins(deps.builtins, req.caller, req.snapshot.configuration);
@@ -230,6 +204,10 @@ export async function callTool(deps: PipelineDeps, req: PipelineRequest, name: s
   });
 }
 
+function invalidArguments(name: string, message: string): CallToolResult {
+  return { isError: true, content: [{ type: 'text', text: `Input validation error: Invalid arguments for tool ${name}: ${message}` }] };
+}
+
 async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, rawArgs: unknown): Promise<CallEnd> {
   const { configuration, engine } = req.snapshot;
   // A built-in the caller does not see is looked up like any unknown name.
@@ -258,74 +236,64 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
     ...(req.declaredClientName === undefined ? {} : { declaredClientName: req.declaredClientName }),
   };
 
-  // 2. Arguments (MCP-3), before any policy or upstream call.
-  const args = rawArgs ?? {};
-  const chosen = builtin === undefined && operation !== undefined ? await operationValidator(deps, configuration, operation) : undefined;
-  const check = builtin !== undefined ? builtin.validate(args) : chosen?.validate?.(args);
-  // MCP-9: operation rows record the operation ID behind the called tool name.
-  const operationDetails = operation === undefined ? {} : { details: { operation: operation.id } };
-  if (check?.ok !== true) {
-    const message = check === undefined ? 'no input schema' : check.message;
-    const invalid: CallToolResult = {
-      isError: true,
-      content: [{ type: 'text', text: `Input validation error: Invalid arguments for tool ${name}: ${message}` }],
-    };
-    // Nothing ran, so an audit failure does not change the answer.
-    await deps.audit
-      .append(
-        toolCallAuditEvent({
-          id: deps.newId(),
-          caller: req.caller,
-          tool: name,
-          outcome: 'error',
-          correlationId: req.correlationId,
-          durationMs: 0,
-          errorCode: 'invalid_arguments',
-          ...operationDetails,
-          ...(req.declaredClientName === undefined ? {} : { declaredClientName: req.declaredClientName }),
-        }),
-      )
-      .catch(() => undefined);
-    return { answer: invalid, outcome: 'error' };
-  }
-  // The schema root is `type: object`, so validated arguments are an object.
-  const validArgs = args as Readonly<Record<string, unknown>>;
-
-  // 3. Decision (POL-1..3), audited before anything runs (POL-8).
-  let decision: PolicyDecision =
-    builtin !== undefined
-      ? { effect: 'allow', rule: 'builtin', roles: rolesOf(req.caller, configuration.policy) }
-      : // Step 1 returned unless a built-in or a granted operation was found.
-        engine.evaluate({ caller: req.caller, operationId: operation?.id ?? name, args: validArgs });
-  // POL-4: calls_per_minute per (user, role). Over the limit the deny replaces the allow, so the
-  // call still writes exactly one policy.decision row (POL-8). Built-ins are not counted.
-  if (builtin === undefined && decision.effect === 'allow') {
-    const role = allowingRole(decision.rule);
-    const limit = role === undefined ? undefined : configuration.limits.get(role)?.calls_per_minute;
-    if (role !== undefined && limit !== undefined) {
-      try {
-        const count = await deps.rateCounter.hit(`${req.caller.subject}|${role}`, minuteWindow(deps.wallClock()));
-        if (count > limit) {
-          decision = { effect: 'deny', rule: `role:${role}/limit:calls_per_minute`, reason: 'limit_exceeded', detail: 'calls_per_minute', roles: decision.roles };
-        }
-      } catch {
-        // Fail closed; the error may name the caller, so nothing of it is kept (SEC-3). One
-        // best-effort deny row keeps POL-8 (exactly one decision per call).
-        await recordDecision(
-          deps,
-          req,
-          name,
-          { effect: 'deny', rule: `role:${role}/limit:calls_per_minute`, reason: 'limit_exceeded', detail: 'calls_per_minute_unavailable', roles: decision.roles },
-          operation === undefined ? {} : { operation: operation.id },
-        );
+  // 2 and 3 for an operation: validation, decision, calls_per_minute and the decision row, shared
+  // with the process steps of the worker (ADR 0079).
+  let validArgs: Readonly<Record<string, unknown>>;
+  let derivedFrom: PinEvaluation | undefined;
+  if (operation !== undefined) {
+    const authorization = await authorizeOperationCall(deps, {
+      caller: req.caller,
+      correlationId: req.correlationId,
+      snapshot: req.snapshot,
+      operation,
+      tool: name,
+      rawArgs,
+      ...(req.declaredClientName === undefined ? {} : { declaredClientName: req.declaredClientName }),
+    });
+    switch (authorization.kind) {
+      case 'invalid_arguments':
+        return { answer: invalidArguments(name, authorization.message), outcome: 'error' };
+      case 'rate_limit_unavailable':
         return { answer: RATE_LIMIT_UNAVAILABLE, outcome: 'denied', denial: 'limit_exceeded' };
-      }
+      case 'denied':
+        // deniedResult answers a deny without a reason as no_grant; the counter does the same.
+        return { answer: deniedResult(authorization.decision), outcome: 'denied', denial: authorization.decision.reason ?? 'no_grant' };
+      case 'audit_unavailable':
+        return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
+      case 'allowed':
+        validArgs = authorization.args;
+        derivedFrom = authorization.derivedFrom;
     }
+  } else {
+    // Step 1 returned unless a built-in or a granted operation was found.
+    if (builtin === undefined) throw new Error('no tool after lookup');
+    // 2. Arguments (MCP-3), before any policy call.
+    const args = rawArgs ?? {};
+    const check = builtin.validate(args);
+    if (!check.ok) {
+      // Nothing ran, so an audit failure does not change the answer.
+      await deps.audit
+        .append(
+          toolCallAuditEvent({
+            id: deps.newId(),
+            caller: req.caller,
+            tool: name,
+            outcome: 'error',
+            correlationId: req.correlationId,
+            durationMs: 0,
+            errorCode: 'invalid_arguments',
+            ...(req.declaredClientName === undefined ? {} : { declaredClientName: req.declaredClientName }),
+          }),
+        )
+        .catch(() => undefined);
+      return { answer: invalidArguments(name, check.message), outcome: 'error' };
+    }
+    // The schema root is `type: object`, so validated arguments are an object.
+    validArgs = args as Readonly<Record<string, unknown>>;
+    // 3. Decision, audited before anything runs (POL-8). Built-ins are not counted against calls_per_minute.
+    const decision: PolicyDecision = { effect: 'allow', rule: 'builtin', roles: rolesOf(req.caller, configuration.policy) };
+    if (!(await recordDecision(deps, req, name, decision))) return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
   }
-  const recorded = await recordDecision(deps, req, name, decision, operation === undefined ? {} : { operation: operation.id });
-  // deniedResult answers a deny without a reason as no_grant; the counter does the same.
-  if (decision.effect === 'deny') return { answer: deniedResult(decision), outcome: 'denied', denial: decision.reason ?? 'no_grant' };
-  if (!recorded) return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
 
   // 4. Run (SEC-1: only after an allow decision of this request is on record).
   const answer = await auditedRun(
@@ -344,7 +312,7 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
       report({ operation: operation.id });
       // R8 on the evaluation the arguments were validated with: not `ok` there is refused here,
       // whatever the router sees later; the router still checks its own (both must be `ok`).
-      const refusal = chosen?.derivedFrom === undefined ? undefined : pinRefusal(operation, chosen.derivedFrom);
+      const refusal = derivedFrom === undefined ? undefined : pinRefusal(operation, derivedFrom);
       const result = refusal ?? (await deps.invokerFor(configuration, req.correlationId).invoke({ operation, args: validArgs, caller: req.caller, asTask: req.tasks, report }));
       // The operation ID stays authoritative over whatever the invoker reports.
       if (result.auditDetails !== undefined) report({ ...result.auditDetails, operation: operation.id });
