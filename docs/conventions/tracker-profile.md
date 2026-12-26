@@ -35,7 +35,8 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
   `issues.comment`, because target IDs are strings; in a record it has the tracker's own type.
 - **`milestone`** is the milestone's title, as an argument and as a field, or null for none. A
   tracker that allows several milestones on one issue must not show such an issue as having none:
-  the README says what the preset does with it.
+  the README says what the preset does with it. `openproject-work-packages` returns the list of
+  titles for such a work package, so a caller of a conforming preset can still meet a list here.
 - **`body`** of `issues.comment` is the comment's text, a string.
 - **`url`** is the issue's page for a person. A preset leaves it out when the tracker's API gives
   no such link.
@@ -47,8 +48,9 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
   closed on a missing argument.
 - **The profile fixes names, not values.** `state` carries the tracker's own values, which the
   preset's README lists. A process or a report takes them as inputs.
-- **A preset may offer more** operations, arguments and fields than the profile. It may leave a
-  profile operation out.
+- **A preset may offer more operations and fields** than the profile, and may leave a profile
+  operation out. An operation that takes an argument the profile does not have for it `differs`:
+  a caller written to the profile would not know to send it.
 - **A preset does not use a profile name for something else.** An operation called
   `issues.search` that is not the profile's search is a defect. A field or an argument that has a
   profile name with another meaning (an `id` that is not the profile's `id`) is named in the

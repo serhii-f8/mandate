@@ -26,7 +26,7 @@ connections:
     base_url: https://openproject.example.test     # the OpenProject root, without /api/v3
     credential_ref: openproject-token               # entered on the credential page
     preset: openproject-work-packages
-    operation_prefix: op                            # optional: op.issues.search, …
+    operation_prefix: op                            # optional: op.search, op.get_many, …
 ```
 
 **Base URL.** The code sends paths that start with `/api/v3`, as in the vendored spec, so
