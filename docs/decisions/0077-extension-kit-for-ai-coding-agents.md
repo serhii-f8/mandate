@@ -66,4 +66,30 @@ The requirement is NFR-19.
 
 ## Verified
 
-Pending: the demonstration (Task 5 of the extension-kit plan) needs the first tracker to be named.
+2026-12-26, by demonstration. A fresh coding agent, given only the requirement in three sentences,
+the path of the OpenAPI document and "use the write-preset skill", wrote a preset for GitLab issues
+(two reads, an opaque create, an opaque comment, and a code write that closes or reopens an issue).
+GitLab was taken because no tracker had been named; its OpenAPI 3 document is public. A second
+fresh agent then reviewed the preset with the review-preset skill. Nobody edited either preset by
+hand. No call was made to a GitLab instance: the recordings are written from the spec.
+
+| Attempt | `pnpm preset:check` | Outside the package | Review findings | What it changed in the kit |
+| --- | --- | --- | --- | --- |
+| 1 | PASS (40 tests) | `pnpm-lock.yaml` only | 1: a field list without `maxItems` (PSET-4), which the check let through and the template had too | The check requires a bound on arrays, and PSET-4 accepts unique items of an enum as one. PSET-2 says the reduced spec stays valid OpenAPI and its licence is named. PSET-5 covers a create whose identifier the upstream assigns and text the upstream runs. The skill covers the order of install and test, the scaffolding of a code operation, a credential other than bearer, and not committing. The configuration reference was corrected for `scope_args` and gained the `$` value of `response.items` |
+| 2 | PASS (36 tests) | `pnpm-lock.yaml` only | 1: strings bounded by an anchored pattern and no `maxLength` (PSET-4) | Nothing in the check. The reference now says that a body is one template value and that scope is compared strictly |
+
+Setting up the demonstration also found that the check reported "git failed" when the listing of
+untracked files passed one mebibyte; that is fixed with a test.
+
+Left open:
+
+- The check does not require `maxLength` on strings, because `presets/gitea-issues` 1.x has strings
+  bounded by a pattern only. The rule and the shipped preset disagree until one of them changes.
+- The licence of GitLab's OpenAPI document is CC BY-SA 4.0. Whether a file reduced from it may be
+  vendored in an Apache-2.0 package is the owner's decision; the preset is not merged.
+- The kit gives no guidance on testing an opaque write, has no tool to reduce a large spec, and has
+  no rule on a `maximum` for integers.
+- A mapping cannot rename a field or translate a value, so a state read as `state` and written as
+  `state_event` needed a code operation. That is a limit of the platform, not of the kit.
+- Both presets are kept on local branches (`demo/gitlab-issues-attempt-1`, `demo/gitlab-issues`)
+  for the owner to keep or discard.
