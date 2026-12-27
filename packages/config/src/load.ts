@@ -64,6 +64,14 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   'cancel_process_run',
 ];
 
+/**
+ * Names of built-in tools a minor version added (NFR-18). A configuration that loaded before may
+ * already have an operation, a process or a report of that name, so it is not refused: it keeps
+ * the name, the built-in tool is not offered, and the load warns (ADR 0085).
+ */
+export const TOOL_NAMES_ADDED: readonly string[] = ['list_process_runs'];
+export const TOOL_NAME_ADDED_WARNING = 'is the name of a built-in tool since 1.6.0: the built-in tool is not offered while this has the name';
+
 export type { OperationBinding };
 
 /** CONN-8: what was loaded for one preset entry. */
@@ -641,6 +649,12 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     if (bound.incomplete) packagedIncomplete = true;
   }
 
+  // NFR-18: a name a minor version gave a built-in tool is kept by whatever had it, with a warning.
+  const added = { names: new Set(TOOL_NAMES_ADDED), message: TOOL_NAME_ADDED_WARNING };
+  for (const { definition, located } of registry.all.values()) {
+    if (added.names.has(definition.toolName)) warn(located.source, [...located.path, 'id'], added.message);
+  }
+
   const processPass = checkProcesses({
     warn,
     processes: allProcessConfigs,
@@ -650,6 +664,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     operations: registry.all,
     operationsIncomplete,
     reserved: new Set(options.reservedToolNames ?? BUILTIN_TOOL_NAMES),
+    added,
     compile,
     at,
   });
@@ -675,6 +690,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     codeOperations: registry.codeOperations,
     operationsIncomplete,
     reserved: new Set([...(options.reservedToolNames ?? BUILTIN_TOOL_NAMES), ...processPass.processes.keys()]),
+    added,
     compile,
     at,
   });

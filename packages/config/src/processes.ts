@@ -35,6 +35,8 @@ export interface ProcessPassInput {
   readonly idsIncomplete?: boolean;
   /** TRG-1: the declared service accounts, by client ID. */
   readonly serviceAccounts: ReadonlyMap<string, { readonly role: string }>;
+  /** NFR-18: names of built-in tools a minor version added; an ID that has one loads with this warning. */
+  readonly added?: { readonly names: ReadonlySet<string>; readonly message: string };
   /** Names of the platform's own tools. */
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
@@ -214,6 +216,7 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     first.set(process.id, located);
     // A granted process is offered as a tool named by its ID (PRC-4).
     if (toolNames.has(process.id) || input.reserved.has(process.id)) at(source, [...path, 'id'], 'is the name of an operation or a built-in tool');
+    else if (input.added?.names.has(process.id) === true) input.warn(source, [...path, 'id'], input.added.message);
 
     let validator: ArgumentValidator | undefined;
     if (process.input_schema.type !== 'object') at(source, [...path, 'input_schema'], 'must have type: object at its root');

@@ -27,6 +27,8 @@ export interface ReportPassInput {
   readonly operationsIncomplete: boolean;
   /** EXT-4: a package's reports failed to load, so an unknown report ID may be one of them. */
   readonly idsIncomplete?: boolean;
+  /** NFR-18: names of built-in tools a minor version added; an ID that has one loads with this warning. */
+  readonly added?: { readonly names: ReadonlySet<string>; readonly message: string };
   /** Names a report may not take: the platform's own tools and the declared processes. */
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
@@ -72,6 +74,7 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
     first.set(report.id, located);
     // A granted report is offered as a tool named by its ID (RPT-6).
     if (toolNames.has(report.id) || input.reserved.has(report.id)) at(source, [...path, 'id'], 'is the name of an operation, a process or a built-in tool');
+    else if (input.added?.names.has(report.id) === true) input.warn(source, [...path, 'id'], input.added.message);
 
     if (report.input_schema.type !== 'object') at(source, [...path, 'input_schema'], 'must have type: object at its root');
     else {

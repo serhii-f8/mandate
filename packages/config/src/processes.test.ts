@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
 import { diffConfigurations } from './diff.js';
-import { loadConfigurationSources, type LoadedConfiguration } from './load.js';
+import { BUILTIN_TOOL_NAMES, loadConfigurationSources, TOOL_NAMES_ADDED, type LoadedConfiguration } from './load.js';
 import { processStartCheck } from './process-grant.js';
 
 const BASE = `version: 1
@@ -174,6 +174,18 @@ describe('PRC-1 loading processes', () => {
       { file: 'b.yaml', text: 'version: 1\nprocess_runs: { expire_after_hours: 2 }\n' },
     ]);
     expect(result.ok ? '' : result.issues.map((i) => i.message).join('\n')).toContain('may be set in one document only');
+  });
+
+  it('PRC-13 NFR-18 an operation or a process that already has the name of a tool a minor version added keeps loading, with a warning that the built-in tool is not offered', async () => {
+    const MESSAGE = 'is the name of a built-in tool since 1.6.0: the built-in tool is not offered while this has the name';
+    const asOperation = await loadConfigurationSources([{ file: 'config.yaml', text: BASE.replace('id: issues.unpaged', 'id: list_process_runs') }]);
+    expect(asOperation.ok ? asOperation.warnings.map((w) => `${w.path}: ${w.message}`) : asOperation.issues).toEqual([expect.stringMatching(/^operations\[\d+\]\.id: /)]);
+    expect(asOperation.ok ? asOperation.warnings[0]?.message : '').toBe(MESSAGE);
+    const asProcess = await load(process(GOOD_STEPS).replace('- id: release.close', '- id: list_process_runs'));
+    expect(asProcess.ok ? asProcess.warnings.map((w) => `${w.path}: ${w.message}`) : asProcess.issues).toContain(`processes[0].id: ${MESSAGE}`);
+    // A name of 1.5.0 is still refused: nothing that loaded then had it.
+    expect(BUILTIN_TOOL_NAMES).not.toContain('list_process_runs');
+    expect(TOOL_NAMES_ADDED).toEqual(['list_process_runs']);
   });
 
   it('MCP-2 an operation named get_process_run or cancel_process_run stops loading', async () => {

@@ -40,6 +40,7 @@ export {
 } from './holder.js';
 export {
   BUILTIN_TOOL_NAMES,
+  TOOL_NAMES_ADDED,
   loadConfigurationDirectory,
   loadConfigurationSources,
   type LoadedConfiguration,
