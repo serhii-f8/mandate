@@ -6,8 +6,10 @@
 //     node deploy/sandbox/gitea/seed.mjs [base-url]     # default http://127.0.0.1:4391
 // Org acme; private repositories website (30 issues "Website issue NN") and internal (3 issues);
 // labels bug, docs, feature, triage, wontfix in both. Website issue n carries labels by n mod 5
-// (1 bug, 2 feature, 3 bug+triage, 4 none, 0 docs); issues 21-25 are closed. Every run resets
-// issues 1-6 and 30 to their seeded title, state and labels. Never prints the token.
+// (1 bug, 2 feature, 3 bug+triage, 4 none, 0 docs); issues 21-25 are closed. Two milestones in
+// website: 1.0 holds issues 21-23 (all closed), 1.1 holds 11 and 12 (open) and 24 (closed). Every
+// run resets issues 1-6 and 30 to their seeded title, state and labels, opens both milestones
+// again and puts their issues back. Never prints the token.
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:4391').replace(/\/+$/, '');
 const api = `${base}/api/v1`;
@@ -21,6 +23,10 @@ const LABELS = ['bug', 'docs', 'feature', 'triage', 'wontfix'];
 const WEBSITE_ISSUES = 30;
 const INTERNAL_ISSUES = 3;
 const LABELS_BY_MOD = { 1: ['bug'], 2: ['feature'], 3: ['bug', 'triage'], 4: [], 0: ['docs'] };
+const MILESTONES = [
+  ['1.0', [21, 22, 23]],
+  ['1.1', [11, 12, 24]],
+];
 
 async function call(method, path, body) {
   const res = await fetch(`${api}${path}`, {
@@ -130,4 +136,25 @@ for (const n of [1, 2, 3, 4, 5, 6, 30]) {
   must(await call('PUT', `/repos/${ORG}/website/issues/${n}/labels`, { labels: website.idsOf(n) }), `reset labels ${n}`);
 }
 
-console.log(`SEEDED gitea website=${WEBSITE_ISSUES} internal=${INTERNAL_ISSUES} labels=${LABELS.length}`);
+// The list filter `name` matches the exact title; a second milestone of one title would make
+// the title ambiguous for a caller, so more than one is a state this seed did not make.
+async function ensureMilestone(repo, title) {
+  const found = must(await call('GET', `/repos/${ORG}/${repo}/milestones?state=all&name=${encodeURIComponent(title)}&limit=50`), `milestone ${title} lookup`).filter(
+    (m) => m.title === title,
+  );
+  if (found.length > 1) unexpected();
+  const milestone = found[0] ?? must(await call('POST', `/repos/${ORG}/${repo}/milestones`, { title }), `milestone ${title}`);
+  if (milestone.state !== 'open') must(await call('PATCH', `/repos/${ORG}/${repo}/milestones/${milestone.id}`, { state: 'open' }), `reopen milestone ${title}`);
+  return milestone.id;
+}
+
+for (const [title, numbers] of MILESTONES) {
+  const id = await ensureMilestone('website', title);
+  for (const n of numbers) {
+    const issue = must(await call('GET', `/repos/${ORG}/website/issues/${n}`), `issue ${n}`);
+    if (issue.milestone?.id === id) continue;
+    must(await call('PATCH', `/repos/${ORG}/website/issues/${n}`, { milestone: id }), `milestone of issue ${n}`, [201]);
+  }
+}
+
+console.log(`SEEDED gitea milestones=${MILESTONES.length} website=${WEBSITE_ISSUES} internal=${INTERNAL_ISSUES} labels=${LABELS.length}`);
