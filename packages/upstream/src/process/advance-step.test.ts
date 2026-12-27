@@ -129,6 +129,8 @@ interface Options {
   idleHours?: number;
   /** A clock the test moves; default: fixed at NOW. */
   clock?: { now: Date };
+  /** TRG-2: the run was started by this trigger. */
+  trigger?: string;
 }
 
 async function setup(o: Options = {}) {
@@ -177,6 +179,7 @@ async function setup(o: Options = {}) {
     correlationId: 'corr-run',
     status: 'running',
     cancelRequested: false,
+    ...(o.trigger === undefined ? {} : { trigger: o.trigger }),
     createdAt: at,
     progressedAt: at,
   };
@@ -447,6 +450,24 @@ describe('PRC-6 write steps', () => {
     expect(await t.stepRow(2)).toMatchObject({ status: 'stopped', code: 'earlier_step_not_completed' });
     expect(await t.repository.ofProcessStep(RUN, 2)).toBeUndefined();
     expect(t.rows('policy.decision')).toHaveLength(decisions);
+  });
+
+  it('TRG-2 PRC-6 a triggered run whose write needs no approval stops unconfirmed_write: nobody is there to confirm, and nothing executes', async () => {
+    const t = await atWrite({ configuration: await config({ approval: 'never' }), steps: [SEARCH, { ...UPDATE, submit: 'auto' }], trigger: 'nightly' });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'unconfirmed_write' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'no_approval_required' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect(t.rows('approval.requested')).toHaveLength(0);
+  });
+
+  it('TRG-2 PRC-6 a triggered run whose write needs approval submits it as the service account and waits', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }], trigger: 'nightly' });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
+    expect((await t.repository.get(CS))?.status).toBe('pending_approval');
   });
 
   it('PRC-6 submit: auto without approval starts nothing: the change-set stays prepared for the starter to confirm, and is looked at once', async () => {

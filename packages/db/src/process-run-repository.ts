@@ -30,6 +30,7 @@ function toRun(row: RunRow): ProcessRun {
     status: row.status,
     ...(row.stopCode === null ? {} : { stopCode: row.stopCode }),
     cancelRequested: row.cancelRequested,
+    ...(row.trigger === null ? {} : { trigger: row.trigger }),
     createdAt: row.createdAt,
     progressedAt: row.progressedAt,
   };
@@ -72,6 +73,7 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
           input: { ...run.input },
           configHash: run.configHash,
           correlationId: run.correlationId,
+          trigger: run.trigger ?? null,
           status: run.status,
           stopCode: run.stopCode ?? null,
           cancelRequested: run.cancelRequested,
@@ -191,6 +193,18 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
         .orderBy(asc(processRun.progressedAt), asc(processRun.id))
         .limit(Math.min(limit, MAX_EXPIRED));
       return rows.map((r) => r.id);
+    });
+  }
+
+  async runningOfTrigger(triggerId: string): Promise<boolean> {
+    if (triggerId === '' || triggerId.length > 64) return false;
+    return guarded('process runs of trigger', async () => {
+      const rows = await this.db
+        .select({ id: processRun.id })
+        .from(processRun)
+        .where(and(eq(processRun.trigger, triggerId), eq(processRun.status, 'running')))
+        .limit(1);
+      return rows.length > 0;
     });
   }
 }

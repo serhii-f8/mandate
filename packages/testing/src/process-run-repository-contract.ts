@@ -210,6 +210,31 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       }
     });
 
+    it('TRG-2 a run keeps the trigger that started it; a run a person started has none', async () => {
+      const h = await setup();
+      const trigger = `nightly-${randomUUID()}`;
+      const triggered: ProcessRun = { ...contractRun(), trigger };
+      await h.repository.create(triggered, runEvent(triggered, 'process.started'));
+      expect((await h.repository.get(triggered.id))?.trigger).toBe(trigger);
+      const plain = await started(h);
+      expect((await h.repository.get(plain.id))?.trigger).toBeUndefined();
+    });
+
+    it('TRG-3 runningOfTrigger says whether a run of the trigger is still running; other triggers and ended runs do not count', async () => {
+      const h = await setup();
+      const trigger = `nightly-${randomUUID()}`;
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
+      const other: ProcessRun = { ...contractRun(), trigger: `other-${randomUUID()}` };
+      await h.repository.create(other, runEvent(other, 'process.started'));
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
+      const run: ProcessRun = { ...contractRun(), trigger };
+      await h.repository.create(run, runEvent(run, 'process.started'));
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(true);
+      await h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended'));
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
+      expect(await h.repository.runningOfTrigger('')).toBe(false);
+    });
+
     it('PRC-7 requestCancel marks a running run, repeats without harm, and says not_running once it ended', async () => {
       const h = await setup();
       const run = await started(h);

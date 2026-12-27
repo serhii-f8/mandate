@@ -64,6 +64,7 @@ export function runAnswer(view: RunView): CallToolResult {
       process: view.processId,
       status: view.status,
       ...(view.stopCode === undefined ? {} : { stop_code: view.stopCode }),
+      ...(view.trigger === undefined ? {} : { trigger: view.trigger }),
       steps: view.steps.map((step) => ({
         id: step.id,
         status: step.status,

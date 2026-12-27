@@ -31,7 +31,7 @@ export class ProcessPagesController {
     pageAnswer(req, res);
     const viewer = pageViewer(req, this.checks);
     const configuration = this.configuration.current;
-    const view = await runPage({ runs: this.runs, repository: this.repository, mayViewAudit: (roles) => mayViewAudit(configuration, roles) }, id, viewer);
+    const view = await runPage({ runs: this.runs, repository: this.repository, mayViewAudit: (roles) => mayViewAudit(configuration, roles), listsProcess: (roles, processId) => roles.some((role) => configuration.processGrants.get(role)?.has(processId) === true) }, id, viewer);
     if (view === undefined) {
       await refuse(res, 'not_found');
       return;

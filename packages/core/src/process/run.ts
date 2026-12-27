@@ -52,6 +52,8 @@ export interface ProcessRun {
   readonly status: RunStatus;
   readonly stopCode?: StopCode;
   readonly cancelRequested: boolean;
+  /** TRG-2: the ID of the trigger that started the run; absent when a caller started it with the process tool. */
+  readonly trigger?: string;
   readonly createdAt: Date;
   /** The last time a step changed; expiry counts from here. */
   readonly progressedAt: Date;

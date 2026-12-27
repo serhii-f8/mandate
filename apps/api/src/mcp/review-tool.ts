@@ -122,7 +122,7 @@ export function reviewChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
       // UI-4, CS-9: the plan, each sibling marked with the same visibility check as the page.
       const plan = await planBlockFor(deps.repository, cs, { subject: caller.subject, roles });
       // APR-5: the process run the step belongs to; the link only for its starter and audit viewers.
-      const run = deps.runs === undefined ? undefined : await runBlock({ runs: deps.runs, mayViewAudit: (r) => mayViewAudit(configuration, r) }, cs, { subject: caller.subject, roles });
+      const run = deps.runs === undefined ? undefined : await runBlock({ runs: deps.runs, mayViewAudit: (r) => mayViewAudit(configuration, r), listsProcess: (roles, processId) => roles.some((role) => configuration.processGrants.get(role)?.has(processId) === true) }, cs, { subject: caller.subject, roles });
       const files = await fileRows(deps.files, id);
       const detail = changesetDetailWith({
         changeset: cs,

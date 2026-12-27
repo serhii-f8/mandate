@@ -133,4 +133,8 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
         .map((run) => run.id),
     );
   }
+
+  runningOfTrigger(triggerId: string): Promise<boolean> {
+    return Promise.resolve(triggerId !== '' && [...this.entries.values()].some((e) => e.run.status === 'running' && e.run.trigger === triggerId));
+  }
 }

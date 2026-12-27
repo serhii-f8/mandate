@@ -13,7 +13,7 @@ const MARKER = 'zz-input-value';
 const step = (id: string, call: string): ProcessStep => ({ id, call, args: {}, require: [], submit: 'manual' });
 const DEFINITION: ProcessDefinition = { id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps: [step('found', 'issues.search'), step('rename', 'catalog.update')] };
 
-function setup(options: { failStart?: boolean; failSignal?: boolean } = {}) {
+function setup(options: { failStart?: boolean; failSignal?: boolean; lists?: (caller: Pick<Caller, 'subject' | 'groups'>) => boolean } = {}) {
   const audit = new InMemoryAuditLog();
   const runs = new InMemoryProcessRunRepository(audit);
   const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
@@ -37,6 +37,7 @@ function setup(options: { failStart?: boolean; failSignal?: boolean } = {}) {
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     now: () => NOW,
     onStartFailure: (runId) => failures.push(runId),
+    ...(options.lists === undefined ? {} : { listsProcess: options.lists }),
   });
   const start = (caller: Caller = alice) => service.start({ definition: DEFINITION, caller, correlationId: 'corr-1', input: { milestone: MARKER }, configHash: 'cfg' });
   const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
@@ -154,5 +155,44 @@ describe('PRC-7 cancelling a run', () => {
     expect(await t.service.cancel('99999999-9999-4999-8999-999999999999', alice)).toBe('not_found');
     expect(await t.service.cancel('not-a-uuid', alice)).toBe('not_found');
     expect(await t.runs.get(started.view.runId)).toMatchObject({ cancelRequested: false });
+  });
+});
+
+describe('TRG-2 a run a trigger started', () => {
+  const bot: Caller = { subject: 'service:release-bot', groups: [], clientId: 'release-bot' };
+  const carol: Caller = { subject: 'carol-id', groups: ['support'] };
+
+  async function triggered() {
+    const t = setup({ lists: (caller) => caller.groups.includes('release') });
+    const started = await t.service.start({ definition: DEFINITION, caller: bot, correlationId: 'corr-1', input: {}, configHash: 'cfg', trigger: 'nightly' });
+    if (!started.ok) throw new Error('not started');
+    return { ...t, runId: started.view.runId };
+  }
+
+  it('TRG-2 is shown, with its trigger, to a caller whose role lists the process: its starter cannot look', async () => {
+    const t = await triggered();
+    expect(await t.service.view(t.runId, alice)).toMatchObject({ runId: t.runId, trigger: 'nightly', status: 'running' });
+    expect(await t.service.view(t.runId, bot)).toMatchObject({ runId: t.runId });
+  });
+
+  it('TRG-2 SEC-1 a caller whose roles do not list the process sees nothing and cannot cancel', async () => {
+    const t = await triggered();
+    expect(await t.service.view(t.runId, carol)).toBeUndefined();
+    expect(await t.service.cancel(t.runId, carol)).toBe('not_found');
+    expect((await t.runs.get(t.runId))?.cancelRequested).toBe(false);
+  });
+
+  it('TRG-2 may be cancelled by a caller whose role lists the process', async () => {
+    const t = await triggered();
+    expect(await t.service.cancel(t.runId, alice)).toBe('requested');
+    expect(t.signalled).toEqual([t.runId]);
+  });
+
+  it('SEC-1 PRC-7 a run a person started stays that person\'s, whoever else may start the process', async () => {
+    const t = setup({ lists: () => true });
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.view(started.view.runId, bob)).toBeUndefined();
+    expect(await t.service.cancel(started.view.runId, bob)).toBe('not_found');
   });
 });

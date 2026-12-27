@@ -23,3 +23,4 @@ export {
 export * from './call/index.js';
 export { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError, readStep, type StepAdvancer, type StepAdvancerDeps } from './process/advance-step.js';
 export { expireIdleRuns, type ExpireRunsDeps } from './process/expire-runs.js';
+export { startRun, type StartedRun, type StartRunDeps, type StartRunInput } from './process/start-run.js';

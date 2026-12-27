@@ -152,3 +152,28 @@ describe('UI-8 PRC-11 PRC-12 wait steps on the page view', () => {
     ]);
   });
 });
+
+describe('UI-8 TRG-2 the page of a run a trigger started', () => {
+  async function triggered() {
+    const audit = new InMemoryAuditLog();
+    const runs = new InMemoryProcessRunRepository(audit);
+    const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
+    const run: ProcessRun = { id: RUN, processId: 'release.close', definition: DEFINITION, starter: { subject: 'service:release-bot', groups: [] }, input: {}, configHash: 'cfg', correlationId: 'corr-1', status: 'running', cancelRequested: false, trigger: 'nightly', createdAt: NOW, progressedAt: NOW };
+    await runs.create(run, event('e-1'));
+    return { runs, repository, mayViewAudit: () => false, listsProcess: (roles: readonly string[], processId: string) => processId === 'release.close' && roles.includes('releaser') };
+  }
+
+  it('TRG-2 is served, with its trigger, to a viewer whose role lists the process', async () => {
+    const page = await runPage(await triggered(), RUN, other);
+    expect(page).toMatchObject({ id: RUN, trigger: 'nightly' });
+  });
+
+  it('TRG-2 SEC-1 is not served to a viewer whose roles do not list the process', async () => {
+    expect(await runPage(await triggered(), RUN, { subject: 'carol-id', roles: ['support'] })).toBeUndefined();
+  });
+
+  it('SEC-1 a run a person started is not served to another person whose role lists the process', async () => {
+    const t = await setup();
+    expect(await runPage({ ...t, mayViewAudit: () => false, listsProcess: () => true }, RUN, other)).toBeUndefined();
+  });
+});

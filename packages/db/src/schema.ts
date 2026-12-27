@@ -211,11 +211,15 @@ export const processRun = pgTable(
     status: text('status').$type<RunStatus>().notNull(),
     stopCode: text('stop_code').$type<StopCode>(),
     cancelRequested: boolean('cancel_requested').notNull().default(false),
+    /** TRG-2: the trigger that started the run; null for a run a caller started. */
+    trigger: text('trigger'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     progressedAt: timestamp('progressed_at', { withTimezone: true }).notNull(),
   },
   (t) => [
     index('process_run_status_progressed_at_idx').on(t.status, t.progressedAt),
+    // TRG-3: "is a run of this trigger still running" on every firing.
+    index('process_run_trigger_running_idx').on(t.trigger).where(sql`${t.trigger} IS NOT NULL AND ${t.status} = 'running'`),
     check('process_run_status_check', sql`${t.status} IN ('running', 'completed', 'stopped', 'cancelled')`),
     check('process_run_stop_code_check', sql`${t.stopCode} IS NULL OR ${t.status} = 'stopped'`),
   ],

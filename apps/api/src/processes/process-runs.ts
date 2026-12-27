@@ -7,11 +7,12 @@
  * service (the tool pipeline, PRC-3 and PRC-4); a run is shown to and cancelled by its starter
  * only, and any other caller learns nothing, not even that it exists (SEC-1).
  */
+import { startRun, type StartRunInput } from '@mandate/upstream';
+
+export type { StartRunInput };
 import {
-  processAuditEvent,
   type Caller,
   type ChangeSetRepository,
-  type ProcessDefinition,
   type ProcessRun,
   type ProcessRunRepository,
   type RunStatus,
@@ -30,6 +31,8 @@ export interface ProcessRunsDeps {
   readonly now: () => Date;
   /** Called with the error class only when a run's workflow could not be started. */
   readonly onStartFailure?: (runId: string, error: unknown) => void;
+  /** TRG-2: whether a role of the caller lists the process, under the active configuration. Absent: nobody but the starter sees a run. */
+  readonly listsProcess?: (caller: Pick<Caller, 'subject' | 'groups'>, processId: string) => boolean;
 }
 
 export interface RunStepView {
@@ -47,18 +50,11 @@ export interface RunView {
   readonly processId: string;
   readonly status: RunStatus;
   readonly stopCode?: StopCode;
+  /** TRG-2: the trigger that started the run. */
+  readonly trigger?: string;
   readonly steps: readonly RunStepView[];
 }
 
-export interface StartRunInput {
-  readonly definition: ProcessDefinition;
-  readonly caller: Caller;
-  readonly correlationId: string;
-  /** Validated against the process's `input_schema`. */
-  readonly input: Readonly<Record<string, unknown>>;
-  /** The configuration the start was authorized under. */
-  readonly configHash: string;
-}
 
 export type StartRunResult = { readonly ok: true; readonly view: RunView } | { readonly ok: false; readonly reason: 'executor_unavailable'; readonly runId: string };
 
@@ -69,53 +65,18 @@ export class ProcessRuns {
   constructor(private readonly deps: ProcessRunsDeps) {}
 
   async start(input: StartRunInput): Promise<StartRunResult> {
-    const { runs, newId } = this.deps;
-    const { caller, definition } = input;
-    const at = this.deps.now();
-    const run: ProcessRun = {
-      id: newId(),
-      processId: definition.id,
-      definition,
-      starter: { subject: caller.subject, groups: caller.groups, ...(caller.clientId === undefined ? {} : { clientId: caller.clientId }) },
-      input: input.input,
-      configHash: input.configHash,
-      correlationId: input.correlationId,
-      status: 'running',
-      cancelRequested: false,
-      createdAt: at,
-      progressedAt: at,
-    };
-    const event = (action: 'process.started' | 'process.ended', details: Readonly<Record<string, string | number>>) =>
-      processAuditEvent({
-        id: newId(),
-        action,
-        actor: caller.subject,
-        ...(caller.clientId === undefined ? {} : { clientId: caller.clientId }),
-        runId: run.id,
-        processId: run.processId,
-        correlationId: run.correlationId,
-        details,
-      });
-    await runs.create(run, event('process.started', { steps: definition.steps.length }));
-    try {
-      await this.deps.links.startProcess(run.id);
-    } catch (error) {
-      // A run without a workflow would stay `running` until it expires: end it now.
-      this.deps.onStartFailure?.(run.id, error);
-      await runs.end(run.id, 'stopped', 'preparation_failed', event('process.ended', { status: 'stopped', stop_code: 'preparation_failed' }));
-      return { ok: false, reason: 'executor_unavailable', runId: run.id };
-    }
-    return { ok: true, view: await this.viewOf(run) };
+    const started = await startRun(this.deps, input);
+    return started.ok ? { ok: true, view: await this.viewOf(started.run) } : started;
   }
 
   /** The run, for its starter; `undefined` for anyone else and for an unknown or malformed ID. */
-  async view(runId: string, caller: Pick<Caller, 'subject'>): Promise<RunView | undefined> {
+  async view(runId: string, caller: Pick<Caller, 'subject' | 'groups'>): Promise<RunView | undefined> {
     const run = await this.own(runId, caller);
     return run === undefined ? undefined : this.viewOf(run);
   }
 
   /** `not_found` for anyone but the starter and for an unknown or malformed ID. */
-  async cancel(runId: string, caller: Pick<Caller, 'subject'>): Promise<'requested' | 'not_running' | 'not_found'> {
+  async cancel(runId: string, caller: Pick<Caller, 'subject' | 'groups'>): Promise<'requested' | 'not_running' | 'not_found'> {
     const run = await this.own(runId, caller);
     if (run === undefined) return 'not_found';
     const outcome = await this.deps.runs.requestCancel(run.id);
@@ -128,10 +89,17 @@ export class ProcessRuns {
     return 'requested';
   }
 
-  private async own(runId: string, caller: Pick<Caller, 'subject'>): Promise<ProcessRun | undefined> {
+  /**
+   * The run when it is the caller's: the caller started it, or (TRG-2) a trigger started it and a
+   * role of the caller lists its process. A triggered run's starter is a service account, which
+   * can open no page; the people who could have started the process look after it.
+   */
+  private async own(runId: string, caller: Pick<Caller, 'subject' | 'groups'>): Promise<ProcessRun | undefined> {
     if (!UUID.test(runId)) return undefined;
     const run = await this.deps.runs.get(runId);
-    return run?.starter.subject === caller.subject ? run : undefined;
+    if (run === undefined) return undefined;
+    if (run.starter.subject === caller.subject) return run;
+    return run.trigger !== undefined && this.deps.listsProcess?.(caller, run.processId) === true ? run : undefined;
   }
 
   private async viewOf(run: ProcessRun): Promise<RunView> {
@@ -147,6 +115,6 @@ export class ProcessRuns {
         ...(holder === undefined ? {} : { changesetId: holder.id }),
       });
     }
-    return { runId: run.id, processId: run.processId, status: run.status, ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }), steps };
+    return { runId: run.id, processId: run.processId, status: run.status, ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }), ...(run.trigger === undefined ? {} : { trigger: run.trigger }), steps };
   }
 }

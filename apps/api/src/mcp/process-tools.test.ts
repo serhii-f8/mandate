@@ -43,6 +43,13 @@ describe('PRC-7 the answer that shows a run', () => {
     expect(answer.structuredContent).toMatchObject({ status: 'stopped', stop_code: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] });
   });
 
+  it('TRG-2 a run a trigger started names the trigger; a run a caller started has no such key', () => {
+    const triggered = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', trigger: 'nightly', steps: [{ id: 'found', status: 'pending' }] });
+    expect(triggered.structuredContent).toMatchObject({ trigger: 'nightly' });
+    const called = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'pending' }] });
+    expect(called.structuredContent).not.toHaveProperty('trigger');
+  });
+
   it('PRC-7 a completed run says so', () => {
     expect(text(runAnswer({ ...VIEW, status: 'completed', steps: [{ id: 'found', status: 'read_done' }] }))).toBe(`Process run ${RUN} of release.close is completed.`);
   });

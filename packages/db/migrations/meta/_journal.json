@@ -141,6 +141,13 @@
       "when": 1798319937927,
       "tag": "0019_process_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798331183120,
+      "tag": "0020_process_run_trigger",
+      "breakpoints": true
     }
   ]
 }

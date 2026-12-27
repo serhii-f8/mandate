@@ -228,7 +228,7 @@ export class ChangeSetPagesController {
     // UI-4, CS-9: the plan, each sibling marked with the same visibility check that guards its page.
     const plan = await planBlockFor(this.repository, changeset, viewer);
     // APR-5, UI-8: the process run the change-set is a step of; the link is for its starter and audit viewers.
-    const run = await runBlock({ runs: this.runs, mayViewAudit: (roles) => mayViewAudit(snapshot.configuration, roles) }, changeset, viewer);
+    const run = await runBlock({ runs: this.runs, mayViewAudit: (roles) => mayViewAudit(snapshot.configuration, roles), listsProcess: (roles, processId) => roles.some((role) => snapshot.configuration.processGrants.get(role)?.has(processId) === true) }, changeset, viewer);
     const files = await fileRows(this.fileStore, changeset.id);
     res.status(200).json(
       changesetDetail({

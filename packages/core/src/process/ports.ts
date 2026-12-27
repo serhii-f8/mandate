@@ -36,4 +36,6 @@ export interface ProcessRunRepository {
   requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'>;
   /** IDs of running runs without progress since `before`, oldest first. */
   expired(before: Date, limit: number): Promise<readonly string[]>;
+  /** TRG-3: whether a run the trigger started is still running. A firing is skipped while one is. */
+  runningOfTrigger(triggerId: string): Promise<boolean>;
 }

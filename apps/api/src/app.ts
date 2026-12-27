@@ -343,8 +343,8 @@ class AppModule {
         {
           // One run service for the process tools (PRC-7); `null` without a way to start a run's workflow.
           provide: PROCESS_RUNS,
-          inject: [PROCESS_RUN_REPOSITORY, CHANGESET_REPOSITORY, TEMPORAL],
-          useFactory: (runs: ProcessRunRepository, repository: ChangeSetRepository, temporal: TemporalHandle | null): ProcessRuns | null => {
+          inject: [PROCESS_RUN_REPOSITORY, CHANGESET_REPOSITORY, TEMPORAL, CONFIGURATION],
+          useFactory: (runs: ProcessRunRepository, repository: ChangeSetRepository, temporal: TemporalHandle | null, holder: ConfigurationHolder): ProcessRuns | null => {
             const links = overrides.processLinks ?? (temporal === null ? undefined : new TemporalProcessLinks({ client: temporal.client, taskQueue: env.taskQueue }));
             if (links === undefined) return null;
             return new ProcessRuns({
@@ -355,6 +355,16 @@ class AppModule {
               now: () => new Date(),
               onStartFailure: (runId, e) => {
                 logger.warn({ runId, err: e instanceof Error ? e.name : 'unknown' }, 'process workflow start failed');
+              },
+              // TRG-2: under the active configuration; without one, nobody but the starter sees a run.
+              listsProcess: (caller, processId) => {
+                try {
+                  const active = holder.current;
+                  return rolesOf(caller, active.policy).some((role) => active.processGrants.get(role)?.has(processId) === true);
+                } catch (e) {
+                  if (e instanceof ConfigurationUnavailableError) return false;
+                  throw e;
+                }
               },
             });
           },

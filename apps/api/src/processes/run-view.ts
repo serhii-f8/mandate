@@ -29,6 +29,8 @@ export interface RunAccess {
   readonly runs: Pick<ProcessRunRepository, 'get' | 'steps'>;
   /** Whether one of the roles has `view_audit` in the current configuration. */
   readonly mayViewAudit: (roles: readonly string[]) => boolean;
+  /** TRG-2: whether one of the roles lists the process. Absent: a triggered run is shown to audit viewers only. */
+  readonly listsProcess?: (roles: readonly string[], processId: string) => boolean;
 }
 
 export interface RunPageStep {
@@ -50,6 +52,8 @@ export interface RunPage {
   readonly status: RunStatus;
   readonly stopCode?: StopCode;
   readonly startedAt: string;
+  /** TRG-2: the trigger that started the run. */
+  readonly trigger?: string;
   readonly steps: readonly RunPageStep[];
 }
 
@@ -66,7 +70,11 @@ export interface RunBlock {
   readonly visible?: boolean;
 }
 
-const maySee = (access: RunAccess, run: ProcessRun, viewer: RunViewer): boolean => run.starter.subject === viewer.subject || access.mayViewAudit(viewer.roles);
+const maySee = (access: RunAccess, run: ProcessRun, viewer: RunViewer): boolean =>
+  run.starter.subject === viewer.subject ||
+  access.mayViewAudit(viewer.roles) ||
+  // TRG-2: a triggered run's starter is a service account; those who could start the process look after it.
+  (run.trigger !== undefined && access.listsProcess?.(viewer.roles, run.processId) === true);
 
 /** Steps whose change-set, if any, is worth naming. */
 const HOLDS_CHANGESET: readonly StepStatus[] = ['waiting', 'completed', 'stopped'];
@@ -102,6 +110,7 @@ export async function runPage(
     status: run.status,
     ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }),
     startedAt: run.createdAt.toISOString(),
+    ...(run.trigger === undefined ? {} : { trigger: run.trigger }),
     steps,
   };
 }

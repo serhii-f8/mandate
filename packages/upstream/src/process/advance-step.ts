@@ -253,6 +253,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     if (step.submit === 'auto' && changeset.status === 'prepared' && changeset.approvalRound === 0 && row.code !== looked) {
       const submitted = await autoSubmit(run, row, changeset);
       if (typeof submitted !== 'string') return submitted;
+      // TRG-2: a service account cannot confirm, and nothing executes unconfirmed. The change-set stays prepared and expires by its own rule.
+      if (submitted === 'left' && run.trigger !== undefined) return stop(run, row, 'unconfirmed_write', 'no_approval_required', changeset.id);
       await record(run, row, 'waiting', { status: 'waiting', code: looked }, { submitted: submitted === 'submitted' }, changeset.id);
     }
     return wait;
