@@ -8,6 +8,8 @@ import { judge, versionOf } from './semver-gate-lib.mjs';
 
 const REPORTS = [
   { path: 'packages/connector-sdk/api-report.d.ts', kind: 'sdk' },
+  // EXT-5: the interface an extension outside this repository writes its tests against.
+  { path: 'packages/extension-kit/api-report.d.ts', kind: 'sdk' },
   { path: 'packages/config/schema/mandate-config.v1.json', kind: 'config' },
   { path: 'packages/config/schema/mandate-preset.v1.json', kind: 'preset' },
 ];

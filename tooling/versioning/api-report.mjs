@@ -3,7 +3,7 @@
 // Copyright 2026 The Mandate Authors
 // Public API report generator (NFR-18).
 // Usage: node tooling/versioning/api-report.mjs <subject> [--check]
-// Subjects: connector-sdk, config, preset (preset document and package.json `mandate`, versioned with the SDK).
+// Subjects: connector-sdk, extension-kit, config, preset (preset document and package.json `mandate`, versioned with the SDK).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,6 +38,17 @@ const SUBJECTS = {
         throw new Error('packages/connector-sdk/dist is missing: run `pnpm --filter @mandate/connector-sdk build`');
       }
       return sdkReport(dist, version);
+    },
+  },
+  'extension-kit': {
+    file: join(root, 'packages/extension-kit/api-report.d.ts'),
+    version: () => readVersion('packages/extension-kit'),
+    generate: (version) => {
+      // The declarations keep the layout of the sources: the kit's own files and the contract helpers it re-exports.
+      const types = join(root, 'packages/extension-kit/dist/types');
+      const entry = 'extension-kit/src/index.d.ts';
+      if (!existsSync(join(types, entry))) throw new Error('packages/extension-kit/dist is missing: run `pnpm --filter @mandate/extension-kit build`');
+      return sdkReport(types, version, '@mandate/extension-kit', entry);
     },
   },
   config: {

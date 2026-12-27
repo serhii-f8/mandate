@@ -111,6 +111,22 @@ export const boundaryRules = [
     },
   },
   {
+    // The extension kit (EXT-5) bundles the loader and the OpenAPI adapter behind its own interface.
+    // Nothing else of the platform may leak into what an extension's repository installs.
+    files: ['packages/extension-kit/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            workspaceExcept(['config', 'adapters', 'connector-sdk'], 'packages/extension-kit depends on @mandate/config, @mandate/adapters and @mandate/connector-sdk only.'),
+            noMcpOutsideAdapter,
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['packages/upstream/src/**/*.ts'],
     rules: {
       'no-restricted-imports': [

@@ -96,10 +96,24 @@ describe('NFR-18 CI checks the public API reports and runs the semver gate', () 
   it('NFR-18 ci.sh checks the public API reports and runs the semver gate after build', () => {
     const code = codeLines('scripts/ci.sh');
     expect(code).toMatch(
-      /node tooling\/versioning\/api-report\.mjs connector-sdk --check && node tooling\/versioning\/api-report\.mjs config --check && node tooling\/versioning\/api-report\.mjs preset --check && node tooling\/versioning\/semver-gate\.mjs/,
+      /node tooling\/versioning\/api-report\.mjs connector-sdk --check && node tooling\/versioning\/api-report\.mjs extension-kit --check && node tooling\/versioning\/api-report\.mjs config --check && node tooling\/versioning\/api-report\.mjs preset --check && node tooling\/versioning\/semver-gate\.mjs/,
     );
     expect(code.indexOf('semver-gate.mjs')).toBeGreaterThan(code.indexOf('pnpm build'));
     expect(code.indexOf('semver-gate.mjs')).toBeLessThan(code.indexOf('pnpm test\n'));
+  });
+  it('EXT-5 ci.sh proves a preset outside the repository after the build, and the release workflow is started by hand and publishes only when asked', () => {
+    const code = codeLines('scripts/ci.sh');
+    expect(code).toMatch(/\bbash tooling\/extension-kit\/outside\.sh\b/);
+    expect(code.indexOf('outside.sh')).toBeGreaterThan(code.indexOf('pnpm build'));
+    const release = parse(read('.github/workflows/release.yml')) as {
+      on: Record<string, { inputs?: Record<string, { default?: unknown }> }>;
+      jobs: Record<string, { steps: { name?: string; if?: string; run?: string }[] }>;
+    };
+    expect(Object.keys(release.on)).toEqual(['workflow_dispatch']);
+    expect(release.on.workflow_dispatch?.inputs?.publish?.default).toBe(false);
+    const publishing = (release.jobs.release?.steps ?? []).filter((s) => /\bpublish\b/.test(s.run ?? '') && !(s.run ?? '').includes('--dry-run'));
+    expect(publishing.map((s) => s.if)).toEqual(['${{ inputs.publish }}']);
+    expect(publishing[0]?.run).toMatch(/connector-sdk publish[^\n]*\n[^\n]*extension-kit publish/);
   });
   it('NFR-18 job ci checks out the full history so the merge base resolves', () => {
     const wf = parse(read('.github/workflows/ci.yml')) as { jobs: Record<string, { steps: { uses?: string; with?: Record<string, unknown> }[] }> };

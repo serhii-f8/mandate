@@ -6,8 +6,8 @@ import { join, posix } from 'node:path';
 import { toJSONSchema } from 'zod';
 
 /** Header line of the connector SDK report; `versionOf` in the semver gate reads it back. */
-export function sdkHeader(version) {
-  return `// @mandate/connector-sdk ${version} public API report — generated, do not edit`;
+export function sdkHeader(version, name = '@mandate/connector-sdk') {
+  return `// ${name} ${version} public API report — generated, do not edit`;
 }
 
 /** Removes block and line comments and sourceMappingURL lines from a declaration file. */
@@ -67,9 +67,9 @@ function resolveDeclaration(fromRel, spec) {
 }
 
 /** Report of every declaration file reachable from `index.d.ts` in `distDir`. */
-export function sdkReport(distDir, version) {
+export function sdkReport(distDir, version, name = '@mandate/connector-sdk', entry = 'index.d.ts') {
   const seen = new Map();
-  const queue = ['index.d.ts'];
+  const queue = [entry];
   while (queue.length > 0) {
     const rel = queue.shift();
     if (seen.has(rel)) continue;
@@ -81,7 +81,7 @@ export function sdkReport(distDir, version) {
     for (const spec of relativeImports(stripComments(text))) queue.push(resolveDeclaration(rel, spec));
   }
   const body = [...seen.keys()].sort().map((rel) => `// file: ${rel}\n${seen.get(rel)}`);
-  return `${[sdkHeader(version), ...body].join('\n\n')}\n`;
+  return `${[sdkHeader(version, name), ...body].join('\n\n')}\n`;
 }
 
 /** Minimal unified-like line diff; empty string when the inputs are equal. */
@@ -114,7 +114,7 @@ export function diffReport(a, b) {
 /** Version carried by a report: the SDK header line or the config schema's version key; undefined when absent. */
 export function headerVersion(report) {
   const m =
-    /^\/\/ @mandate\/connector-sdk (\S+) public API report/m.exec(report) ??
+    /^\/\/ @mandate\/(?:connector-sdk|extension-kit) (\S+) public API report/m.exec(report) ??
     /^\s*"x-mandate-schema-version": "([^"]+)"/m.exec(report) ??
     /^\s*"x-mandate-sdk-version": "([^"]+)"/m.exec(report);
   return m ? m[1] : undefined;

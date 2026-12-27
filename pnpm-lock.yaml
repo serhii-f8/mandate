@@ -389,6 +389,28 @@ importers:
         specifier: 0.31.11
         version: 0.31.11
 
+  packages/extension-kit:
+    dependencies:
+      '@mandate/connector-sdk':
+        specifier: workspace:*
+        version: link:../connector-sdk
+      '@seriousme/openapi-schema-validator':
+        specifier: 2.12.0
+        version: 2.12.0
+    devDependencies:
+      '@mandate/adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@mandate/config':
+        specifier: workspace:*
+        version: link:../config
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
   packages/temporal:
     dependencies:
       '@mandate/core':

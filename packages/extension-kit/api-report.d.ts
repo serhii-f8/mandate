@@ -1,0 +1,152 @@
+// @mandate/extension-kit 1.5.0 public API report — generated, do not edit
+
+// file: extension-kit/src/index.d.ts
+export { contractRead, contractWrite, presetConnectionYaml, recordingsFreeOf, replayRecordings, type ContractBinding, type RecordedExchange, } from '../../testing/src/preset-contract.js';
+export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
+export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
+export { EXTENSION_KIT_VERSION } from './version.js';
+
+// file: extension-kit/src/load-preset.d.ts
+import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
+import { type ContractBinding } from '../../testing/src/preset-contract.js';
+export interface LoadPresetInput {
+    readonly presetDir: string;
+    readonly baseUrl: string;
+    readonly connectionId?: string;
+    readonly operationPrefix?: string;
+    readonly extraYaml?: string;
+}
+export interface KitIssue {
+    readonly file: string;
+    readonly path: string;
+    readonly message: string;
+    readonly line?: number;
+    readonly column?: number;
+}
+export interface KitOperation {
+    readonly id: string;
+    readonly risk: string;
+    readonly title?: string;
+    readonly description: string;
+    readonly manifest?: Readonly<Record<string, unknown>>;
+    readonly files?: readonly Readonly<Record<string, unknown>>[];
+}
+export type KitAdapter = ReadAdapter & RecordWriteAdapter & CodeAdapter;
+export interface KitPreset {
+    readonly package: string;
+    readonly version: string;
+    readonly integrity?: string;
+    readonly hasCode: boolean;
+    readonly operations: readonly KitOperation[];
+    readonly processes: readonly string[];
+    readonly reports: readonly string[];
+    readonly settings: ConnectionSettings;
+    readonly adapter: KitAdapter;
+    readonly connectionTest?: {
+        readonly operation: string;
+        readonly args: Readonly<Record<string, unknown>>;
+    };
+    binding(operationId: string): ContractBinding;
+    codeOperation(operationId: string): CodeOperation | undefined;
+    validate(operationId: string, args: unknown): boolean;
+}
+export type LoadPresetResult = {
+    readonly ok: true;
+    readonly preset: KitPreset;
+} | {
+    readonly ok: false;
+    readonly issues: readonly KitIssue[];
+};
+export declare function loadPreset(input: LoadPresetInput): Promise<LoadPresetResult>;
+
+// file: extension-kit/src/version.d.ts
+export declare const EXTENSION_KIT_VERSION = "1.5.0";
+
+// file: testing/src/fake-upstream.d.ts
+export interface RecordedRequest {
+    method: string;
+    path: string;
+    query: URLSearchParams;
+    headers: Record<string, string>;
+    body: string;
+    rawBody: Uint8Array;
+}
+export interface FakeResponse {
+    status: number;
+    headers?: Record<string, string>;
+    body?: unknown;
+    delayMs?: number;
+}
+export type FakeHandler = (req: RecordedRequest) => FakeResponse;
+export interface FakeUpstream {
+    url: string;
+    port: number;
+    requests: RecordedRequest[];
+    readonly maxInFlight: number;
+    route(method: string, path: string, handler: FakeHandler): void;
+    routeMatch(method: string, pattern: RegExp, handler: FakeHandler): void;
+    close(): Promise<void>;
+}
+export declare function startFakeUpstream(opts?: {
+    readonly host?: string;
+    readonly port?: number;
+}): Promise<FakeUpstream>;
+
+// file: testing/src/preset-contract.d.ts
+import { type CodeAdapter, type CodeArgs, type CodeOperation, type ConnectionSettings, type CredentialSource, type ReadAdapter, type ReadOutcome, type RecordOutcome, type RecordWriteAdapter, type ResponseMapping, type UpstreamMapping, type WriteFailure, type WriteRecord } from '@mandate/connector-sdk';
+import type { FakeUpstream, RecordedRequest } from './fake-upstream.js';
+export interface RecordedExchange {
+    readonly request: {
+        readonly method: string;
+        readonly path: string;
+        readonly query?: Readonly<Record<string, string>>;
+        readonly body?: unknown;
+    };
+    readonly response: {
+        readonly status: number;
+        readonly body?: unknown;
+    };
+}
+export type ContractBinding = {
+    readonly kind: 'http';
+    readonly mapping: UpstreamMapping;
+} | {
+    readonly kind: 'code';
+    readonly name: string;
+    readonly response: ResponseMapping;
+};
+export declare function presetConnectionYaml(input: {
+    presetId: string;
+    package: string;
+    version?: string;
+    connectionId: string;
+    adapter?: 'openapi' | 'mcp';
+    baseUrl: string;
+    credentialRef?: string;
+    operationPrefix?: string;
+    extra?: string;
+}): string;
+export declare function replayRecordings(fake: FakeUpstream, dir: string, options?: {
+    basePath?: string;
+}): Promise<{
+    readonly unexpected: readonly RecordedRequest[];
+    assertAllUsed(): void;
+}>;
+export declare function contractRead(input: {
+    adapter: ReadAdapter & CodeAdapter;
+    connection: ConnectionSettings;
+    binding: ContractBinding;
+    codeOperation?: CodeOperation | undefined;
+    args: CodeArgs;
+    credential?: CredentialSource | undefined;
+}): Promise<ReadOutcome>;
+export declare function contractWrite(input: {
+    adapter: RecordWriteAdapter & CodeAdapter;
+    connection: ConnectionSettings;
+    binding: ContractBinding;
+    codeOperation?: CodeOperation | undefined;
+    records: readonly WriteRecord[];
+    args: CodeArgs;
+    credential?: CredentialSource | undefined;
+}): Promise<readonly RecordOutcome[] | WriteFailure>;
+export declare function recordingsFreeOf(dir: string, secrets: readonly string[]): Promise<void>;

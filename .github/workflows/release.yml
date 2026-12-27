@@ -1,0 +1,55 @@
+# Publishes the two packages an extension outside this repository installs (EXT-6):
+# @mandate/connector-sdk and @mandate/extension-kit. Nothing else of the platform is published.
+#
+# Started by hand only. It is a dry run unless "publish" is ticked: the dry run builds, runs the
+# outside-the-repository proof and packs, and publishes nothing.
+name: Release extension packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the npm registry (leave unticked for a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: connector SDK and extension kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # npm provenance: the registry records which workflow run built the package.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: The public API reports are current
+        run: node tooling/versioning/api-report.mjs connector-sdk --check && node tooling/versioning/api-report.mjs extension-kit --check
+      - name: A preset is written and accepted outside the repository (EXT-5)
+        run: bash tooling/extension-kit/outside.sh
+      - name: Dry run
+        if: ${{ !inputs.publish }}
+        run: |
+          pnpm --filter @mandate/connector-sdk publish --dry-run --no-git-checks
+          pnpm --filter @mandate/extension-kit publish --dry-run --no-git-checks
+      - name: Publish
+        if: ${{ inputs.publish }}
+        # The SDK first: the kit depends on it at the same version.
+        run: |
+          pnpm --filter @mandate/connector-sdk publish --no-git-checks --provenance
+          pnpm --filter @mandate/extension-kit publish --no-git-checks --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

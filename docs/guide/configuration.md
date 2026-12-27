@@ -34,7 +34,8 @@ production values see [Production hardening](production.md).
 | `roles` | list | none | Grants, limits and approval rules |
 | `role_mapping` | list | none | Keycloak group to roles |
 | `service_accounts` | list | none | OAuth clients that call as a role |
-| `presets` | list | none | Preset packages that supply operations |
+| `presets` | list | none | Preset packages that supply operations, processes and reports |
+| `presets_require_integrity` | boolean | `false` | Since 1.5.0. When `true`, every entry of `presets` must carry `integrity` |
 | `notifications` | list | none | E-mail and webhook targets |
 | `overrides` | list | none | Tool name, texts and enabling of an operation |
 | `changesets` | object | see below | Change-set lifecycle |
@@ -440,8 +441,11 @@ See [Service accounts](service-accounts.md).
 | `id` | id | required | |
 | `package` | string | required | 1-214 characters |
 | `version` | string | none | Semver range, up to 64 characters |
+| `integrity` | string | none | Since 1.5.0. `sha256-` and 44 base64 characters: the content hash of the installed package. A package whose content gives another hash is refused with `preset_integrity_mismatch`. Required when `presets_require_integrity` is `true` |
+| `bind` | map of slot to connection ID | none | Since 1.5.0. For a package that carries processes or reports: the connection each of its slots calls |
+| `id_prefix` | string | none | Since 1.5.0. `^[a-z][a-z0-9_]{0,30}$`. Put before the IDs of the package's processes and reports, as `<prefix>.<id>` |
 
-See [Presets](presets.md).
+`mandate preset inspect <package>` prints the hash to write as `integrity`. See [Presets](presets.md).
 
 ### `notifications`
 

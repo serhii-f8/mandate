@@ -17,8 +17,8 @@ export function versionOf(report, kind) {
 }
 
 const VERSION_LINES = [
-  /^\/\/ @mandate\/connector-sdk \S+ public API report/,
-  /^export declare const CONNECTOR_SDK_VERSION = ".*";?$/,
+  /^\/\/ @mandate\/(?:connector-sdk|extension-kit) \S+ public API report/,
+  /^export declare const (?:CONNECTOR_SDK|EXTENSION_KIT)_VERSION = ".*";?$/,
   /^\s*"x-mandate-(schema|sdk)-version":/,
 ];
 
