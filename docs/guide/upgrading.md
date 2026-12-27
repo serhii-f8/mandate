@@ -83,6 +83,21 @@ change-sets; it runs on start and does not touch existing rows. A change-set wor
 running during the upgrade is not affected: the one new command of `changesetWorkflow` is behind a
 patch and is reached only by a change-set that is a step of a run.
 
+Also new and optional in 1.5.0, each inert until the configuration uses it:
+
+- `wait` and `wait_until` on a process step, and `triggers` on a process, which starts it on a
+  schedule as a declared service account ([Processes](processes.md)). Migrations `0020` and `0021`
+  add `process_run.trigger` and its index.
+- `reports`, the role key `reports` and `rate_limits.reports_user_per_minute`
+  ([Reports](reports.md)). A report stores nothing, so it has no migration.
+- `integrity`, `bind` and `id_prefix` on a `presets` entry, and `presets_require_integrity`
+  ([Extension packages](extension-packages.md)). A configuration without a pin loads as before.
+  Set `presets_require_integrity` only after every `presets` entry has its `integrity`; until then
+  the configuration is refused.
+
+The trusted pages changed in look, not in address: every page names the signed-in user, and the
+page of a process run follows a running run.
+
 ## Upgrading to 1.4.0
 
 1.4.0 is additive: the configuration schema and the connector SDK are 1.4.0, and a

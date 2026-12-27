@@ -4,6 +4,13 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
+## 1.5.0
+
+Additive release: the configuration schema, the connector SDK and the new extension kit are 1.5.0.
+It adds processes, schedule triggers, reports and extension packages, and two tracker presets (GitLab issues, OpenProject work packages).
+One configuration no longer loads: an operation whose tool name is exactly `get_process_run` or
+`cancel_process_run`. See [Upgrading](docs/guide/upgrading.md#upgrading-to-150).
+
 ### Added
 
 - An extension kit for AI coding agents: the binding preset standards `docs/conventions/presets.md` (rules `PSET-1` to `PSET-13`), the skills `write-preset` and `review-preset` in `.claude/skills/`, and `pnpm preset:check <preset-dir>`, which accepts a preset only when the mechanical rules hold, nothing outside the package changed, its own gates pass and `mandate validate` accepts it. No behaviour of the server and no versioned interface changes (NFR-19, ADR 0077). Guide: [Extending Mandate with a coding agent](docs/guide/extending-with-agents.md).
