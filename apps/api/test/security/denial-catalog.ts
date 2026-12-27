@@ -12,7 +12,7 @@ export interface DenialPath {
   readonly requirement:
     | 'MCP-3' | 'POL-1' | 'POL-2' | 'POL-3' | 'POL-4' | 'POL-5' | 'POL-6' | 'POL-7' | 'POL-8' | 'SEC-10'
     // Sections 5.13 to 5.16: processes, triggers, reports, extension packages.
-    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'PRC-13' | 'UI-11' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-1' | 'EXT-2' | 'EXT-3';
+    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'PRC-13' | 'UI-11' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'RPT-7' | 'EXT-1' | 'EXT-2' | 'EXT-3';
   readonly code: string;
   readonly surface: 'mcp' | 'page' | 'worker' | 'cli' | 'loader';
   readonly test: { readonly file: string; readonly title: string };
@@ -72,6 +72,12 @@ export const DENIAL_PATHS: readonly DenialPath[] = [
   { id: 'RPT-5/invalid_arguments', requirement: 'RPT-5', code: 'invalid_arguments', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 a view without an input that a where names is refused invalid_arguments before anything is read, not answered with zero' } },
   { id: 'RPT-5/rate_limited', requirement: 'RPT-5', code: 'rate_limited', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 POL-4 each source counts against calls_per_minute; over the limit the report is rate_limited and nothing is read' } },
   { id: 'RPT-5/unavailable', requirement: 'RPT-5', code: 'unavailable', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 a rate counter that is down fails the report as unavailable' } },
+  // RPT-7: a report over the installation's own record.
+  { id: 'RPT-7/not_listed', requirement: 'RPT-7', code: 'not_found', surface: 'page', test: { file: 'apps/api/test/e2e/reports-activity.e2e.test.ts', title: 'RPT-7 SEC-1 a viewer whose role lists the report but may not view the audit log gets what an unknown report gets, on every route' } },
+  { id: 'RPT-7/not_a_tool', requirement: 'RPT-7', code: 'unknown_tool', surface: 'mcp', test: { file: 'apps/api/test/e2e/reports-activity.e2e.test.ts', title: 'RPT-6 RPT-7 MCP-2 the report is no tool: not listed and not callable, for the viewer of the audit log too' } },
+  { id: 'RPT-7/audit_view_required', requirement: 'RPT-7', code: 'policy_denied/audit_view_required', surface: 'page', test: { file: 'packages/upstream/src/report/run-report-activity.test.ts', title: 'RPT-7 SEC-1 a viewer whose role lists the report but may not view the audit log is refused before anything is read or decided' } },
+  { id: 'RPT-7/invalid_arguments', requirement: 'RPT-7', code: 'invalid_arguments', surface: 'page', test: { file: 'apps/api/test/e2e/reports-activity.e2e.test.ts', title: 'RPT-7 a window that is no window is 400 invalid_input for its source, and nothing is shown' } },
+  { id: 'RPT-7/unavailable', requirement: 'RPT-7', code: 'unavailable', surface: 'page', test: { file: 'packages/upstream/src/report/run-report-activity.test.ts', title: 'RPT-7 AUD-1 a record that cannot be read answers unavailable, never numbers: no reader given, or one that throws' } },
   { id: 'RPT-2/unknown_report', requirement: 'RPT-2', code: 'unknown_report', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 an unknown report is denied as unknown_report' } },
   { id: 'RPT-2/no_grant', requirement: 'RPT-2', code: 'no_grant', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that grants the operations but does not list the report is denied no_grant' } },
   { id: 'RPT-2/operation_not_granted', requirement: 'RPT-2', code: 'operation_not_granted', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied operation_not_granted, and the operation is named' } },

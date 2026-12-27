@@ -33,7 +33,7 @@ import {
 import { parseTemporalKeys, TemporalExecutor, TemporalProcessLinks, TemporalWorkflowStarter } from '@mandate/temporal';
 import { ProcessRuns, type ProcessRunsDeps } from './processes/process-runs.js';
 import type { Client, Connection } from '@temporalio/client';
-import { createDb, DrizzleAuditLog, parseMasterKeys, PostgresAuditReader, PostgresChangeSetRepository, PostgresCredentialVault, PostgresFileStore, PostgresProcessRunRepository, PostgresRateCounter, PostgresSessionStore, PostgresTaskRepository, type Database } from '@mandate/db';
+import { createActivityRecords, createDb, DrizzleAuditLog, parseMasterKeys, PostgresAuditReader, PostgresChangeSetRepository, PostgresCredentialVault, PostgresFileStore, PostgresProcessRunRepository, PostgresRateCounter, PostgresSessionStore, PostgresTaskRepository, type Database } from '@mandate/db';
 import { createBearerGate } from './auth/bearer-gate.js';
 import { createJwtVerifier } from './auth/jwt-verifier.js';
 import { ProtectedResourceController } from './auth/protected-resource.controller.js';
@@ -399,13 +399,15 @@ class AppModule {
         {
           // RPT-5: a report reads as its viewer through the adapter the tools use; nothing it reads is stored.
           provide: REPORT_RUNNER,
-          inject: [AUDIT_LOG, CREDENTIAL_VAULT, RATE_COUNTER],
-          useFactory: (audit: AuditLog, vault: CredentialVault, rateCounter: RateCounter): ReportRunner => ({
+          inject: [AUDIT_LOG, CREDENTIAL_VAULT, RATE_COUNTER, DATABASE],
+          useFactory: (audit: AuditLog, vault: CredentialVault, rateCounter: RateCounter, database: Database): ReportRunner => ({
             run: (input) =>
               runReport(
                 {
                   audit,
                   rateCounter,
+                  // RPT-7: the installation's own record, for a viewer of the audit log.
+                  activity: createActivityRecords(database),
                   readerFor: (current, correlationId) =>
                     createUpstreamReader({
                       configuration: current,

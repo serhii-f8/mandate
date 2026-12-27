@@ -8,16 +8,27 @@
  */
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 import type { LoadedConfiguration } from '@mandate/config';
-import { rolesOf, type Caller, type ReportBlockResult, type ReportDefinition, type ReportResult } from '@mandate/core';
+import { rolesOf, usesActivity, type Caller, type ReportBlockResult, type ReportDefinition, type ReportResult } from '@mandate/core';
 import type { RunReportOutcome } from '@mandate/upstream';
 
-/** The reports a role of the caller lists (RPT-2); what `tools/list` shows and a call may name (MCP-2). */
-export function listedReports(configuration: Pick<LoadedConfiguration, 'reports' | 'reportGrants' | 'policy'>, caller: Pick<Caller, 'subject' | 'groups'>): ReportDefinition[] {
+/**
+ * The reports a role of the caller lists (RPT-2): what the page or `tools/list` shows and what a
+ * view or a call may name (MCP-2). A report over the installation's own record (RPT-7) is shown on
+ * the page to a caller who may view the audit log and to nobody else, and is never a tool: who did
+ * what does not enter a model's context. Where it is not shown it is as if it were not declared.
+ */
+export function listedReports(
+  configuration: Pick<LoadedConfiguration, 'reports' | 'reportGrants' | 'policy' | 'auditViewers'>,
+  caller: Pick<Caller, 'subject' | 'groups'>,
+  where: 'page' | 'tool',
+): ReportDefinition[] {
+  const roles = rolesOf(caller, configuration.policy);
   const listed = new Set<string>();
-  for (const role of rolesOf(caller, configuration.policy)) {
+  for (const role of roles) {
     for (const id of configuration.reportGrants.get(role) ?? []) listed.add(id);
   }
-  return [...configuration.reports.values()].filter((definition) => listed.has(definition.id));
+  const record = where === 'page' && roles.some((role) => configuration.auditViewers.has(role));
+  return [...configuration.reports.values()].filter((definition) => listed.has(definition.id) && (record || !usesActivity(definition)));
 }
 
 /** A report as a tool: its ID is its name. It only reads. Linked to the report widget when its bundle is present (MCP-5, MCP-6). */

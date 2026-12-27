@@ -159,7 +159,7 @@ function callableProcesses(deps: PipelineDeps, configuration: LoadedConfiguratio
 
 /** The reports a role of the caller lists (RPT-2); none without the report service (fail closed). */
 function callableReports(deps: PipelineDeps, configuration: LoadedConfiguration, caller: Caller): ReportDefinition[] {
-  return deps.reports === undefined ? [] : listedReports(configuration, caller);
+  return deps.reports === undefined ? [] : listedReports(configuration, caller, 'tool');
 }
 
 export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promise<Tool[]> {

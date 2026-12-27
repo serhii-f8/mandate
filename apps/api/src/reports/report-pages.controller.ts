@@ -5,7 +5,8 @@
  * shown the reports a role of theirs lists, and an unlisted, an unknown and a malformed ID get the
  * same 404. Computing a report is a POST with the CSRF check, so its input is never in an address
  * (SEC-3), and it runs by the path of the report tool: the same decision rows, the same per-user
- * endpoint limit, the same answer. Nothing a report reads is stored.
+ * endpoint limit, the same answer. Nothing a report reads is stored. A report over the
+ * installation's own record (RPT-7) is listed and answered only for a viewer of the audit log.
  */
 import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Inject, Param, Post, Req, Res } from '@nestjs/common';
@@ -51,14 +52,14 @@ export class ReportPagesController {
   /** The report when a role of the caller lists it; undefined for an unlisted, unknown or malformed ID alike. */
   private listed(configuration: LoadedConfiguration, caller: Caller, id: string): ReportDefinition | undefined {
     if (id.length > 128 || !REPORT_ID.test(id)) return undefined;
-    return listedReports(configuration, caller).find((definition) => definition.id === id);
+    return listedReports(configuration, caller, 'page').find((definition) => definition.id === id);
   }
 
   @Get()
   @PageAccess()
   list(@Req() req: PageRequest, @Res() res: Response): void {
     pageAnswer(req, res);
-    res.status(200).json({ reports: listedReports(this.configuration.current, this.caller(req)).map(described) });
+    res.status(200).json({ reports: listedReports(this.configuration.current, this.caller(req), 'page').map(described) });
   }
 
   @Get(':id')

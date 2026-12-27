@@ -128,6 +128,10 @@ describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16
     expect(missing(['RPT-4', 'RPT-5'], Object.keys(REPORT_CODES))).toEqual([]);
   });
 
+  it('SEC-11 RPT-7 every refusal of a report over the installation\'s own record has an entry', () => {
+    expect(missing(['RPT-7'], ['not_found', 'unknown_tool', 'policy_denied/audit_view_required', 'invalid_arguments', 'unavailable'])).toEqual([]);
+  });
+
   it('SEC-11 RPT-2 every reason a report view is denied for has an entry', () => {
     expect(missing(['RPT-2'], Object.keys(REPORT_VIEW_REASONS))).toEqual([]);
   });
