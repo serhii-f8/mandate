@@ -9,7 +9,8 @@
 #                       trigger as the service account, after an audited allow decision (TRG-2, TRG-3);
 #   run-visible         alice (her role lists the process) sees the run and its page; bob does not (TRG-2);
 #   wait-step           the run waits at its wait step and goes on after its time, not before (PRC-11);
-#   write-submitted     the write step is a change-set of the service account, submitted for approval;
+#   write-submitted     the write step is a change-set of the service account, submitted for approval
+#                       and shown to the approver, not to those who merely see the run;
 #                       nothing is written to Gitea before the approval (TRG-2, PRC-6);
 #   firing-skipped      a firing while the run still runs starts no second run and is audited (TRG-3);
 #   run-completed       dave approves; the change-set executes, the run completes, Gitea has the labels;
@@ -239,6 +240,17 @@ poll_sql() {
     sleep 3
   done
 }
+# The change-set of a triggered run is the service account's: alice sees the run, not the change-set,
+# so its status is read from the database. Polls every 2 s for at most $3 s; leaves it in POLL_STATUS.
+poll_cs_db() {
+  local deadline=$((SECONDS + $3))
+  while :; do
+    POLL_STATUS="$(psql_q "select status from change_set where id = '$1'" 2>/dev/null || true)"
+    [[ "$POLL_STATUS" =~ $2 ]] && return 0
+    ((SECONDS >= deadline)) && return 1
+    sleep 2
+  done
+}
 diagnose() { compose logs --no-color worker api | grep -iE 'trigger|schedule|process|error|warn' | tail -30 | cut -c1-500; }
 
 # ---- gitea-credential ------------------------------------------------------------------------------
@@ -288,7 +300,7 @@ fi
 cs=""
 if poll_run "$run" "r.steps[2]?.changeset_id" 240; then
   cs="$(json "$RUN" '.structuredContent.steps[2].changeset_id')"
-  poll_cs "$cs" '^(pending_approval|failed|cancelled|expired)$' 180 || true
+  poll_cs_db "$cs" '^(pending_approval|failed|cancelled|expired)$' 180 || true
 fi
 waited="$(psql_q "select string_agg(details->>'status', ',' order by seq) || '|' || floor(extract(epoch from max(ts) - min(ts))) from audit_event where correlation_id = '$cid' and action = 'process.step' and details->>'step' = 'settle'")"
 wait_statuses="${waited%%|*}"
@@ -298,11 +310,14 @@ if [[ "$wait_statuses" == "waiting,completed" && "$wait_seconds" =~ ^[0-9]+$ ]] 
 else
   fail wait-step "step settle: '$wait_statuses' after '$wait_seconds' s; run: ${RUN:0:500}"; diagnose
 fi
-targets="$(json "${POLL:-}" '.structuredContent.items.map((i)=>Number(i.targetId)).sort((a,b)=>a-b).join(" ")')"
-hash="$(json "${POLL:-}" '.structuredContent.changeset.hash')"
+dave="$(page_login dave 2>&1)" || { fail write-submitted "page login: $dave"; result; }
+view="$(page_api "$dave" changeset "${cs:-none}" 2>&1 || true)"
+targets="$(json "$view" '.body.stats.included')"
+hash="$(json "$view" '.body.hash')"
+alice_cs="$(json "$(user_mcp alice get_changeset "{\"changeset_id\":\"${cs:-none}\"}")" '.structuredContent.changeset.id')"
 requester="$(psql_q "select requester from change_set where id = '${cs:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
-if [[ -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == "$ISSUES" && "$requester" == "$BOT" && "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
-  pass write-submitted "step defer: change-set $cs of $requester is $POLL_STATUS (targets $targets, hash $hash) without anybody submitting it; Gitea unchanged"
+if [[ -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == 5 && "$hash" =~ ^[0-9a-f]{64}$ && "$requester" == "$BOT" && -z "$alice_cs" && "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
+  pass write-submitted "step defer: change-set $cs of $requester is $POLL_STATUS ($targets items on dave's approval page, hash $hash) without anybody submitting it; alice, who sees the run, is not shown the account's change-set; Gitea unchanged"
 else
   fail write-submitted "change-set '$cs' status '${POLL_STATUS:-}' targets '$targets' requester '$requester'; run: ${RUN:0:500}; Gitea $(gitea_labels "$ISSUES")"; diagnose; result
 fi
@@ -318,12 +333,11 @@ else
 fi
 
 # ---- run-completed (PRC-6, PRC-7) ------------------------------------------------------------------
-dave="$(page_login dave 2>&1)" || { fail run-completed "page login: $dave"; result; }
 view="$(page_api "$dave" changeset "$cs" 2>&1 || true)"
 approve_hash="$(json "$view" '.body.hash')"
 approve_count="$(json "$view" '.body.stats.included')"
 approve="$(page_api "$dave" decide "$cs" approve "${approve_hash:-x}" "${approve_count:-0}" 2>&1 || true)"
-poll_cs "$cs" "$TERMINAL" 300 || true
+poll_cs_db "$cs" "$TERMINAL" 300 || true
 poll_run "$run" "r.status !== 'running'" 120 || true
 labels="$(gitea_labels "$ISSUES")"
 if [[ "$approve_hash" == "$hash" && "$approve_count" == 5 && "$(json "$approve" '.status')" == 200 && "$POLL_STATUS" == completed &&
