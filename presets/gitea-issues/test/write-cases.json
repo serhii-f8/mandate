@@ -25,9 +25,51 @@
     ]
   },
   {
+    "name": "close-milestone",
+    "steps": [
+      { "method": "GET", "path": "/repos/acme/website/milestones/2" },
+      { "method": "PATCH", "path": "/repos/acme/website/milestones/2", "body": { "state": "closed" } }
+    ]
+  },
+  {
+    "name": "rollback-milestone-open-before",
+    "setup": [
+      { "method": "PATCH", "path": "/repos/acme/website/milestones/2", "body": { "state": "closed" } }
+    ],
+    "steps": [
+      { "method": "GET", "path": "/repos/acme/website/milestones/2" },
+      { "method": "PATCH", "path": "/repos/acme/website/milestones/2", "body": { "state": "open" } }
+    ]
+  },
+  {
+    "name": "rollback-milestone-closed-before",
+    "setup": [
+      { "method": "PATCH", "path": "/repos/acme/website/milestones/1", "body": { "state": "closed" } }
+    ],
+    "steps": [
+      { "method": "GET", "path": "/repos/acme/website/milestones/1" },
+      { "method": "PATCH", "path": "/repos/acme/website/milestones/1", "body": { "state": "closed" } }
+    ]
+  },
+  {
+    "name": "close-milestone-other-repository",
+    "steps": [
+      { "method": "GET", "path": "/repos/acme/website/milestones/3" }
+    ]
+  },
+  {
     "name": "comment-30",
     "steps": [
       { "method": "POST", "path": "/repos/acme/website/issues/30/comments", "body": { "body": "Recorded comment" } }
+    ]
+  },
+  {
+    "name": "set-labels-duplicate-name",
+    "setup": [
+      { "method": "POST", "path": "/repos/acme/website/labels", "body": { "name": "bug", "color": "#ee0701" } }
+    ],
+    "steps": [
+      { "method": "GET", "path": "/repos/acme/website/labels", "query": { "page": "1", "limit": "50" } }
     ]
   }
 ]

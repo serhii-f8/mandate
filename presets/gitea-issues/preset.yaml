@@ -1,9 +1,12 @@
-# Gitea issues preset 1.1.0 (CONN-8, PRC-5, OPS-2, OPS-3, OPS-5, OPS-6; design phase-9-mcp-upstream-gitea,
-# ADR 0051 items 25-27). Bind it to an openapi connection whose base_url ends in /api/v1, for example
+# Gitea issues preset 2.0.0 (CONN-8, PRC-5, OPS-2, OPS-3, OPS-5, OPS-6), written to the operation
+# profile for tracker presets (docs/conventions/tracker-profile.md, ADR 0078, ADR 0087).
+# Bind it to an openapi connection whose base_url ends in /api/v1, for example
 #   base_url: http://gitea-sandbox:3000/api/v1
 # The credential is a bearer token (the bare 40-hex access token, scope write:issue).
-# The reads and the label writer are code (dist/index.js): the issue list is a root array, labels
-# arrive as objects but are compared as names, and Gitea drops unknown label names silently.
+# Every operation is code (dist/index.js): the profile's `scope` is two path segments of Gitea's
+# API, its `id` and `open` are Gitea's `number` and `state` under other names and types, and a
+# mapping can neither split an argument nor rename or translate a value. The README says so per
+# operation.
 # There is no `test:`: a preset cannot know a repository, so the connection names its own test.
 version: 1
 adapter: openapi
@@ -14,122 +17,135 @@ operations:
     risk: read
     title: Search issues
     description: >-
-      List issues (no pull requests) of one repository, newest first, optionally by state,
-      label names (any of them) or a search text. Returns only the requested fields, at most
-      50 per page.
+      List issues (no pull requests) of one repository, newest first, open and closed unless
+      `open` or `state` says otherwise, optionally by label names (an issue must have all of
+      them), by the title of a milestone or by a search text. Returns only the requested fields,
+      at most 50 per page.
     input_schema:
       type: object
       properties:
-        owner: &owner
+        scope: &scope
           type: string
-          pattern: '^[A-Za-z0-9_.-]{1,100}$'
-          description: The repository owner (user or organisation), exact and case-sensitive.
-        repo: &repo
-          type: string
-          pattern: '^[A-Za-z0-9_.-]{1,100}$'
-          description: The repository name, exact and case-sensitive.
-        fields: &fields
+          maxLength: 201
+          # Exactly owner/repo, each part a name of Gitea; neither part may be `.` or `..`.
+          pattern: '^(?!\.{1,2}/)[A-Za-z0-9_.-]{1,100}/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$'
+          description: The repository as owner/repo (for example "acme/website"), exact and case-sensitive.
+        fields:
           type: array
           minItems: 1
           uniqueItems: true
           description: Issue fields to return.
           items:
             type: string
-            enum: [number, title, state, labels, owner, repo, updated_at]
-        state:
+            enum: [id, title, state, open, labels, milestone, assignees, updated_at, url, scope]
+        open: &open
+          type: boolean
+          description: true for the open ones only, false for the closed ones only. Without it, both.
+        state: &state_filter
           type: string
           enum: [open, closed, all]
-          default: open
-          description: Issue state (default open).
+          description: >-
+            Gitea's own state filter; `open` says the same for every tracker. A state that
+            contradicts `open` is refused, and so is `all` together with `open`.
         labels:
           type: array
           maxItems: 10
           uniqueItems: true
-          description: Label names; an issue matches when it has any of them.
+          description: Label names (exact, case-sensitive); an issue matches when it has all of them. A name that is no label of the repository finds nothing.
           items: &label
             type: string
             minLength: 1
             maxLength: 50
             # No commas (the list is sent comma-joined) and no control characters.
             pattern: '^[^,\x00-\x1f\x7f]{1,50}$'
+        milestone:
+          type: string
+          minLength: 1
+          maxLength: 255
+          # No commas (Gitea reads a comma-joined list) and no control characters.
+          pattern: '^[^,\x00-\x1f\x7f]+$'
+          description: The exact title of a milestone, for example "1.0". A value that is no milestone's title finds nothing; a title that two milestones have fails the search.
         q:
           type: string
           minLength: 1
           maxLength: 255
-          description: Search text matched against issue titles and bodies.
-        page:
+          # One line, no control characters.
+          pattern: '^[^\x00-\x1f\x7f]+$'
+          description: Search text matched against issue titles and bodies, one line.
+        page: &page
           type: integer
           minimum: 1
-          default: 1
           description: Page number, starting at 1 (default 1).
-        limit:
+        page_size:
           type: integer
           minimum: 1
           maximum: 50
-          default: 30
           description: Issues per page (1-50, default 30).
-      required: [owner, repo, fields]
+      required: [scope, fields]
       additionalProperties: false
     fields_arg: fields
-    # PRC-5: a process step or a report walks the search to its end with these arguments.
-    paging: { page_arg: page, page_size_arg: limit, page_size: 50 }
+    # PRC-5: a process step or a report walks the search to its end with these arguments. The page
+    # is Gitea's own cap (max_response_items) and what one answer may hold.
+    paging: { page_arg: page, page_size_arg: page_size, page_size: 50 }
     upstream:
       code: search_issues
-      response: { fields_from_arg: fields }
+      response: { fields_from_arg: fields, max_items: 50 }
 
+  # The read_before of both issue writes: it takes the ids and declares fields_arg.
   - id: issues.get_many
     risk: read
     title: Get issues by number
     description: >-
       Look up to 50 issues of one repository by number. Unknown numbers and pull requests are
-      skipped. Returns only the requested fields.
+      left out. Returns only the requested fields.
     input_schema:
       type: object
       properties:
-        owner: *owner
-        repo: *repo
-        numbers:
+        scope: *scope
+        ids:
           type: array
           minItems: 1
           maxItems: 50
           uniqueItems: true
-          description: Issue numbers, as decimal strings (for example "12").
-          items: &number
+          description: Issue numbers, as decimal strings (for example "12"); the `id` values of a search.
+          items: &id
             type: string
+            maxLength: 10
             pattern: '^[1-9][0-9]{0,9}$'
-        fields: *fields
-      required: [owner, repo, numbers, fields]
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Issue fields to return.
+          items:
+            type: string
+            enum: [id, title, state, open, labels, milestone, assignees, updated_at, url, scope, body]
+      required: [scope, ids, fields]
       additionalProperties: false
     fields_arg: fields
+    # It answers exactly the ids asked for: there is no further page.
+    paging: none
     upstream:
       code: get_issues
-      response: { fields_from_arg: fields }
+      response: { fields_from_arg: fields, max_items: 50 }
 
   - id: issues.update_fields
     risk: write
     title: Update issue title or state
     description: >-
-      Change the title or state of issues of one repository, named by number or selected as the
-      open issues having any of the given labels. Prepared as a change-set for approval.
+      Change the title or the state of issues of one repository, named by number. Prepared as a
+      change-set for approval; nothing is written until approved.
     input_schema:
       type: object
       properties:
-        owner: *owner
-        repo: *repo
-        numbers: &numbers
+        scope: *scope
+        ids: &issue_ids
           type: array
           minItems: 1
           maxItems: 500
           uniqueItems: true
-          description: Issue numbers, as decimal strings. Give this or with_labels, not both.
-          items: *number
-        with_labels: &with_labels
-          type: array
-          minItems: 1
-          maxItems: 10
-          uniqueItems: true
-          description: Select the open issues having any of these label names. Give this or numbers, not both.
-          items: *label
+          description: Issue numbers, as decimal strings; the `id` values of a search.
+          items: *id
         changes:
           type: object
           minProperties: 1
@@ -138,36 +154,23 @@ operations:
           properties:
             title: { type: string, minLength: 1, maxLength: 255, description: The new title. }
             state: { type: string, enum: [open, closed], description: The new state. }
-      required: [owner, repo, changes]
+      required: [scope, ids, changes]
       additionalProperties: false
-      # Exactly one of numbers or with_labels: three properties are required and nothing else is
-      # allowed. A root combinator is refused by Claude clients (ADR 0026).
-      minProperties: 4
-      maxProperties: 4
-    upstream:
-      method: PATCH
-      path: /repos/{owner}/{repo}/issues/{index}
-      path_params:
-        owner: { arg: owner }
-        repo: { arg: repo }
-        index: { record: number }
-      # No body template: the body is the record without its path field `number`.
+    upstream: { code: update_fields }
     manifest:
-      id_field: number
-      ids_arg: numbers
+      id_field: id
+      ids_arg: ids
       values_arg: changes
       fields: [title, state]
-      scope_args: { owner: owner, repo: repo }
+      # A record is in scope when the repository of the issue, as Gitea names it, is the scope of
+      # the call; a missing scope matches nothing.
+      scope_args: { scope: scope }
+      # The code writer compares the scope each record was read in with the scope of the call.
+      write: { carry_fields: [scope] }
       read_before:
         operation: issues.get_many
-        ids_arg: numbers
-        args: { owner: { arg: owner }, repo: { arg: repo } }
-      selector:
-        operation: issues.search
-        args: { owner: { arg: owner }, repo: { arg: repo }, labels: { arg: with_labels }, state: open }
-        page_arg: page
-        page_size_arg: limit
-        page_size: 50
+        ids_arg: ids
+        args: { scope: { arg: scope } }
       batch_size: 50
       max_targets: 500
       rollback: { strategy: replay_previous_state }
@@ -176,17 +179,15 @@ operations:
     risk: write
     title: Set issue labels
     description: >-
-      Replace the labels of issues of one repository, named by number or selected as the open
-      issues having any of the given labels. Every name must be a label of the repository
-      (exact, case-sensitive); an issue with an unknown name fails and is not changed. Give the
-      labels sorted, so an unchanged set is not shown as a change.
+      Replace the labels of issues of one repository, named by number, with the given set. Every
+      name must be a label of the repository (exact, case-sensitive); an issue with an unknown
+      name, or with a name that two labels of the repository have, fails and is not changed. Give the labels sorted, so an unchanged set is not shown as
+      a change.
     input_schema:
       type: object
       properties:
-        owner: *owner
-        repo: *repo
-        numbers: *numbers
-        with_labels: *with_labels
+        scope: *scope
+        ids: *issue_ids
         changes:
           type: object
           additionalProperties: false
@@ -196,36 +197,28 @@ operations:
               type: array
               maxItems: 20
               uniqueItems: true
-              description: Label names; an empty list removes every label.
+              description: Label names, the complete set the issues have afterwards; an empty list removes every label.
               items: *label
           required: [labels]
-      required: [owner, repo, changes]
+      required: [scope, ids, changes]
       additionalProperties: false
-      minProperties: 4
-      maxProperties: 4
     upstream: { code: set_labels }
     manifest:
-      id_field: number
-      ids_arg: numbers
+      id_field: id
+      ids_arg: ids
       values_arg: changes
       fields: [labels]
-      scope_args: { owner: owner, repo: repo }
-      # The code writer gets owner and repo only through carried fields.
-      write: { carry_fields: [owner, repo] }
+      scope_args: { scope: scope }
+      write: { carry_fields: [scope] }
       read_before:
         operation: issues.get_many
-        ids_arg: numbers
-        args: { owner: { arg: owner }, repo: { arg: repo } }
-      selector:
-        operation: issues.search
-        args: { owner: { arg: owner }, repo: { arg: repo }, labels: { arg: with_labels }, state: open }
-        page_arg: page
-        page_size_arg: limit
-        page_size: 50
+        ids_arg: ids
+        args: { scope: { arg: scope } }
       batch_size: 50
       max_targets: 500
       rollback: { strategy: replay_previous_state }
 
+  # Opaque: a comment cannot be shown as a before and after, and the preset has no call that removes one.
   - id: issues.comment
     risk: write_opaque
     title: Comment on an issue
@@ -233,23 +226,102 @@ operations:
     input_schema:
       type: object
       properties:
-        owner: *owner
-        repo: *repo
-        number: { type: integer, minimum: 1, description: The issue number. }
-        comment:
+        scope: *scope
+        id:
+          type: string
+          maxLength: 10
+          pattern: '^[1-9][0-9]{0,9}$'
+          description: The issue number, as a decimal string (for example "12").
+        body: { type: string, minLength: 1, maxLength: 65535, description: The comment text (Markdown). }
+      required: [scope, id, body]
+      additionalProperties: false
+    upstream: { code: comment }
+
+  # The read_before of issues.close_milestone: it takes the ids and declares fields_arg.
+  - id: issues.milestones
+    risk: read
+    title: List milestones
+    description: >-
+      List the milestones of one repository, open and closed unless `open` or `state` says
+      otherwise, or look milestones up by ID. Returns only the requested fields, at most 50 per
+      page.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        open: *open
+        state: *state_filter
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Only these milestones, by ID as decimal strings (for example "3"). An ID that no milestone of the repository has is left out.
+          items: *id
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Milestone fields to return.
+          items:
+            type: string
+            enum: [id, title, state, open, due_on, scope]
+        page: *page
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: Milestones per page (1-50, default 50).
+      required: [scope, fields]
+      additionalProperties: false
+    fields_arg: fields
+    paging: { page_arg: page, page_size_arg: page_size, page_size: 50 }
+    upstream:
+      code: list_milestones
+      response: { fields_from_arg: fields, max_items: 50 }
+
+  - id: issues.close_milestone
+    risk: write
+    title: Close milestones
+    description: >-
+      Close milestones of one repository, named by ID. A milestone that is closed already is
+      shown as unchanged. Prepared as a change-set for approval; nothing is written until
+      approved. A rollback reopens the milestones that were open before.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          description: Milestone IDs, as decimal strings; the `id` values of issues.milestones.
+          items: *id
+        changes:
           type: object
           additionalProperties: false
-          description: The comment.
+          description: The change, which is always the same; closing is all the operation does.
           properties:
-            body: { type: string, minLength: 1, maxLength: 65535, description: The comment text (Markdown). }
-          required: [body]
-      required: [owner, repo, number, comment]
+            open: { type: boolean, enum: [false], description: 'false: the milestone is closed afterwards.' }
+          required: [open]
+      required: [scope, ids, changes]
       additionalProperties: false
-    upstream:
-      method: POST
-      path: /repos/{owner}/{repo}/issues/{index}/comments
-      path_params:
-        owner: { arg: owner }
-        repo: { arg: repo }
-        index: { arg: number }
-      body: { arg: comment }
+    upstream: { code: close_milestones }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      # The diff shows `open` before and after; the rollback writes the value before, so a
+      # milestone that was closed already has no change to undo and stays closed.
+      fields: [open]
+      # A milestone's answer names no repository: its `scope` is the scope it was asked under.
+      scope_args: { scope: scope }
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.milestones
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 20
+      max_targets: 20
+      rollback: { strategy: replay_previous_state }

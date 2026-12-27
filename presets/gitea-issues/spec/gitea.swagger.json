@@ -413,6 +413,160 @@
           }
         }
       }
+    },
+    "/repos/{owner}/{repo}/milestones": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Get all of a repository's opened milestones",
+        "operationId": "issueGetMilestonesList",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Milestone state, Recognized values are open, closed and all. Defaults to \"open\"",
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "filter by milestone name",
+            "name": "name",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/MilestoneList"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/milestones/{id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Get a milestone",
+        "operationId": "issueGetMilestone",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "the milestone to get, identified by ID and if not available by name",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Milestone"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          }
+        }
+      },
+      "patch": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Update a milestone",
+        "operationId": "issueEditMilestone",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "the milestone to edit, identified by ID and if not available by name",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/EditMilestoneOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Milestone"
+          },
+          "404": {
+            "$ref": "#/responses/notFound"
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -504,6 +658,38 @@
           "description": "Body is the comment text content",
           "type": "string",
           "x-go-name": "Body"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditMilestoneOption": {
+      "description": "EditMilestoneOption options for editing a milestone",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "Description provides updated details about the milestone",
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "due_on": {
+          "description": "Deadline is the due date for the milestone, use null or empty string to remove the deadline",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Deadline"
+        },
+        "state": {
+          "description": "State indicates the updated state of the milestone",
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "x-go-name": "State"
+        },
+        "title": {
+          "description": "Title is the updated title of the milestone",
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -657,8 +843,7 @@
       "properties": {
         "color": {
           "type": "string",
-          "x-go-name": "Color",
-          "example": "00aabb"
+          "x-go-name": "Color"
         },
         "description": {
           "description": "Description provides additional context about the label's purpose",
@@ -667,8 +852,7 @@
         },
         "exclusive": {
           "type": "boolean",
-          "x-go-name": "Exclusive",
-          "example": false
+          "x-go-name": "Exclusive"
         },
         "id": {
           "description": "ID is the unique identifier for the label",
@@ -678,8 +862,7 @@
         },
         "is_archived": {
           "type": "boolean",
-          "x-go-name": "IsArchived",
-          "example": false
+          "x-go-name": "IsArchived"
         },
         "name": {
           "description": "Name is the display name of the label",
@@ -755,6 +938,71 @@
         },
         "user": {
           "$ref": "#/definitions/User"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "Milestone": {
+      "description": "Milestone milestone is a collection of issues on one repository",
+      "type": "object",
+      "properties": {
+        "closed_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Closed"
+        },
+        "closed_issues": {
+          "description": "ClosedIssues is the number of closed issues in this milestone",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ClosedIssues"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "description": {
+          "description": "Description provides details about the milestone",
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "due_on": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Deadline"
+        },
+        "id": {
+          "description": "ID is the unique identifier for the milestone",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "open_issues": {
+          "description": "OpenIssues is the number of open issues in this milestone",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "OpenIssues"
+        },
+        "state": {
+          "description": "State indicates if the milestone is open or closed",
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
+          "x-go-name": "State"
+        },
+        "title": {
+          "description": "Title is the title of the milestone",
+          "type": "string",
+          "x-go-name": "Title"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Updated"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -938,71 +1186,6 @@
           "description": "the user's website",
           "type": "string",
           "x-go-name": "Website"
-        }
-      },
-      "x-go-package": "gitea.dev/modules/structs"
-    },
-    "Milestone": {
-      "description": "Milestone milestone is a collection of issues on one repository",
-      "type": "object",
-      "properties": {
-        "closed_at": {
-          "type": "string",
-          "format": "date-time",
-          "x-go-name": "Closed"
-        },
-        "closed_issues": {
-          "description": "ClosedIssues is the number of closed issues in this milestone",
-          "type": "integer",
-          "format": "int64",
-          "x-go-name": "ClosedIssues"
-        },
-        "created_at": {
-          "type": "string",
-          "format": "date-time",
-          "x-go-name": "Created"
-        },
-        "description": {
-          "description": "Description provides details about the milestone",
-          "type": "string",
-          "x-go-name": "Description"
-        },
-        "due_on": {
-          "type": "string",
-          "format": "date-time",
-          "x-go-name": "Deadline"
-        },
-        "id": {
-          "description": "ID is the unique identifier for the milestone",
-          "type": "integer",
-          "format": "int64",
-          "x-go-name": "ID"
-        },
-        "open_issues": {
-          "description": "OpenIssues is the number of open issues in this milestone",
-          "type": "integer",
-          "format": "int64",
-          "x-go-name": "OpenIssues"
-        },
-        "state": {
-          "description": "State indicates if the milestone is open or closed",
-          "type": "string",
-          "enum": [
-            "open",
-            "closed"
-          ],
-          "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
-          "x-go-name": "State"
-        },
-        "title": {
-          "description": "Title is the title of the milestone",
-          "type": "string",
-          "x-go-name": "Title"
-        },
-        "updated_at": {
-          "type": "string",
-          "format": "date-time",
-          "x-go-name": "Updated"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -1228,6 +1411,21 @@
       "description": "Comment",
       "schema": {
         "$ref": "#/definitions/Comment"
+      }
+    },
+    "MilestoneList": {
+      "description": "MilestoneList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/Milestone"
+        }
+      }
+    },
+    "Milestone": {
+      "description": "Milestone",
+      "schema": {
+        "$ref": "#/definitions/Milestone"
       }
     }
   },

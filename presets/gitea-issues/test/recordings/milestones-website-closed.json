@@ -1,0 +1,32 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "closed",
+          "page": "1",
+          "limit": "50"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 1,
+            "title": "1.0",
+            "description": "",
+            "state": "closed",
+            "open_issues": 0,
+            "closed_issues": 3,
+            "created_at": "2026-12-27T14:54:28Z",
+            "updated_at": "2026-12-27T15:27:22Z",
+            "closed_at": "2026-12-27T15:27:22Z",
+            "due_on": null
+          }
+        ]
+      }
+    }
+  ]
+}

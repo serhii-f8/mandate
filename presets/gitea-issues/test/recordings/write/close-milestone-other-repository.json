@@ -1,0 +1,17 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones/3"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "not found",
+          "url": "http://gitea-sandbox:3000/api/swagger"
+        }
+      }
+    }
+  ]
+}
