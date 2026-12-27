@@ -6,7 +6,7 @@ import type { RateCounter, ReadPage, ReportDefinition, UpstreamReader } from '@m
 import { InMemoryAuditLog, InMemoryRateCounter } from '@mandate/testing';
 import { runReport } from './run-report.js';
 
-const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number; whereKind?: boolean } = {}): string => `version: 1
+const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number; whereKind?: boolean; whereAbsentKind?: boolean } = {}): string => `version: 1
 connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
@@ -48,7 +48,7 @@ reports:
       - stat: { title: Milestones, source: milestones, count: true }
       - stat: { title: Labels, source: labels, count: true }
       - table: { title: List, source: issues, columns: [id, title] }
-${options.whereKind === true ? '      - stat: { title: Of a kind, source: issues, where: [{ equals: [{ record: title }, { input: kind }] }], count: true }\n' : ''}roles:
+${options.whereAbsentKind === true ? '      - stat: { title: Without a kind, source: issues, where: [{ absent: { input: kind } }], count: true }\n' : ''}${options.whereKind === true ? '      - stat: { title: Of a kind, source: issues, where: [{ equals: [{ record: title }, { input: kind }] }], count: true }\n' : ''}roles:
   - id: releaser
     reports: [release.status]
     ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
@@ -232,6 +232,12 @@ describe('RPT-5 running a report as its viewer', () => {
     const given = await setup({ whereKind: true, input: { state: 'open', kind: 'Issue 2' } });
     const outcome = await given.run();
     expect(outcome.ok ? outcome.result.blocks[4] : outcome).toEqual({ kind: 'stat', title: 'Of a kind', value: 1, complete: true });
+  });
+
+  it('RPT-5 a where that asks whether an input was given is answered without it: absent holds for every record', async () => {
+    const t = await setup({ whereAbsentKind: true });
+    const outcome = await t.run();
+    expect(outcome.ok ? outcome.result.blocks[4] : outcome).toEqual({ kind: 'stat', title: 'Without a kind', value: 3, complete: true });
   });
 
   it('RPT-4 a single answer whose total is more than what it holds is incomplete', async () => {

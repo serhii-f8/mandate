@@ -82,10 +82,11 @@ where:
   - { present: { record: milestone } }
 ```
 
-An input that a `where` compares with should be `required` in the report's `input_schema`. A view
-that does not give it is refused (`invalid_arguments`): compared with nothing, no record would
-match and the report would show a zero that looks like an answer. The loader warns about a `where`
-over an input that is not required.
+An input that an `equals` or `in` condition compares with should be `required` in the report's
+`input_schema`. A view that does not give it is refused (`invalid_arguments`): compared with
+nothing, no record would match and the report would show a zero that looks like an answer. The
+loader warns about such a condition over an input that is not required. `present` and `absent`
+over an input ask whether it was given, so they work with an optional input.
 
 A field with a list value (labels) counts once per value in `bars` and is shown comma-separated
 in a table. A missing or empty value is `(none)` in `bars`. There is no condition for "the list

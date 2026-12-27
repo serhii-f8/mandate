@@ -174,6 +174,12 @@ describe('ADR 0085 what a report loads with a warning for', () => {
     expect(await warningsOf(roles, report(SOURCES, blocks))).toEqual(['reports[0].blocks[0].stat.where[0].equals[1].input: refers to an input that is not required: a view without it is refused']);
   });
 
+  it('RPT-1 CFG-2 present and absent over an input that is not required load without a warning: an input not given is what they ask about', async () => {
+    const blocks = `      - stat: { title: Unfiltered, source: issues, where: [{ absent: { input: state } }], count: true }\n      - stat: { title: Filtered, source: issues, where: [{ present: { input: state } }], count: true }\n`;
+    const roles = ROLES.replace('  - id: onlooker\n    grants: []\n    reports: [release.status]\n', '  - id: onlooker\n    grants: []\n');
+    expect(await warningsOf(roles, report(SOURCES, blocks))).toEqual([]);
+  });
+
   it('RPT-2 CFG-2 a role that lists a report without granting a source operation loads with a warning naming the operation', async () => {
     expect(await warningsOf(ROLES, report())).toEqual(['roles[1].reports[0]: the role does not grant issues.search, which this report reads: its view is refused']);
   });

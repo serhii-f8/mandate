@@ -50,7 +50,9 @@ For the failure row:
   the page `First N records only.`
 - A view that does not give an input which a `where` of the report compares with is refused
   `invalid_arguments`, after the viewer's report limit is counted and before any decision or read.
-  The outcome then has no `source`; the page answers 400 `invalid_input`.
+  The outcome then has no `source`; the page answers 400 `invalid_input`. "Compares with" means
+  `equals` and `in`. `present` and `absent` over an input ask whether it was given: they have a
+  true answer without it and are computed as before.
 
 ## Consequences
 

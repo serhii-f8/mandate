@@ -132,20 +132,21 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
         if (closed !== undefined && !closed.has(name)) at(source, fPath, `field ${name} is not a field of operation ${target.operation?.definition.id ?? ''}`);
         else if (target.fields !== undefined && !target.fields.has(name)) at(source, fPath, `field ${name} is not requested by source ${body.source}`);
       };
-      const own = (operand: Operand, oPath: readonly PropertyKey[]): ProcessReference => {
+      const own = (operand: Operand, oPath: readonly PropertyKey[], compared = true): ProcessReference => {
         if ('record' in operand) {
           field(operand.record, [...oPath, 'record']);
           return { from: body.source, value: operand.record };
         }
         if (!inputs.has(operand.input)) at(source, [...oPath, 'input'], 'is not a property of input_schema');
         // RPT-5: a comparison with an input nobody gave would hold for no record and show a zero that looks like an answer.
-        else if (!requiredInputs.has(operand.input)) warn(source, [...oPath, 'input'], 'refers to an input that is not required: a view without it is refused');
+        // `present` and `absent` ask whether it was given, so an optional input is what they are for.
+        else if (compared && !requiredInputs.has(operand.input)) warn(source, [...oPath, 'input'], 'refers to an input that is not required: a view without it is refused');
         return operand;
       };
       const where: ProcessPredicate[] = body.where.map((predicate, p): ProcessPredicate => {
         const pPath = [...bPath, 'where', p];
-        if ('present' in predicate) return { present: own(predicate.present, [...pPath, 'present']) };
-        if ('absent' in predicate) return { absent: own(predicate.absent, [...pPath, 'absent']) };
+        if ('present' in predicate) return { present: own(predicate.present, [...pPath, 'present'], false) };
+        if ('absent' in predicate) return { absent: own(predicate.absent, [...pPath, 'absent'], false) };
         if ('in' in predicate) return { in: own(predicate.in, [...pPath, 'in']), values: predicate.values };
         const right = predicate.equals[1];
         return { equals: [own(predicate.equals[0], [...pPath, 'equals', 0]), 'value' in right ? right : own(right, [...pPath, 'equals', 1])] };

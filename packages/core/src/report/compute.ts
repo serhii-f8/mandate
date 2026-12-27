@@ -90,7 +90,11 @@ function bars(items: readonly Readonly<Record<string, unknown>>[], field: string
   return { bars: shown, ...(other === 0 ? {} : { other }) };
 }
 
-/** The inputs the `where` clauses of a report compare with (RPT-5): a view must give each. */
+/**
+ * The inputs the `equals` and `in` clauses of a report compare a record with (RPT-5): a view must
+ * give each, because a comparison with nothing holds for no record. `present` and `absent` ask
+ * whether an input was given, so they are answered without it.
+ */
 export function reportWhereInputs(definition: ReportDefinition): readonly string[] {
   const inputs = new Set<string>();
   const add = (operand: ProcessReference | { readonly value: unknown }): void => {
@@ -98,9 +102,8 @@ export function reportWhereInputs(definition: ReportDefinition): readonly string
   };
   for (const block of definition.blocks) {
     for (const predicate of block.where) {
-      if ('present' in predicate) add(predicate.present);
-      else if ('absent' in predicate) add(predicate.absent);
-      else if ('in' in predicate) add(predicate.in);
+      if ('present' in predicate || 'absent' in predicate) continue;
+      if ('in' in predicate) add(predicate.in);
       else predicate.equals.forEach(add);
     }
   }
