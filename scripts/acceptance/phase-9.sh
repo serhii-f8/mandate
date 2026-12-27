@@ -31,8 +31,8 @@
 #   acme/internal is denied with its audited rule; alice sets [bug, wontfix] on issues 1-5, dave
 #   approves on the page, Gitea has the labels, alice rolls back on the page and Gitea has the seeded
 #   labels again; an unknown label name on issue 6 ends the item `failed` and Gitea keeps [bug]
-#   (OPS-5); the history of the checkout shows that no commit touching presets/gitea-issues and no
-#   commit of the plan (trailer `Plan: phase-9-mcp-upstream-gitea`) changes packages/core, apps/api or
+#   (OPS-5); the history of the checkout shows that no commit touching presets/gitea-issues up to the end of
+#   the plan that added it, and no commit of the plan (trailer `Plan: phase-9-mcp-upstream-gitea`) changes packages/core, apps/api or
 #   apps/worker. Runs alone or after groups 1 and 2.
 #   group 4, a service account writes only through human approval (AUTH-4, APR-1, POL-8, AUD-2,
 #   CFG-3, POL-7): sa-config, sa-token, sa-tools, sa-denied, sa-approved-write, sa-no-secret. It needs
@@ -57,7 +57,7 @@
 # `mandate-sandbox` and adds the two MCP containers. No Magento sandbox; the Gitea sandbox (port
 # MANDATE_GITEA_PORT, default 4391) is brought up and seeded idempotently.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
-# Not part of CI: pulls node:24-bookworm-slim and fetches the everything server with npx.
+# Runs in CI (job `acceptance`); pulls node:24-bookworm-slim and fetches the everything server with npx.
 # Secrets: access tokens, the Gitea tokens and session cookies travel through variables, stdin and the
 # environment of node only, never argv; they are never printed or written to a file.
 # Needs: docker with compose v2, git, node, curl, and `pnpm install` in this checkout.
@@ -79,22 +79,24 @@ fail() { echo "FAIL $1${2:+ — $2}"; FAILED=1; }
 PLAN_TRAILER='Plan: phase-9-mcp-upstream-gitea'
 check_no_core_change() {
   local commits c touched bad="" plan first base end base_detail range n_range foreign
-  commits="$(git -C "$REPO" log --no-merges --format=%H "$SHA" -- presets/gitea-issues)" ||
-    { fail no-core-change "git log over presets/gitea-issues failed"; return 0; }
-  [[ -n "$commits" ]] || { fail no-core-change "no commit touches presets/gitea-issues at ${SHA:0:12}"; return 0; }
-  # a. No commit that touches the preset touches core, api or worker.
-  for c in $commits; do
-    touched="$(git -C "$REPO" diff-tree --no-commit-id --name-only -r "$c" | grep -E '^(packages/core|apps/api|apps/worker)/' || true)"
-    [[ -z "$touched" ]] || bad+="${c:0:12} ($(git -C "$REPO" log -1 --format=%s "$c")) touches $(tr '\n' ' ' <<<"$touched"); "
-  done
-  [[ -z "$bad" ]] || { fail no-core-change "$bad"; return 0; }
-  # b. The plan's range from its trailer.
+  # b. The plan's range from its trailer (first, because a. reads the history up to its end).
   plan="$(git -C "$REPO" log --no-merges --reverse --format=%H --grep="^${PLAN_TRAILER}\$" "$SHA")"
   [[ -n "$plan" ]] || { fail no-core-change "no commit carries the trailer '$PLAN_TRAILER'"; return 0; }
   first="$(head -1 <<<"$plan")"
   end="$(tail -1 <<<"$plan")"
   base="$(git -C "$REPO" rev-parse --verify --quiet "${first}^")" || { fail no-core-change "the first plan commit ${first:0:12} has no parent"; return 0; }
   base_detail="range from trailers"
+  commits="$(git -C "$REPO" log --no-merges --format=%H "$end" -- presets/gitea-issues)" ||
+    { fail no-core-change "git log over presets/gitea-issues failed"; return 0; }
+  [[ -n "$commits" ]] || { fail no-core-change "no commit touches presets/gitea-issues up to ${end:0:12}"; return 0; }
+  # a. No commit that touches the preset, up to the end of the plan that added it, touches core, api
+  # or worker. Later commits are not counted: CONN-8 is about adding a preset, and a change of the
+  # whole repository (the rename of the project, ADR 0062) touches every package at once.
+  for c in $commits; do
+    touched="$(git -C "$REPO" diff-tree --no-commit-id --name-only -r "$c" | grep -E '^(packages/core|apps/api|apps/worker)/' || true)"
+    [[ -z "$touched" ]] || bad+="${c:0:12} ($(git -C "$REPO" log -1 --format=%s "$c")) touches $(tr '\n' ' ' <<<"$touched"); "
+  done
+  [[ -z "$bad" ]] || { fail no-core-change "$bad"; return 0; }
   # d. Every commit of the range is a plan commit; a foreign commit would void the claim.
   range="$(git -C "$REPO" log --no-merges --format=%H "$base..$end")"
   n_range="$(grep -c . <<<"$range" || true)"
