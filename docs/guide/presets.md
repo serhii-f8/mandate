@@ -12,7 +12,7 @@ range; leave it out to accept any version. The highest version that satisfies th
 
 ```yaml
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.0.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 connections:
   - id: gitea
     adapter: openapi
@@ -253,8 +253,9 @@ the same shape and its own lookups. A verify check `code` cannot be a `$param`, 
 
 Most operations are declarative. When an upstream cannot be described by a mapping, a preset ships
 a code module, named by `mandate.code` and listed in `preset.yaml` as `upstream: { code: <name> }`.
-`presets/gitea-issues` has three: two reads and `set_labels`, which looks up label IDs because
-Gitea silently drops unknown names.
+Every operation of `presets/gitea-issues` is one: a mapping cannot split its `scope`
+(`owner/repo`) into two path segments, and `set_labels` looks up label IDs because Gitea silently
+drops unknown names.
 
 The module is an ES module in a subdirectory of the package. Its default export has one entry per
 code name:

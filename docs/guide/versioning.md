@@ -13,7 +13,7 @@ Five things carry a version, and three of them are public interfaces with a writ
 | Connector SDK (`@mandate/connector-sdk`) | 1.5.0 | package version; `CONNECTOR_SDK_VERSION` | `packages/connector-sdk/api-report.d.ts`; the preset format in `packages/config/schema/mandate-preset.v1.json` |
 | Extension kit (`@mandate/extension-kit`) | 1.6.0 | package version; `EXTENSION_KIT_VERSION`; `mandate-kit --version` | `packages/extension-kit/api-report.d.ts` |
 | Configuration schema | 1.5.0 | `CONFIG_SCHEMA_VERSION`; the `version: 1` line of every YAML file is its major | `packages/config/schema/mandate-config.v1.json` |
-| Presets (`@mandate/magento2-catalog`, `@mandate/gitea-issues`, `@mandate/gitlab-issues`, `@mandate/openproject-work-packages`) | 1.1.0 (`magento2-catalog`), 1.1.0 (`gitea-issues`), 1.0.0 (`gitlab-issues`), 1.0.0 (`openproject-work-packages`) | package version | Each preset's `mandate.sdk` range |
+| Presets (`@mandate/magento2-catalog`, `@mandate/gitea-issues`, `@mandate/gitlab-issues`, `@mandate/openproject-work-packages`) | 1.1.0 (`magento2-catalog`), 2.0.0 (`gitea-issues`), 2.0.0 (`gitlab-issues`), 2.0.0 (`openproject-work-packages`) | package version | Each preset's `mandate.sdk` range |
 
 ```bash
 curl -fsS "http://localhost:${MANDATE_API_PORT:-8400}/healthz"

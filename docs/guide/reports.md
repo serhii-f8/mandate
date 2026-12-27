@@ -18,23 +18,22 @@ reports:
     input_schema:
       type: object
       additionalProperties: false
-      required: [owner, repo]
+      required: [scope]
       properties:
-        owner: { type: string }
-        repo: { type: string }
+        scope: { type: string }
     sources:
       - id: issues
         call: issues.search
-        args: { owner: { input: owner }, repo: { input: repo }, state: all, fields: [number, state, labels] }
+        args: { scope: { input: scope }, fields: [id, open, labels] }
         max_records: 2000
     blocks:
       - stat:
           title: Open issues
           source: issues
           count: true
-          where: [{ equals: [{ record: state }, { value: open }] }]
+          where: [{ equals: [{ record: open }, { value: true }] }]
       - bars: { title: Issues by label, source: issues, count_by: labels }
-      - table: { title: All issues, source: issues, columns: [number, state] }
+      - table: { title: All issues, source: issues, columns: [id, open] }
 ```
 
 The full example is `examples/reports/open-issues.yaml`.
@@ -104,7 +103,7 @@ A role lists the reports it may see:
 roles:
   - id: issue_reader
     grants:
-      - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, scope: { scope: [acme/website] } }
     reports: [issues.overview]
 ```
 

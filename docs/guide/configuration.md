@@ -598,7 +598,7 @@ a list from it; no requirement over a skipped step holds, so a guard that did no
 run.
 
 `overrides` cannot add `paging`, so the items or the count of a preset's read can be used in a
-process only when the preset declares it (`@mandate/gitea-issues` does for `issues.search`).
+process only when the preset declares it (the tracker presets do for every list read).
 
 A predicate is `{ present: <reference> }`, `{ absent: <reference> }`,
 `{ equals: [<reference>, <reference> or { value: <literal> }] }` or
@@ -704,9 +704,9 @@ computed on request, as its viewer, from read operations. See [Reports](reports.
 reports:
   - id: issues.overview
     title: Issues of a repository
-    input_schema: { type: object, required: [repo], properties: { repo: { type: string } } }
+    input_schema: { type: object, required: [scope], properties: { scope: { type: string } } }
     sources:
-      - { id: issues, call: issues.search, args: { repo: { input: repo }, fields: [number, state] }, max_records: 2000 }
+      - { id: issues, call: issues.search, args: { scope: { input: scope }, fields: [id, state] }, max_records: 2000 }
     blocks:
       - stat: { title: Open, source: issues, count: true, where: [{ equals: [{ record: state }, { value: open }] }] }
       - bars: { title: By state, source: issues, count_by: state }

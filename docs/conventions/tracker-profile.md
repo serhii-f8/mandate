@@ -62,6 +62,9 @@ A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `
   operation out.
 - **A write selects by `ids` only.** A selector beyond `ids` on a write (all issues with a label,
   say) is not a profile argument; a process reads first and hands the `id` values on.
+- **`labels` of `issues.search`** finds the issues that carry all of the names. A name the
+  tracker does not know finds nothing; a preset does not pass on a tracker's habit of dropping an
+  unknown name and answering everything.
 - **`milestone`** is the milestone's title, as an argument and as a field, or null for none. A
   tracker that allows several milestones on one issue must not show such an issue as having none:
   the README says what the preset does with it. `openproject-work-packages` returns the list of

@@ -184,7 +184,7 @@ three ways:
 A **preset** is a versioned package of curated operations for one system. Four ship with the
 repository: `@mandate/magento2-catalog` (search, read and bulk content updates of Magento 2
 products), `@mandate/gitea-issues` (search, field updates, labels and comments on Gitea issues),
-`@mandate/gitlab-issues` (list, read, create, close or reopen, and comment on GitLab issues) and
+`@mandate/gitlab-issues` (search, field updates, labels, comments and creation of GitLab issues) and
 `@mandate/openproject-work-packages` (search, field updates and comments on OpenProject work
 packages, and its versions as milestones).
 Presets use only the public connector SDK, so adding one needs no change to the server. See

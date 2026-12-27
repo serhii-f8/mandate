@@ -15,8 +15,8 @@ This page shows one process from declaration to rollback. The keys are specified
 ## Declare it
 
 The example is [`examples/processes/defer-triage.yaml`](../../examples/processes/defer-triage.yaml),
-for a tracker bound through the preset `@mandate/gitea-issues` (1.1.0 or later, which declares how
-`issues.search` pages):
+for a tracker bound through a preset that conforms to the
+tracker profile (`docs/conventions/tracker-profile.md`), `@mandate/gitea-issues` 2.0.0 here:
 
 ```yaml
 version: 1
@@ -26,21 +26,23 @@ processes:
     input_schema:
       type: object
       additionalProperties: false
-      required: [owner, repo]
+      required: [scope]
       properties:
-        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$' }
-        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$' }
+        scope: { type: string, minLength: 1, maxLength: 200 }
     steps:
       - id: deferred
         call: issues.search
-        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+        args: { scope: { input: scope }, labels: [wontfix], open: true, fields: [id] }
+      - id: untriaged
+        call: issues.search
+        args: { scope: { input: scope }, labels: [triage], open: true, fields: [id] }
       - id: defer
         call: issues.set_labels
         submit: auto
         require:
           - code: already_deferred
             require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
-        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }
+        args: { scope: { input: scope }, ids: { from: untriaged, items: id }, changes: { labels: [bug, wontfix] } }
 ```
 
 What the parts mean:
@@ -79,9 +81,9 @@ authorized step by step as its starter, by the same path as a tool call.
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.get_many, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }] }
     processes: [triage.defer]
 ```
@@ -101,7 +103,7 @@ it, before a run exists.
 The starter calls the tool with the input:
 
 ```json
-{ "name": "triage.defer", "arguments": { "owner": "acme", "repo": "website" } }
+{ "name": "triage.defer", "arguments": { "scope": "acme/website" } }
 ```
 
 The answer carries a run ID. `get_process_run` shows where the run stands:
@@ -196,7 +198,7 @@ processes:
       - id: nightly-triage
         schedule: { cron: '0 2 * * *', timezone: Europe/Berlin }
         as: triage-bot
-        input: { owner: acme, repo: website }
+        input: { scope: acme/website }
 ```
 
 At each firing the worker starts a run as the service account, with the trigger's input, through

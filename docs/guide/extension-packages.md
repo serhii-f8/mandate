@@ -47,7 +47,7 @@ Name it in the configuration:
 
 ```yaml
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
   - id: triage
     package: '@mandate-examples/issue-triage'
     version: '^1.0.0'
@@ -117,8 +117,8 @@ and holds a grant for each operation they call:
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, scope: { scope: [acme/website] } }
     processes: [triage.defer]
     reports: [issues.overview]
 ```

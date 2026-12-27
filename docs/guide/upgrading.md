@@ -69,6 +69,72 @@ Two rules for you:
 - Keep `MANDATE_TEMPORAL_KEYS` and `MANDATE_MASTER_KEYS` the same across the upgrade, and never remove a
   key that open workflows or stored credentials still use.
 
+## Upgrading to 1.6.0
+
+The platform is additive: a configuration that loaded on 1.5.0 loads on 1.6.0, with warnings where
+a new check found something. **The three tracker presets are not.** Each is 2.0.0 and conforms to
+the tracker profile (`docs/conventions/tracker-profile.md`, ADR 0087), so that one process, report or
+package runs against any of them. The presets ship with the product, so the new image holds
+2.0.0 only. A configuration that binds one with `version: '^1.0.0'` no longer resolves it and
+does not load, and the configuration that was active stays active. Change the range to `'^2.0.0'`
+and move what names the old operations and arguments, then run `config diff` and `config apply`.
+
+What to change in roles (the grants and their `scope`), processes, reports and whatever calls the
+tools:
+
+**`@mandate/gitea-issues`**
+
+| 1.x | 2.0.0 |
+| --- | --- |
+| arguments `owner`, `repo` | `scope`, one string `owner/repo`; a grant's `scope: { owner: [acme], repo: [website] }` becomes `scope: { scope: [acme/website] }` |
+| `numbers` | `ids` |
+| `number` on `issues.comment` (an integer) | `id` (a string) |
+| `comment.body` | `body` |
+| `limit` | `page_size` |
+| record field `number` (an integer) | `id` (a string) |
+| record fields `owner`, `repo` | `scope` |
+| `with_labels` on the two writes | removed: read with `issues.search` and hand its `id` values to `ids` |
+| `issues.search` without `state` answers open issues | answers open and closed; send `open: true` |
+| `labels` on `issues.search` described as any of them | all of them, which is what Gitea always did; an unknown label now finds nothing, where Gitea answered every issue |
+
+New: `open` and `milestone` on `issues.search`, the operations `issues.milestones` and
+`issues.close_milestone`. A label name that two labels share now fails the record.
+
+**`@mandate/gitlab-issues`**
+
+| 1.0.0 | 2.0.0 |
+| --- | --- |
+| `issues.list` | `issues.search` |
+| `issues.get` | `issues.get_many` (takes `ids`, answers a list) |
+| `issues.set_state` | `issues.update_fields` (`changes.state`, also `title` and `milestone`) |
+| argument `project` (a number) | `scope`, a string: `"42"` or the project's path; a grant's `scope: { project: [42] }` becomes `scope: { scope: ['42'] }` |
+| `iids`, `iid` | `ids`, `id` (strings) |
+| `note.body` | `body` |
+| `search` | `q` |
+| `per_page` | `page_size` |
+| record field `iid` (a number) | `id` (a string); the installation-wide `id` is gone |
+| record fields `project_id`, `web_url`, `description` | `scope`, `url`, `body` (on `issues.get_many`) |
+
+New: `issues.set_labels`, `issues.milestones`, `issues.close_milestone`; `open` and `milestone`
+on `issues.search`.
+
+**`@mandate/openproject-work-packages`**
+
+| 1.0.0 | 2.0.0 |
+| --- | --- |
+| record field `id` (a number) | a string: a report or a check that compares it with a number no longer matches |
+
+New: `open` on the two list reads and in every record, `ids` on `issues.milestones`, declared
+paging, and `issues.close_milestone`.
+
+Each preset's README has the full list. `examples/processes`, `examples/reports` and
+`examples/packages/issue-triage` are written to the profile and show the new form: a write no
+longer picks its targets itself, a read step does and the write takes its `id` values.
+
+A process read whose upstream answers the same page twice now stops the run `read_failed`
+(`paging_ignored`) at the second page; it used to read to the 5000-record limit. A page size
+larger than the operation's `response.max_items` loads with a warning.
+
 ## Upgrading to 1.5.0
 
 1.5.0 is additive: the configuration schema and the connector SDK are 1.5.0, and a configuration
