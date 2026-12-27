@@ -145,7 +145,7 @@ last one. A run that cannot go on ends `stopped` with one code:
 | `invalid_arguments` | The resolved arguments are not valid for the operation. |
 | `requirement_failed` | A `require` of the step did not hold; the step carries the requirement's code. |
 | `read_truncated` | A read gave more than 5000 records, or an answer the upstream cut short. |
-| `read_failed` | A read failed upstream, or the upstream answered the same page twice (step code `paging_ignored`): it ignores the page argument the operation declares. |
+| `read_failed` | A read failed upstream, or the upstream answered the same page twice (step code `paging_ignored`): it ignores the page argument the operation declares. Pages whose records are all alike, as when the read asks only for `open`, are not taken for a repeat. |
 | `operation_missing` | The operation is no longer defined or enabled. |
 | `preparation_failed` | The step could not be prepared. |
 | `expired` | No progress for `process_runs.expire_after_hours` (168 by default). A step that waits as declared is progress. |

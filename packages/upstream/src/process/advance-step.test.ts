@@ -336,6 +336,16 @@ describe('PRC-5 read steps', () => {
     expect(reader.calls).toHaveLength(2);
   });
 
+  it('PRC-5 two pages that look alike because the records asked for have no field that tells them apart are both read', async () => {
+    // A read for counting, `fields: [open]`: every record of a full page is { open: true }, and so
+    // is every record of the next. Equal pages prove a repeat only when a page's records differ.
+    const alike = [{ open: true }, { open: true }];
+    const reader = new FakeReader((_, args) => ({ ok: true, items: Number(args.page) <= 2 ? alike : [], truncated: false }));
+    const t = await setup({ reader });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(reader.calls).toHaveLength(3);
+  });
+
   it('PRC-5 PRC-7 a page the upstream cut short stops the run read_truncated', async () => {
     const t = await setup({ reader: new FakeReader(() => ({ ok: true, items: issues(2), truncated: true })) });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });

@@ -8,7 +8,7 @@
  * repositories and is idempotent, so it may be repeated. Nothing here uses a model, and upstream
  * content is data.
  */
-import { isDeepStrictEqual } from 'node:util';
+import { repeatedPage } from '../repeated-page.js';
 import type { LoadedConfiguration, OperationPaging } from '@mandate/config';
 import {
   PROCESS_LOOK_MS,
@@ -121,7 +121,7 @@ export async function readStep(
     if (read.truncated) return { ok: false, stopCode: 'read_truncated', code: 'truncated' };
     // An upstream that ignores the page argument answers the same page again. Acting on the list
     // would act on each record many times over, so the read fails, as a report's does (RPT-4).
-    if (read.items.length > 0 && previous !== undefined && isDeepStrictEqual(read.items, previous)) return { ok: false, stopCode: 'read_failed', code: 'paging_ignored' };
+    if (repeatedPage(read.items, previous)) return { ok: false, stopCode: 'read_failed', code: 'paging_ignored' };
     previous = read.items;
     for (const item of read.items) items.push(pick(item, fields));
     if (items.length > MAX_STEP_RECORDS) return { ok: false, stopCode: 'read_truncated', code: 'too_many_records' };

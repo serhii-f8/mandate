@@ -25,7 +25,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 - `gitea-issues`: `labels` on `issues.search` finds the issues that carry all of the names, and an unknown label or milestone finds nothing. Gitea drops a name it does not know and answers every issue, which 1.x passed on. A label name that two labels share fails the record instead of picking one.
 - Tracker presets: labels given out of order are refused unsent; they were written, ended as drift and could not be rolled back. A comment whose 2xx answer could not be read is an unknown outcome, not a posted comment.
-- A process read whose upstream ignores the page argument stops the run `read_failed` (`paging_ignored`) at the second page. It used to read the same page until the 5000-record limit and stop `read_truncated` (PRC-5).
+- A process read whose upstream ignores the page argument stops the run `read_failed` (`paging_ignored`) at the second page. It used to read the same page until the 5000-record limit and stop `read_truncated` (PRC-5). A page whose records are all alike is not taken for a repeat, in a process read and in a report source, which used to fail on it.
 - CI runs the acceptance scripts that need only the Gitea sandbox (`phase-9`, `process`, `triggers`, `reports`, `packages`) on every push and pull request; they ran only on a developer's machine before.
 - Guides: `deny_fields` refuses a call that touches a listed field, it does not remove the field from an answer (POL-3); a trigger whose cron sets both day fields fires only when both match, and a date that never comes loads (TRG-1); workers are replaced before the `api` in a rolling upgrade. The README of `@mandate/gitea-issues` names the licence of its vendored specification (PSET-2).
 

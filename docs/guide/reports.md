@@ -55,7 +55,9 @@ How much a source reads depends on what the operation declares:
 first `max_records` and marks everything computed from it as incomplete. So does a source whose
 upstream says there are more records than it returned, and a source that needs more than 100
 pages. A tracker that answers the same page twice fails the report (`read_failed`,
-`paging_ignored`): its operation declares paging the tracker does not do.
+`paging_ignored`): its operation declares paging the tracker does not do. Two pages count as
+the same only when the records of the page differ from one another, so a source that asks for
+`fields: [open]` alone, to count, is read to its end.
 
 The operation must be an HTTP read or a code read. An operation bound to a tool of an upstream MCP
 server cannot be a source; the loader refuses it.

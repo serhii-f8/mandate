@@ -174,6 +174,15 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 4, complete: true });
   });
 
+  it('RPT-4 two pages that look alike because the records asked for have no field that tells them apart are both counted', async () => {
+    const alike = [{ open: true }, { open: true }];
+    const reader = tracker(0, (operationId, args) => (operationId === 'issues.search' ? { ok: true, items: Number(args.page) <= 2 ? alike : [], truncated: false } : undefined));
+    const t = await setup({ maxRecords: 6, reader });
+    const outcome = await t.run();
+    if (!outcome.ok) throw new Error(`${outcome.code} ${JSON.stringify(outcome)}`);
+    expect(outcome.result.blocks[0]).toMatchObject({ kind: 'stat', value: 4, complete: true });
+  });
+
   it('RPT-4 an upstream that ignores the page argument fails the report: a repeated page is never counted twice', async () => {
     const reader = tracker(0, (operationId) => (operationId === 'issues.search' ? { ok: true, items: issues(1), truncated: false } : undefined));
     const t = await setup({ maxRecords: 6, reader });

@@ -8,7 +8,7 @@
  */
 import type { LoadedConfiguration } from '@mandate/config';
 import { computeReport, reportWhereInputs, resolveArgs, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSource, type ReportSourceData, type UpstreamReader } from '@mandate/core';
-import { isDeepStrictEqual } from 'node:util';
+import { repeatedPage } from '../repeated-page.js';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
 import { snapshotOf } from '../call/snapshot.js';
@@ -73,7 +73,7 @@ async function readSource(
     if (!read.ok) return { failed: read.code };
     // An upstream that ignores the page argument answers the same page again: counting it twice
     // would show a number that is too high, so the report fails instead.
-    if (read.items.length > 0 && previous !== undefined && isDeepStrictEqual(read.items, previous)) return { failed: 'paging_ignored' };
+    if (repeatedPage(read.items, previous)) return { failed: 'paging_ignored' };
     previous = read.items;
     if (read.total !== undefined) total = Math.max(total ?? 0, read.total);
     items.push(...read.items);
