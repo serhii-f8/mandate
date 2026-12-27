@@ -193,18 +193,18 @@ describe('RPT-2 who may see a report', () => {
     expect(reportViewCheck(config, caller(['release']), 'release.status')).toEqual({ effect: 'allow', role: 'release_manager', rule: 'role:release_manager/report:release.status' });
   });
 
-  it('RPT-2 SEC-1 a role that grants the operations but does not list the report is denied', async () => {
+  it('RPT-2 SEC-1 a role that grants the operations but does not list the report is denied no_grant', async () => {
     const config = await loaded(ROLES, report());
     expect(reportViewCheck(config, caller(['outside']), 'release.status')).toEqual({ effect: 'deny', reason: 'no_grant' });
     expect(reportViewCheck(config, caller([]), 'release.status')).toEqual({ effect: 'deny', reason: 'no_grant' });
   });
 
-  it('RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied, and the operation is named', async () => {
+  it('RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied operation_not_granted, and the operation is named', async () => {
     const config = await loaded(ROLES, report());
     expect(reportViewCheck(config, caller(['onlookers']), 'release.status')).toEqual({ effect: 'deny', reason: 'operation_not_granted', role: 'onlooker', missing: ['issues.search'] });
   });
 
-  it('RPT-2 an unknown report is denied as unknown', async () => {
+  it('RPT-2 an unknown report is denied as unknown_report', async () => {
     const config = await loaded(ROLES, report());
     expect(reportViewCheck(config, caller(['release']), 'release.gone')).toEqual({ effect: 'deny', reason: 'unknown_report' });
   });

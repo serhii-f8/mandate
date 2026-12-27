@@ -69,7 +69,7 @@ To update a package, review the new version, run `preset inspect` again and chan
 update is then a configuration change like any other, in the diff and in the audit log.
 
 Set `presets_require_integrity: true` at the top level to refuse every `presets` entry without a
-pin. `mandate validate` prints one line per preset with its version, whether it holds code and
+pin (`preset_integrity_required`). `mandate validate` prints one line per preset with its version, whether it holds code and
 whether it is pinned.
 
 A package with code (`code: yes`) runs inside the server with the server's access. Pin it, and

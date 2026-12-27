@@ -55,7 +55,7 @@ calls.
 | `role_mapping` | list | none | Keycloak group to roles |
 | `service_accounts` | list | none | OAuth clients that call as a role |
 | `presets` | list | none | Preset packages that supply operations, processes and reports |
-| `presets_require_integrity` | boolean | `false` | Since 1.5.0. When `true`, every entry of `presets` must carry `integrity` |
+| `presets_require_integrity` | boolean | `false` | Since 1.5.0. When `true`, every entry of `presets` must carry `integrity`; one without is refused with `preset_integrity_required` |
 | `notifications` | list | none | E-mail and webhook targets |
 | `overrides` | list | none | Tool name, texts and enabling of an operation |
 | `changesets` | object | see below | Change-set lifecycle |

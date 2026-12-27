@@ -302,7 +302,7 @@ sed -i "s|package: '@mandate/magento2-catalog', version: '1.1.0' }|package: '@ma
 pinned_code=0
 pinned="$(cli config apply /etc/mandate/config --actor acceptance 2>&1)" || pinned_code=$?
 validated="$(cli validate /etc/mandate/config 2>&1 || true)"
-if [[ "$required_code" == 1 && "$(grep -c 'presets\[0\].integrity: is required: presets_require_integrity is set$' <<<"$required")" == 2 &&
+if [[ "$required_code" == 1 && "$(grep -c 'presets\[0\].integrity: preset_integrity_required: presets_require_integrity is set and this entry has no integrity$' <<<"$required")" == 2 &&
   "$required" == *"gitea.yaml"* && "$required" == *"connections.yaml"* && "$required" != *"presets[1]"* && "$after" == "$before" &&
   "$gitea_pin" =~ ^sha256-[A-Za-z0-9+/]{43}=$ && "$magento_pin" =~ ^sha256-[A-Za-z0-9+/]{43}=$ && "$(grep -c "integrity: '$magento_pin'" "$MANDATE_ACCEPT_CONFIG_DIR/connections.yaml")" == 1 &&
   "$pinned_code" == 0 && "$pinned" == *"applied revision"* &&

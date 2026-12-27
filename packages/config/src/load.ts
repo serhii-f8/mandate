@@ -360,7 +360,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   }
   if (requireIntegrity?.value === true) {
     for (const entry of presetById.values()) {
-      if (entry.value.integrity === undefined) at(entry.source, [...entry.path, 'integrity'], 'is required: presets_require_integrity is set');
+      if (entry.value.integrity === undefined) at(entry.source, [...entry.path, 'integrity'], 'preset_integrity_required: presets_require_integrity is set and this entry has no integrity');
     }
   }
 

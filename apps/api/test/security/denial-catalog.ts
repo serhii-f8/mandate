@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /**
- * SEC-11: every denial path of SPEC section 5.3 with the test that proves it. Codes are the names
+ * SEC-11: every denial path of SPEC section 5.3, and every refusal of sections 5.13 to 5.16
+ * (processes, triggers, reports, extension packages), with the test that proves it. Codes are the names
  * as built (`pending_approval`, not `approval_required`). The completeness test next to
  * `src/security` checks the codes against core and the titles against the files.
  */
 export interface DenialPath {
   readonly id: string;
-  readonly requirement: 'MCP-3' | 'POL-1' | 'POL-2' | 'POL-3' | 'POL-4' | 'POL-5' | 'POL-6' | 'POL-7' | 'POL-8' | 'SEC-10';
+  readonly requirement:
+    | 'MCP-3' | 'POL-1' | 'POL-2' | 'POL-3' | 'POL-4' | 'POL-5' | 'POL-6' | 'POL-7' | 'POL-8' | 'SEC-10'
+    // Sections 5.13 to 5.16: processes, triggers, reports, extension packages.
+    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-2' | 'EXT-3';
   readonly code: string;
-  readonly surface: 'mcp' | 'page' | 'worker' | 'cli';
+  readonly surface: 'mcp' | 'page' | 'worker' | 'cli' | 'loader';
   readonly test: { readonly file: string; readonly title: string };
 }
 
@@ -41,4 +45,34 @@ export const DENIAL_PATHS: readonly DenialPath[] = [
   { id: 'SEC-10/rate_limited/service_account', requirement: 'SEC-10', code: 'rate_limited/service_account', surface: 'mcp', test: { file: RATE, title: 'SEC-10 SEC-11 a service account uses its override' } },
   { id: 'SEC-10/rate_limited/anonymous', requirement: 'SEC-10', code: 'rate_limited/anonymous', surface: 'mcp', test: { file: RATE, title: 'SEC-10 SEC-1 anonymous requests over the limit get 429 and write no auth.rejected row' } },
   { id: 'SEC-10/rate_limit_unavailable', requirement: 'SEC-10', code: 'rate_limit_unavailable', surface: 'mcp', test: { file: 'apps/api/src/http/rate-limiter.test.ts', title: 'SEC-10 fails closed when the counter throws' } },
+  // Sections 5.13 to 5.16. A stop code is tested where the step logic decides it; what a caller is answered, end to end.
+  { id: 'PRC-7/step_not_completed', requirement: 'PRC-7', code: 'step_not_completed', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-8 a step is not prepared after an earlier step of the run was rolled back: the run stops step_not_completed' } },
+  { id: 'PRC-4/policy_denied', requirement: 'PRC-4', code: 'policy_denied', surface: 'worker', test: { file: 'apps/worker/test/integration/process.int.test.ts', title: 'PRC-4 PRC-7 a starter without the grant stops the run policy_denied at the first step' } },
+  { id: 'PRC-7/invalid_arguments', requirement: 'PRC-7', code: 'invalid_arguments', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-7 an argument that cannot be resolved stops the run invalid_arguments' } },
+  { id: 'PRC-7/requirement_failed', requirement: 'PRC-7', code: 'requirement_failed', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-7 a failed requirement stops the run requirement_failed with its code, before any call' } },
+  { id: 'PRC-7/read_truncated', requirement: 'PRC-7', code: 'read_truncated', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-5 PRC-7 a page the upstream cut short stops the run read_truncated' } },
+  { id: 'PRC-7/read_failed', requirement: 'PRC-7', code: 'read_failed', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-5 PRC-7 a read that fails stops the run read_failed with the fixed code only' } },
+  { id: 'PRC-4/operation_missing', requirement: 'PRC-4', code: 'operation_missing', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-4 a step is evaluated against the current configuration, the definition against the stored one: an operation that is gone stops the run operation_missing' } },
+  { id: 'PRC-6/preparation_failed', requirement: 'PRC-6', code: 'preparation_failed', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-6 PRC-7 a change-set whose workflow cannot be started stops the run preparation_failed' } },
+  { id: 'PRC-7/expired', requirement: 'PRC-7', code: 'expired', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-7 a run without progress for longer than process_runs.expire_after_hours stops expired' } },
+  { id: 'PRC-7/wait_timeout', requirement: 'PRC-7', code: 'wait_timeout', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-12 PRC-7 a condition that does not hold by the timeout stops the run wait_timeout; the last wait is no longer than the deadline allows' } },
+  { id: 'TRG-2/unconfirmed_write', requirement: 'TRG-2', code: 'unconfirmed_write', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'TRG-2 PRC-6 a triggered run whose write needs no approval stops unconfirmed_write: nobody is there to confirm, and nothing executes' } },
+  { id: 'PRC-8/process_blocked', requirement: 'PRC-8', code: 'process_blocked', surface: 'worker', test: { file: 'packages/testing/src/changeset-repository-contract.ts', title: 'PRC-8 a step does not start while an earlier step of its run is not completed: process_blocked, nothing written' } },
+  { id: 'PRC-3/unknown_process', requirement: 'PRC-3', code: 'unknown_process', surface: 'mcp', test: { file: 'packages/config/src/process-grant.test.ts', title: 'an unknown process is unknown_process' } },
+  { id: 'PRC-3/no_grant', requirement: 'PRC-3', code: 'no_grant', surface: 'mcp', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'SEC-11 a caller whose roles do not list the process gets tool not found, audited no_grant' } },
+  { id: 'PRC-3/operation_not_granted', requirement: 'PRC-3', code: 'operation_not_granted', surface: 'mcp', test: { file: 'packages/config/src/process-grant.test.ts', title: 'PRC-3 denies a role that grants the process but not one of its operations as operation_not_granted, naming each missing operation once' } },
+  { id: 'TRG-3/unknown_trigger', requirement: 'TRG-3', code: 'unknown_trigger', surface: 'worker', test: { file: 'packages/upstream/src/process/fire-trigger.test.ts', title: 'TRG-3 a trigger the active configuration no longer has is refused unknown_trigger and starts nothing' } },
+  { id: 'TRG-3/policy_denied', requirement: 'TRG-3', code: 'policy_denied', surface: 'worker', test: { file: 'packages/upstream/src/process/fire-trigger.test.ts', title: 'SEC-1 TRG-3 a service account whose role no longer lists the process is refused policy_denied, with the deny decision on record' } },
+  { id: 'TRG-3/invalid_input', requirement: 'TRG-3', code: 'invalid_input', surface: 'worker', test: { file: 'packages/upstream/src/process/fire-trigger.test.ts', title: 'TRG-3 an input the process no longer accepts is refused invalid_input' } },
+  { id: 'TRG-3/executor_unavailable', requirement: 'TRG-3', code: 'executor_unavailable', surface: 'worker', test: { file: 'packages/upstream/src/process/fire-trigger.test.ts', title: 'TRG-3 a run whose workflow cannot be started is stopped, and the firing is refused executor_unavailable' } },
+  { id: 'RPT-5/policy_denied', requirement: 'RPT-5', code: 'policy_denied', surface: 'page', test: { file: 'apps/api/test/e2e/reports.e2e.test.ts', title: 'RPT-5 SEC-1 a denied source is 403 policy_denied with nothing partial; a role without the grant is denied before anything is read' } },
+  { id: 'RPT-5/read_failed', requirement: 'RPT-5', code: 'read_failed', surface: 'page', test: { file: 'apps/api/test/e2e/reports.e2e.test.ts', title: 'RPT-5 SEC-3 a failed read is 502 read_failed with a code and none of the upstream text' } },
+  { id: 'RPT-5/invalid_arguments', requirement: 'RPT-5', code: 'invalid_arguments', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 a view without an input that a where names is refused invalid_arguments before anything is read, not answered with zero' } },
+  { id: 'RPT-5/rate_limited', requirement: 'RPT-5', code: 'rate_limited', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 POL-4 each source counts against calls_per_minute; over the limit the report is rate_limited and nothing is read' } },
+  { id: 'RPT-5/unavailable', requirement: 'RPT-5', code: 'unavailable', surface: 'mcp', test: { file: 'packages/upstream/src/report/run-report.test.ts', title: 'RPT-5 a rate counter that is down fails the report as unavailable' } },
+  { id: 'RPT-2/unknown_report', requirement: 'RPT-2', code: 'unknown_report', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 an unknown report is denied as unknown_report' } },
+  { id: 'RPT-2/no_grant', requirement: 'RPT-2', code: 'no_grant', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that grants the operations but does not list the report is denied no_grant' } },
+  { id: 'RPT-2/operation_not_granted', requirement: 'RPT-2', code: 'operation_not_granted', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied operation_not_granted, and the operation is named' } },
+  { id: 'EXT-2/preset_integrity_mismatch', requirement: 'EXT-2', code: 'preset_integrity_mismatch', surface: 'loader', test: { file: 'apps/api/test/e2e/example-config.e2e.test.ts', title: 'EXT-2 one changed byte in the installed package is refused with preset_integrity_mismatch' } },
+  { id: 'EXT-2/preset_integrity_required', requirement: 'EXT-2', code: 'preset_integrity_required', surface: 'loader', test: { file: 'packages/config/src/load.test.ts', title: 'EXT-2 EXT-3 with the key set an entry without integrity is refused preset_integrity_required; a pinned one loads' } },
 ];

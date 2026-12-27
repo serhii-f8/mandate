@@ -1195,9 +1195,9 @@ connections:
     expect(result.configuration.loadedPresets.get('fake')?.integrity).toMatch(/^sha256-/);
   });
 
-  it('EXT-3 with the key set an entry without integrity is refused; a pinned one loads', async () => {
+  it('EXT-2 EXT-3 with the key set an entry without integrity is refused preset_integrity_required; a pinned one loads', async () => {
     expect(issues(await load(config('presets_require_integrity: true\n')))).toEqual([
-      expect.objectContaining({ file: 'config.yaml', path: 'presets[0].integrity', message: 'is required: presets_require_integrity is set' }),
+      expect.objectContaining({ file: 'config.yaml', path: 'presets[0].integrity', message: 'preset_integrity_required: presets_require_integrity is set and this entry has no integrity' }),
     ]);
     const unpinned = await load(config(''));
     if (!unpinned.ok) throw new Error('fixture');
@@ -1226,7 +1226,7 @@ connections:
     };
     try {
       const required = await run('presets_require_integrity: true\n');
-      expect(required.ok ? [] : required.issues.map((i) => i.message)).toEqual(['is required: presets_require_integrity is set']);
+      expect(required.ok ? [] : required.issues.map((i) => i.message)).toEqual(['preset_integrity_required: presets_require_integrity is set and this entry has no integrity']);
       expect(await readFile(marker, 'utf8').catch(() => 'not run')).toBe('not run');
       await run('');
       expect(await readFile(marker, 'utf8').catch(() => 'not run')).toBe('ran');

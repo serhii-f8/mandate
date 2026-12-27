@@ -246,7 +246,7 @@ describe('PRC-4 a step is authorized as the starter, when it is reached', () => 
     expect(await t.stepRow(0)).toMatchObject({ status: 'pending' });
   });
 
-  it('PRC-4 a step is evaluated against the current configuration, the definition against the stored one', async () => {
+  it('PRC-4 a step is evaluated against the current configuration, the definition against the stored one: an operation that is gone stops the run operation_missing', async () => {
     const t = await setup();
     // The process as the configuration declares it now has other steps: those of the run are the stored ones.
     expect(t.state.configuration.processes.get('release.close')?.steps.map((s) => s.id)).toEqual(['declared']);

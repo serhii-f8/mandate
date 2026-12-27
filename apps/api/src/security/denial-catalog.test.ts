@@ -3,7 +3,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DenyReason, LimitName, StartRefusal } from '@mandate/core';
+import type { ProcessStartCheck, ReportViewCheck } from '@mandate/config';
+import type { DenyReason, LimitName, StartRefusal, StopCode } from '@mandate/core';
+import type { FireOutcome, RunReportOutcome } from '@mandate/upstream';
 import { describe, expect, it } from 'vitest';
 import { DENIAL_PATHS } from '../../test/security/denial-catalog.js';
 
@@ -35,13 +37,59 @@ const START_REFUSALS = {
   limit_exceeded: true,
   not_approved: true,
   plan_blocked: false,
-  process_blocked: false,
+  // PRC-8: a step of a run does not start over an earlier step that is not completed.
+  process_blocked: true,
 } as const satisfies Record<StartRefusal, boolean>;
 const REQUIREMENTS = ['MCP-3', 'POL-1', 'POL-2', 'POL-3', 'POL-4', 'POL-5', 'POL-6', 'POL-7', 'POL-8', 'SEC-10'] as const;
 
-const codes = DENIAL_PATHS.map((p) => p.code);
 
-describe('SEC-11 every SPEC 5.3 denial path has an entry and a test', () => {
+// SEC-11 for sections 5.13 to 5.16: a new member of any of these unions breaks compilation here
+// until it is listed, and the tests below fail until it has an entry.
+const STOP_CODES = {
+  step_not_completed: true,
+  policy_denied: true,
+  invalid_arguments: true,
+  requirement_failed: true,
+  read_truncated: true,
+  read_failed: true,
+  operation_missing: true,
+  preparation_failed: true,
+  expired: true,
+  wait_timeout: true,
+  unconfirmed_write: true,
+} as const satisfies Record<StopCode, true>;
+const PROCESS_START_REASONS = {
+  unknown_process: true,
+  no_grant: true,
+  operation_not_granted: true,
+} as const satisfies Record<Extract<ProcessStartCheck, { readonly effect: 'deny' }>['reason'], true>;
+const TRIGGER_REFUSALS = {
+  unknown_trigger: true,
+  policy_denied: true,
+  invalid_input: true,
+  executor_unavailable: true,
+} as const satisfies Record<Extract<FireOutcome, { readonly kind: 'refused' }>['reason'], true>;
+const REPORT_CODES = {
+  policy_denied: true,
+  read_failed: true,
+  invalid_arguments: true,
+  rate_limited: true,
+  unavailable: true,
+} as const satisfies Record<Extract<RunReportOutcome, { readonly ok: false }>['code'], true>;
+const REPORT_VIEW_REASONS = {
+  unknown_report: true,
+  no_grant: true,
+  operation_not_granted: true,
+} as const satisfies Record<Extract<ReportViewCheck, { readonly effect: 'deny' }>['reason'], true>;
+// Carried as the prefix of a load issue's message; there is no union to check them against.
+const PACKAGE_CODES = ['preset_integrity_mismatch', 'preset_integrity_required'];
+
+const codes = DENIAL_PATHS.map((p) => p.code);
+/** The codes that have no entry under any of the requirements. */
+const missing = (requirements: readonly string[], wanted: readonly string[]): string[] =>
+  wanted.filter((code) => !DENIAL_PATHS.some((p) => requirements.includes(p.requirement) && p.code === code));
+
+describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16 has an entry and a test', () => {
   it('SEC-11 every DenyReason has an entry', () => {
     for (const reason of Object.keys(DENY_REASONS)) {
       expect(codes.some((c) => c === reason || c.startsWith(`${reason}/`)), reason).toBe(true);
@@ -62,6 +110,30 @@ describe('SEC-11 every SPEC 5.3 denial path has an entry and a test', () => {
 
   it('SEC-11 every POL-1..POL-8 and SEC-10 has at least one entry', () => {
     for (const req of REQUIREMENTS) expect(DENIAL_PATHS.some((p) => p.requirement === req), req).toBe(true);
+  });
+
+  it('SEC-11 PRC-7 every stop code of a process run has an entry', () => {
+    expect(missing(['PRC-4', 'PRC-6', 'PRC-7', 'PRC-8', 'TRG-2'], Object.keys(STOP_CODES))).toEqual([]);
+  });
+
+  it('SEC-11 PRC-3 every reason a process start is denied for has an entry', () => {
+    expect(missing(['PRC-3'], Object.keys(PROCESS_START_REASONS))).toEqual([]);
+  });
+
+  it('SEC-11 TRG-3 every refusal of a trigger firing has an entry', () => {
+    expect(missing(['TRG-3'], Object.keys(TRIGGER_REFUSALS))).toEqual([]);
+  });
+
+  it('SEC-11 RPT-5 every code a report view fails with has an entry', () => {
+    expect(missing(['RPT-4', 'RPT-5'], Object.keys(REPORT_CODES))).toEqual([]);
+  });
+
+  it('SEC-11 RPT-2 every reason a report view is denied for has an entry', () => {
+    expect(missing(['RPT-2'], Object.keys(REPORT_VIEW_REASONS))).toEqual([]);
+  });
+
+  it('SEC-11 EXT-2 EXT-3 both refusals of a package pin have an entry', () => {
+    expect(missing(['EXT-2', 'EXT-3'], PACKAGE_CODES)).toEqual([]);
   });
 
   it('SEC-11 entry ids are unique', () => {

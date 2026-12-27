@@ -317,7 +317,7 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(t.reader.calls).toEqual([]);
   });
 
-  it('RPT-5 POL-4 each source counts against calls_per_minute; over the limit the report is rate limited and nothing is read', async () => {
+  it('RPT-5 POL-4 each source counts against calls_per_minute; over the limit the report is rate_limited and nothing is read', async () => {
     const t = await setup({ callsPerMinute: 2 });
     expect(await t.run()).toEqual({ ok: false, code: 'rate_limited', source: 'labels', retryAfterMs: 30_000 });
     expect(t.reader.calls).toEqual([]);

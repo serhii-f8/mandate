@@ -49,7 +49,7 @@ describe('PRC-3 who may start a process', () => {
     expect(processStartCheck(CONFIG, caller(), 'p.both')).toEqual({ effect: 'deny', reason: 'no_grant' });
   });
 
-  it('denies a role that grants the process but not one of its operations, naming each missing operation once', () => {
+  it('PRC-3 denies a role that grants the process but not one of its operations as operation_not_granted, naming each missing operation once', () => {
     expect(processStartCheck(CONFIG, caller('g-half'), 'p.both')).toEqual({ effect: 'deny', reason: 'operation_not_granted', role: 'half', missing: ['issues.two'] });
   });
 
