@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+/**
+ * Computes a report's blocks from what its sources read (RPT-3, RPT-4). Pure and deterministic:
+ * the same records give the same report. Upstream values are shown as text and nothing else
+ * (SEC-5): control and format characters are removed and long text is cut.
+ */
+import { failedRequirement } from '../process/references.js';
+import type { ProcessPredicate, ProcessReference } from '../process/model.js';
+import { MAX_REPORT_BARS, MAX_REPORT_ROWS, type ReportBlock, type ReportDefinition } from './model.js';
+
+/** What one source read. `complete` is false when it stopped at its record limit. */
+export interface ReportSourceData {
+  readonly items: readonly Readonly<Record<string, unknown>>[];
+  readonly complete: boolean;
+}
+
+export type ReportBlockResult =
+  /** `skipped`: records whose field was not a number, left out of a sum. */
+  | { readonly kind: 'stat'; readonly title: string; readonly value: number; readonly complete: boolean; readonly skipped?: number }
+  /** `other`: the records under the values that are not among the shown bars. */
+  | { readonly kind: 'bars'; readonly title: string; readonly bars: readonly { readonly label: string; readonly value: number }[]; readonly other?: number; readonly complete: boolean }
+  | { readonly kind: 'table'; readonly title: string; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[]; readonly total: number; readonly shown: number; readonly complete: boolean };
+
+export interface ReportResult {
+  readonly id: string;
+  readonly title: string;
+  /** False when any block is over part of its source. */
+  readonly complete: boolean;
+  readonly blocks: readonly ReportBlockResult[];
+}
+
+/** Longest text of a label or a cell. */
+export const MAX_REPORT_TEXT = 100;
+const NONE = '(none)';
+
+/** Cut by code points, so no half of a surrogate pair is left at the end. */
+const clean = (text: string): string => Array.from(text.replace(/[\p{Cc}\p{Cf}]/gu, '')).slice(0, MAX_REPORT_TEXT).join('');
+
+/** A value as text. A mapping is never shown: what is in it was not asked for by name. */
+function text(value: unknown, missing: string): string {
+  if (value === null || value === undefined) return missing;
+  if (typeof value === 'string') return clean(value);
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (Array.isArray(value)) return value.length === 0 ? missing : clean(value.map((element) => text(element, '')).join(', '));
+  return '(object)';
+}
+
+const fieldOf = (ref: ProcessReference): string | undefined => ('value' in ref ? ref.value : undefined);
+
+/** The record fields a block's `where` reads. */
+function whereFields(where: readonly ProcessPredicate[]): readonly string[] {
+  const fields = new Set<string>();
+  const add = (operand: ProcessReference | { readonly value: unknown }): void => {
+    const field = 'from' in operand ? fieldOf(operand) : undefined;
+    if (field !== undefined) fields.add(field);
+  };
+  for (const predicate of where) {
+    if ('present' in predicate) add(predicate.present);
+    else if ('absent' in predicate) add(predicate.absent);
+    else if ('in' in predicate) add(predicate.in);
+    else predicate.equals.forEach(add);
+  }
+  return [...fields];
+}
+
+function matching(block: ReportBlock, data: ReportSourceData, input: Readonly<Record<string, unknown>>): readonly Readonly<Record<string, unknown>>[] {
+  if (block.where.length === 0) return data.items;
+  const fields = whereFields(block.where);
+  return data.items.filter((item) => {
+    // A field the upstream left out is absent, like one it gave as null.
+    const missing = fields.filter((field) => !Object.hasOwn(item, field));
+    const value = missing.length === 0 ? item : { ...item, ...Object.fromEntries(missing.map((field) => [field, null])) };
+    return failedRequirement([{ code: 'where', require: block.where }], { input, results: new Map([[block.source, { kind: 'record', value }]]) }) === undefined;
+  });
+}
+
+function bars(items: readonly Readonly<Record<string, unknown>>[], field: string): { bars: { label: string; value: number }[]; other?: number } {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const value = item[field];
+    // A list counts once per distinct value in it.
+    const labels = Array.isArray(value) && value.length > 0 ? new Set(value.map((element) => text(element, NONE))) : [text(value, NONE)];
+    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const sorted = [...counts].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+  const shown = sorted.slice(0, MAX_REPORT_BARS);
+  const other = sorted.slice(MAX_REPORT_BARS).reduce((sum, bar) => sum + bar.value, 0);
+  return { bars: shown, ...(other === 0 ? {} : { other }) };
+}
+
+export function computeReport(definition: ReportDefinition, sources: ReadonlyMap<string, ReportSourceData>, input: Readonly<Record<string, unknown>>): ReportResult {
+  const blocks = definition.blocks.map((block): ReportBlockResult => {
+    const data = sources.get(block.source);
+    // Never a zero for what was not read.
+    if (data === undefined) throw new Error(`source ${block.source} was not read`);
+    const items = matching(block, data, input);
+    const head = { title: block.title, complete: data.complete };
+    if (block.kind === 'bars') return { kind: 'bars', ...head, ...bars(items, block.countBy) };
+    if (block.kind === 'table') {
+      const rows = items.slice(0, MAX_REPORT_ROWS).map((item) => block.columns.map((column) => text(item[column], '')));
+      return { kind: 'table', ...head, columns: block.columns, rows, total: items.length, shown: rows.length };
+    }
+    if (block.sum === undefined) return { kind: 'stat', ...head, value: items.length };
+    const sum = block.sum;
+    const numbers = items.map((item) => item[sum]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    const skipped = items.length - numbers.length;
+    return { kind: 'stat', ...head, value: numbers.reduce((total, value) => total + value, 0), ...(skipped === 0 ? {} : { skipped }) };
+  });
+  return { id: definition.id, title: definition.title, complete: blocks.every((block) => block.complete), blocks };
+}
