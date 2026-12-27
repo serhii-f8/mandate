@@ -74,7 +74,11 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
   };
 
   for (const connection of configuration.connections) put('connection', connection.id, connection);
-  for (const process of configuration.processes.values()) put('process', process.id, process);
+  for (const process of configuration.processes.values()) {
+    const triggers = [...configuration.triggers.values()].filter((t) => t.processId === process.id);
+    // TRG-1: a trigger is part of its process.
+    put('process', process.id, triggers.length === 0 ? process : { ...process, triggers });
+  }
   for (const operation of configuration.policy.operations) {
     put('operation', operation.id, { ...operation, binding: configuration.bindings.get(operation.id), paging: configuration.paging.get(operation.id) });
   }

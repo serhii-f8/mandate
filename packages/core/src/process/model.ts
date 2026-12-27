@@ -68,3 +68,13 @@ export type StepResult =
   | { readonly kind: 'wait'; readonly until: string }
   /** The step was skipped because a list it depends on was empty. A later step that takes a list from it is skipped too; no requirement over it holds. */
   | { readonly kind: 'skipped' };
+
+/** TRG-1: what starts a process without a person: a schedule, as a service account, with a fixed input. */
+export interface TriggerDefinition {
+  readonly id: string;
+  readonly processId: string;
+  readonly schedule: { readonly cron: string; readonly timezone: string };
+  /** The `client_id` of the service account the run starts as. */
+  readonly as: string;
+  readonly input: Readonly<Record<string, unknown>>;
+}

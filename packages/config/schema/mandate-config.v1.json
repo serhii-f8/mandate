@@ -4152,6 +4152,95 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "triggers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "as": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "maxLength": 4000,
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 4000,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 100,
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "default": {},
+                  "propertyNames": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "schedule": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cron": {
+                      "maxLength": 100,
+                      "minLength": 9,
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "default": "UTC",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cron"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "schedule",
+                "as"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
           }
         },
         "required": [

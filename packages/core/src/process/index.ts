@@ -10,6 +10,7 @@ export type {
   ProcessRequirement,
   ProcessStep,
   StepResult,
+  TriggerDefinition,
 } from './model.js';
 export type { ProcessRunRepository, RunStepChange } from './ports.js';
 export { PROCESS_LOOK_MS, PROCESS_RATE_RETRY_MS, processAuditEvent, runAllowsRollback, runStepMayStart, stepOutcomeOf, STOP_CODES, type ProcessRun, type ProcessTuning, type StepAdvance, type RunStarter, type RunStatus, type RunStep, type RunStepState, type StepStatus, type StopCode } from './run.js';

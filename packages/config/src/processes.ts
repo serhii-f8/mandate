@@ -7,7 +7,7 @@
  * the wrong kind, a list taken from a read that does not say how it pages, a field the read
  * does not request, an input the process does not declare.
  */
-import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessPredicate, type ProcessReference, type ProcessStep } from '@mandate/core';
+import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessPredicate, type ProcessReference, type ProcessStep, type TriggerDefinition } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
 import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig } from './process-schema.js';
 import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
@@ -26,11 +26,13 @@ type At = (source: SourceDocument, path: readonly PropertyKey[], message: string
 
 export interface ProcessPassInput {
   readonly processes: readonly Located<ProcessConfig>[];
-  readonly roles: readonly Located<{ readonly id: string; readonly processes?: readonly string[] | undefined }>[];
+  readonly roles: readonly Located<{ readonly id: string; readonly grants: readonly { readonly operation: string }[]; readonly processes?: readonly string[] | undefined }>[];
   /** Every operation by ID, disabled ones included. */
   readonly operations: ReadonlyMap<string, RegisteredOperation>;
   /** A bound preset failed to load, so an unknown operation ID may be one of its operations. */
   readonly operationsIncomplete: boolean;
+  /** TRG-1: the declared service accounts, by client ID. */
+  readonly serviceAccounts: ReadonlyMap<string, { readonly role: string }>;
   /** Names of the platform's own tools. */
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
@@ -43,6 +45,44 @@ export interface ProcessPassResult {
   /** Role ID → the processes it may start. */
   readonly processGrants: ReadonlyMap<string, ReadonlySet<string>>;
   readonly paging: ReadonlyMap<string, OperationPaging>;
+  /** TRG-1: trigger ID → trigger, of every process. */
+  readonly triggers: ReadonlyMap<string, TriggerDefinition>;
+}
+
+const CRON_RANGES: readonly (readonly [number, number])[] = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12],
+  [0, 7],
+];
+
+/** Five fields of numbers, `*`, lists, ranges and steps, each number inside its field's range. No names, no seconds. */
+export function validCron(cron: string): boolean {
+  const fields = cron.split(' ');
+  if (fields.length !== 5) return false;
+  return fields.every((field, index) => {
+    const [min, max] = CRON_RANGES[index] ?? [0, 0];
+    const inRange = (text: string): boolean => /^\d{1,2}$/.test(text) && Number(text) >= min && Number(text) <= max;
+    return field.split(',').every((part) => {
+      const [range, stepBy, ...rest] = part.split('/');
+      if (range === undefined || rest.length > 0) return false;
+      if (stepBy !== undefined && !(/^\d{1,2}$/.test(stepBy) && Number(stepBy) >= 1 && Number(stepBy) <= max)) return false;
+      if (range === '*') return true;
+      const [from, to, ...more] = range.split('-');
+      if (from === undefined || more.length > 0 || !inRange(from)) return false;
+      return to === undefined ? stepBy === undefined : inRange(to) && Number(from) <= Number(to);
+    });
+  });
+}
+
+function knownTimeZone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function toProcessRunSettings(block: { readonly expire_after_hours?: number | undefined } | undefined): ProcessRunSettings {
@@ -133,6 +173,9 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const definitions = new Map<string, ProcessDefinition>();
   const validators = new Map<string, ArgumentValidator>();
   const first = new Map<string, Located<ProcessConfig>>();
+  const triggers = new Map<string, TriggerDefinition>();
+  /** The roles as configured: what `processStartCheck` will find for a service account. */
+  const roleById = new Map(input.roles.map(({ value }) => [value.id, value]));
 
   for (const located of input.processes) {
     const { value: process, source, path } = located;
@@ -273,6 +316,35 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
       steps,
     });
     if (validator !== undefined) validators.set(process.id, validator);
+
+    // TRG-1: schedule triggers of the process.
+    (process.triggers ?? []).forEach((trigger, index) => {
+      const tPath = [...path, 'triggers', index];
+      if (triggers.has(trigger.id)) {
+        at(source, [...tPath, 'id'], 'duplicate trigger ID');
+        return;
+      }
+      if (!validCron(trigger.schedule.cron)) at(source, [...tPath, 'schedule', 'cron'], 'must be five fields of numbers, *, lists, ranges and steps (minute hour day-of-month month day-of-week)');
+      if (!knownTimeZone(trigger.schedule.timezone)) at(source, [...tPath, 'schedule', 'timezone'], 'is not a known time zone');
+      const account = input.serviceAccounts.get(trigger.as);
+      if (account === undefined) at(source, [...tPath, 'as'], 'names a service account that is not declared');
+      else {
+        // PRC-3 for the account's one role: it lists the process and grants every operation the steps call.
+        const role = roleById.get(account.role);
+        const granted = new Set(role?.grants.map((grant) => grant.operation));
+        const lists = role?.processes?.includes(process.id) === true;
+        if (!lists || steps.some((s) => s.call !== undefined && !granted.has(s.call))) at(source, [...tPath, 'as'], `the role ${account.role} of this service account may not start the process`);
+      }
+      if (validator?.(trigger.input).ok === false) at(source, [...tPath, 'input'], 'does not match the input_schema of the process');
+      triggers.set(trigger.id, { id: trigger.id, processId: process.id, schedule: { cron: trigger.schedule.cron, timezone: trigger.schedule.timezone }, as: trigger.as, input: trigger.input });
+    });
+    if ((process.triggers ?? []).length > 0) {
+      // TRG-2: nobody is at a chat for a triggered run, and a service account cannot open a page.
+      for (const s of steps) {
+        const op = s.call === undefined ? undefined : operations.get(s.call);
+        if (op !== undefined && op.definition.risk !== 'read' && s.submit !== 'auto') at(source, [...path, 'triggers'], `the write step ${s.id} must be submit: auto in a process with triggers`);
+      }
+    }
   }
 
   // PRC-3: a role lists the processes it may start.
@@ -285,5 +357,5 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     grants.set(role.id, new Set(role.processes));
   }
 
-  return { processes: definitions, processValidators: validators, processGrants: grants, paging };
+  return { processes: definitions, processValidators: validators, processGrants: grants, paging, triggers };
 }

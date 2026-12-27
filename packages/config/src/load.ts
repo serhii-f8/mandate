@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { CodeOperation, ConnectionSettings, CredentialScheme, SpecIssue, ToolListOutcome, UpstreamResolver } from '@mandate/connector-sdk';
-import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type RoleApprovalRule, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
+import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type RoleApprovalRule, type TriggerDefinition, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
 import { createSchemaCompiler, type ArgumentValidator } from './argument-validators.js';
 import { toFileSettings } from './files.js';
 import { pathToString, type ConfigIssue } from './issues.js';
@@ -138,6 +138,8 @@ export interface LoadedConfiguration {
   readonly processGrants: ReadonlyMap<string, ReadonlySet<string>>;
   /** PRC-5: how each enabled read operation that declares it pages. */
   readonly paging: ReadonlyMap<string, OperationPaging>;
+  /** TRG-1: trigger ID → the schedule trigger of a process. */
+  readonly triggers: ReadonlyMap<string, TriggerDefinition>;
   /** PRC-7. */
   readonly processRuns: ProcessRunSettings;
   /** SEC-1, AUD-6: role IDs with view_audit: true. */
@@ -559,6 +561,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const processPass = checkProcesses({
     processes: processConfigs,
     roles,
+    serviceAccounts: new Map(serviceAccounts.map(({ value }) => [value.client_id, { role: value.role }])),
     operations: registry.all,
     operationsIncomplete,
     reserved: new Set(options.reservedToolNames ?? BUILTIN_TOOL_NAMES),
@@ -863,6 +866,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
       processValidators: processPass.processValidators,
       processGrants: processPass.processGrants,
       paging: processPass.paging,
+      triggers: processPass.triggers,
       processRuns: toProcessRunSettings(processRunsBlock?.value),
       auditViewers: new Set(roles.filter(({ value }) => value.view_audit).map(({ value }) => value.id)),
       sensitiveFields: new Set([...registry.all.values()].flatMap((op) => op.located.value.manifest?.sensitive_fields ?? [])),

@@ -271,3 +271,57 @@ describe('PRC-11 PRC-12 wait steps in a process', () => {
     expect(processStartCheck(lacking, { subject: 'u', groups: ['release'] }, 'release.close')).toMatchObject({ effect: 'deny', reason: 'operation_not_granted', missing: ['issues.unpaged'] });
   });
 });
+
+describe('TRG-1 schedule triggers', () => {
+  const ACCOUNTS = 'service_accounts:\n  - { client_id: release-bot, role: release_manager }\n  - { client_id: other-bot, role: approver }\n';
+  const AUTO_STEPS = `      - { id: open, call: issues.search, args: { milestone: { input: milestone }, state: open, fields: [id] } }
+      - { id: comment, call: issues.comment, submit: auto, args: { ids: { from: open, items: id }, body: Released. } }
+`;
+  const triggers = (yaml: string) => `    triggers:\n${yaml}`;
+  const NIGHTLY = `      - { id: nightly, schedule: { cron: '0 2 * * *', timezone: Europe/Berlin }, as: release-bot, input: { milestone: next } }\n`;
+
+  it('TRG-1 a trigger loads with its process, schedule, service account and input', async () => {
+    const config = await loaded(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(NIGHTLY)));
+    expect([...config.triggers.values()]).toEqual([{ id: 'nightly', processId: 'release.close', schedule: { cron: '0 2 * * *', timezone: 'Europe/Berlin' }, as: 'release-bot', input: { milestone: 'next' } }]);
+  });
+
+  it('TRG-1 without triggers there are none', async () => {
+    expect((await loaded(ROLES, process(GOOD_STEPS))).triggers.size).toBe(0);
+  });
+
+  it.each([
+    ['a service account that is not declared', NIGHTLY.replace('release-bot', 'ghost-bot'), 'processes[0].triggers[0].as: names a service account that is not declared'],
+    ['a service account whose role does not list the process', NIGHTLY.replace('release-bot', 'other-bot'), 'processes[0].triggers[0].as: the role approver of this service account may not start the process'],
+    ['an input the process refuses', NIGHTLY.replace('{ milestone: next }', '{ milestone: 7 }'), 'processes[0].triggers[0].input: does not match the input_schema of the process'],
+    ['a cron with six fields', NIGHTLY.replace('0 2 * * *', '0 0 2 * * *'), 'processes[0].triggers[0].schedule.cron: must be five fields'],
+    ['a cron with a minute out of range', NIGHTLY.replace('0 2 * * *', '60 2 * * *'), 'processes[0].triggers[0].schedule.cron: must be five fields'],
+    ['a cron with a name', NIGHTLY.replace('0 2 * * *', '0 2 * * MON'), 'processes[0].triggers[0].schedule.cron: must be five fields'],
+    ['an unknown time zone', NIGHTLY.replace('Europe/Berlin', 'Mars/Olympus'), 'processes[0].triggers[0].schedule.timezone: is not a known time zone'],
+    ['a duplicate trigger ID', NIGHTLY + NIGHTLY, 'processes[0].triggers[1].id: duplicate trigger ID'],
+  ])('TRG-1 refuses %s', async (_name, yaml, expected) => {
+    const found = await messages(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(yaml)));
+    expect(found.join('\n')).toContain(expected);
+  });
+
+  it('TRG-1 TRG-2 refuses a trigger on a process with a write step that is not submit: auto: nobody is there to submit it', async () => {
+    const found = await messages(ROLES, ACCOUNTS, process(GOOD_STEPS.replace('        submit: auto\n', ''), triggers(NIGHTLY)));
+    expect(found.join('\n')).toContain('processes[0].triggers: the write step comment must be submit: auto in a process with triggers');
+  });
+
+  it('TRG-1 a trigger ID is unique across processes', async () => {
+    const second = `  - id: release.other\n    title: Other\n    input_schema: { type: object, properties: { milestone: { type: string } }, required: [milestone] }\n${triggers(NIGHTLY)}    steps:\n      - { id: a, call: issues.unpaged }\n`;
+    const found = await messages(ROLES.replace('processes: [release.close]', 'processes: [release.close, release.other]').replace('      - { operation: issues.comment }', '      - { operation: issues.comment }\n      - { operation: issues.unpaged }'), ACCOUNTS, process(AUTO_STEPS, triggers(NIGHTLY)) + second);
+    expect(found.join('\n')).toContain('processes[1].triggers[0].id: duplicate trigger ID');
+  });
+
+  it.each(['*/15 * * * *', '0 2 * * 1-5', '0,30 8-18/2 1 1,6 0', '59 23 31 12 7'])('TRG-1 accepts the cron %s', async (cron) => {
+    const config = await loaded(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(NIGHTLY.replace('0 2 * * *', cron))));
+    expect(config.triggers.get('nightly')?.schedule.cron).toBe(cron);
+  });
+
+  it('CFG-2 TRG-1 a changed trigger shows as a change of its process in the configuration diff', async () => {
+    const before = await loaded(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(NIGHTLY)));
+    const after = await loaded(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(NIGHTLY.replace('0 2 * * *', '0 3 * * *'))));
+    expect(diffConfigurations(before, after).changes).toEqual([{ kind: 'process', id: 'release.close', change: 'changed', keys: ['triggers'] }]);
+  });
+});

@@ -153,3 +153,28 @@ describe('PRC-11 PRC-12 wait steps', () => {
     expect(parse({ processes: [process({ steps: [bad] })] }).success).toBe(false);
   });
 });
+
+describe('TRG-1 the triggers of a process', () => {
+  const trigger = (over: Record<string, unknown> = {}) => ({ id: 'nightly', schedule: { cron: '0 2 * * *' }, as: 'release-bot', ...over });
+
+  it('TRG-1 a schedule trigger parses with UTC and an empty input by default', () => {
+    const parsed = parse({ processes: [process({ triggers: [trigger()] })] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.processes?.[0]?.triggers).toEqual([{ id: 'nightly', schedule: { cron: '0 2 * * *', timezone: 'UTC' }, as: 'release-bot', input: {} }]);
+  });
+
+  it.each([
+    ['no schedule', { schedule: undefined }],
+    ['no service account', { as: undefined }],
+    ['an event trigger, which this version does not have', { schedule: undefined, event: { verify: 'hmac_sha256' } }],
+    ['an input that is not literals', { input: { milestone: { nested: true } } }],
+    ['an unknown key', { catch_up: true }],
+  ])('TRG-1 refuses a trigger with %s', (_name, over) => {
+    expect(parse({ processes: [process({ triggers: [trigger(over)] })] }).success).toBe(false);
+  });
+
+  it('TRG-1 a process takes at most ten triggers', () => {
+    const many = Array.from({ length: 11 }, (_, i) => trigger({ id: `t${String(i)}` }));
+    expect(parse({ processes: [process({ triggers: many })] }).success).toBe(false);
+  });
+});
