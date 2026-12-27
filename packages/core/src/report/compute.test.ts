@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { computeReport } from './compute.js';
+import { computeReport, reportTableRows } from './compute.js';
 import { ACTIVITY_FIELDS, resolveWindow, usesActivity, type ReportBlock, type ReportDefinition } from './model.js';
 
 const ITEMS = [
@@ -188,5 +188,37 @@ describe('RPT-7 the window of a source over the record', () => {
     ] as const) {
       expect(window(from, to, input), JSON.stringify([from, to, input])).toEqual({ ok: false });
     }
+  });
+});
+
+describe('RPT-8 the rows of a table, for a file', () => {
+  const many = Array.from({ length: 700 }, (_, i) => ({ id: i + 1, state: i % 2 === 0 ? 'open' : 'closed', title: i === 0 ? `=cmd()\u0007 ${'x'.repeat(200)}` : `Issue ${String(i + 1)}` }));
+  const blocks: ReportBlock[] = [
+    { kind: 'stat', ...base },
+    { kind: 'table', ...base, title: 'Open', where: [{ equals: [{ from: 'issues', value: 'state' }, { value: 'open' }] }], columns: ['id', 'title'] },
+    { kind: 'bars', ...base, countBy: 'state' },
+  ];
+  const rowsOf = (block: number, complete = true) => reportTableRows(definition(blocks), new Map([['issues', { items: many, complete }]]), {}, block);
+
+  it('RPT-8 are every record the block matches, not the 500 a view shows, each cell the text a view shows', () => {
+    const table = rowsOf(1);
+    expect(table).toMatchObject({ title: 'Open', columns: ['id', 'title'], complete: true });
+    expect(table?.rows).toHaveLength(350);
+    expect(table?.rows[1]).toEqual(['3', 'Issue 3']);
+    // SEC-5: control characters removed and the text cut, as in the view; the formula guard is the file's.
+    expect(table?.rows[0]).toEqual(['1', `=cmd() ${'x'.repeat(93)}`]);
+    expect(table).not.toHaveProperty('read');
+  });
+
+  it('RPT-8 RPT-4 over a source that was cut say so, and over how many records they are', () => {
+    expect(rowsOf(1, false)).toMatchObject({ complete: false, read: 700 });
+  });
+
+  it('RPT-8 a block that is no table, and a number that is no block, have none', () => {
+    for (const block of [0, 2, 3, -1, 1.5, Number.NaN]) expect(rowsOf(block), String(block)).toBeUndefined();
+  });
+
+  it('RPT-8 a source that was not read is an error, never an empty file', () => {
+    expect(() => reportTableRows(definition(blocks), new Map(), {}, 1)).toThrow('source issues was not read');
   });
 });

@@ -352,3 +352,58 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(await t.run()).toMatchObject({ ok: false, code: 'unavailable' });
   });
 });
+
+describe('RPT-8 computing a report for a file', () => {
+  const exported = (t: Awaited<ReturnType<typeof setup>>) => t.audit.events.filter((r) => r.action === 'report.exported').map((r) => [r.actor, r.subject, r.outcome, r.details]);
+  const forFile = async (table: number, options: Parameters<typeof setup>[0] = {}) => {
+    const t = await setup(options);
+    const definition = t.configuration.reports.get('release.status');
+    if (definition === undefined) throw new Error('the report did not load');
+    let id = 0;
+    const run = () =>
+      runReport(
+        { audit: t.audit, rateCounter: new InMemoryRateCounter(), readerFor: () => t.reader, newId: () => `00000000-0000-4000-9000-${String((id += 1)).padStart(12, '0')}`, now: () => new Date('2026-12-27T10:00:30.000Z') },
+        { definition, caller: { subject: 'alice', groups: options.groups ?? ['release'], clientId: 'page' }, input: options.input ?? { state: 'open' }, correlationId: 'corr-2', configuration: t.configuration, table },
+      );
+    return { ...t, run };
+  };
+
+  it('RPT-8 answers every row of the named table beside the report, by the path of a view', async () => {
+    const t = await forFile(3, { reader: tracker(5), pageSize: 2 });
+    const outcome = await t.run();
+    expect(outcome).toMatchObject({ ok: true, table: { title: 'List', columns: ['id', 'title'], complete: true, rows: [['1', 'Issue 1'], ['2', 'Issue 2'], ['3', 'Issue 3'], ['4', 'Issue 4'], ['5', 'Issue 5']] } });
+    expect(t.audit.events.filter((r) => r.action === 'policy.decision')).toHaveLength(3);
+  });
+
+  it('RPT-8 AUD-1 SEC-3 is audited as report.exported with the block and the number of rows, and as no view; never the input or a row', async () => {
+    const t = await forFile(3, { input: { state: MARKER.slice(0, 15) } });
+    await t.run();
+    expect(exported(t)).toEqual([['alice', 'release.status', 'ok', { sources: 3, complete: false, block: 3, rows: 3 }]]);
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+    expect(JSON.stringify(t.audit.events)).not.toContain(MARKER.slice(0, 15));
+    expect(JSON.stringify(t.audit.events)).not.toContain('Issue 1');
+  });
+
+  it('RPT-8 a block that is no table is refused invalid_arguments before anything is decided or read', async () => {
+    for (const block of [0, 99, -1]) {
+      const t = await forFile(block);
+      expect(await t.run(), String(block)).toEqual({ ok: false, code: 'invalid_arguments' });
+      expect(t.reader.calls).toEqual([]);
+      expect(t.audit.events.filter((r) => r.action === 'policy.decision')).toEqual([]);
+      expect(exported(t)).toEqual([['alice', 'release.status', 'error', { code: 'invalid_arguments', block }]]);
+    }
+  });
+
+  it('RPT-8 RPT-5 a refused or failed export answers no table and writes its row with the code', async () => {
+    const t = await forFile(3, { onlyOpen: true, input: { state: 'closed' } });
+    const outcome = await t.run();
+    expect(outcome).toMatchObject({ ok: false, code: 'policy_denied', source: 'issues' });
+    expect(outcome).not.toHaveProperty('table');
+    expect(exported(t)).toEqual([['alice', 'release.status', 'error', { code: 'policy_denied', source: 'issues', reason: 'out_of_scope', block: 3 }]]);
+  });
+
+  it('RPT-8 a view answers no table', async () => {
+    const t = await setup();
+    expect(await t.run()).not.toHaveProperty('table');
+  });
+});

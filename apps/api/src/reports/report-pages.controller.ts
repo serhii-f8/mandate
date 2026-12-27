@@ -9,23 +9,32 @@
  * installation's own record (RPT-7) is listed and answered only for a viewer of the audit log.
  */
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { Body, Controller, Get, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { reportViewCheck, type ConfigurationHolder, type LoadedConfiguration } from '@mandate/config';
 import { policyDecisionAuditEvent, rolesOf, type AuditLog, type Caller, type PolicyDecision, type ReportDefinition } from '@mandate/core';
+import type { RunReportOutcome } from '@mandate/upstream';
 import type { ReportRunner } from '../app.js';
 import { pageAnswer } from '../approvals/changeset-pages.controller.js';
+import { streamTo } from '../export/export.controller.js';
 import { UNAVAILABLE_RETRY_AFTER_SECONDS } from '../http/rate-limit-answer.js';
 import { mcpLimitCheck, type EndpointRateLimiter } from '../http/rate-limiter.js';
 import { listedReports } from '../mcp/report-tools.js';
 import { AUDIT_LOG, CONFIGURATION, PAGE_CHECKS, RATE_LIMITER, REPORT_RUNNER } from '../tokens.js';
+import { reportCsvChunks } from './report-csv.js';
 import { PageAccess, pageDenial, pageOf, type PageChecks, type PageRequest } from '../web/access.js';
 import { pageCorrelation } from '../web/correlation.js';
 
 /** The shape of a report ID (an operation ID): anything else names no report. */
 const REPORT_ID = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
-const bodySchema = z.strictObject({ input: z.record(z.string().max(128), z.unknown()) });
+const input = z.record(z.string().max(128), z.unknown());
+const bodySchema = z.strictObject({ input });
+/** `block`: the position of a table among the report's blocks, from 0; a report has at most 12. */
+const exportSchema = z.strictObject({ input, block: z.number().int().min(0).max(11) });
+/** RPT-8: whether the file holds every record of its source; `false` when the source was cut. */
+export const REPORT_COMPLETE_HEADER = 'mandate-report-complete';
 
 const described = (definition: ReportDefinition) => ({
   id: definition.id,
@@ -71,10 +80,18 @@ export class ReportPagesController {
     else res.status(200).json(described(definition));
   }
 
-  /** Order: visibility (404) → Origin and CSRF → body and input → the user's endpoint limit → the view decision → the run. */
-  @Post(':id/result')
-  @PageAccess()
-  async result(@Req() req: PageRequest, @Res() res: Response, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+  /**
+   * What a view and a download share, in this order: visibility (404) → Origin and CSRF → body and
+   * input → the user's endpoint limit → the view decision. Answers and returns undefined when one refuses.
+   */
+  private async admit<T extends { readonly input: Record<string, unknown> }>(
+    req: PageRequest,
+    res: Response,
+    id: string,
+    body: unknown,
+    schema: z.ZodType<T>,
+    admissible: (definition: ReportDefinition, parsed: T) => string | undefined = () => undefined,
+  ): Promise<{ readonly definition: ReportDefinition; readonly caller: Caller; readonly configuration: LoadedConfiguration; readonly correlationId: string; readonly parsed: T } | undefined> {
     pageAnswer(req, res);
     const correlationId = pageCorrelation(req, res);
     const caller = this.caller(req);
@@ -82,22 +99,27 @@ export class ReportPagesController {
     const definition = this.listed(configuration, caller, id);
     if (definition === undefined) {
       res.status(404).json({ error: 'not_found' });
-      return;
+      return undefined;
     }
     const denial = pageDenial(req.headers, pageOf(req).session, { csrf: true }, this.checks);
     if (denial !== undefined) {
       res.status(403).json({ error: denial });
-      return;
+      return undefined;
     }
-    const parsed = bodySchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) {
       res.status(400).json({ error: 'invalid_body' });
-      return;
+      return undefined;
+    }
+    const refused = admissible(definition, parsed.data);
+    if (refused !== undefined) {
+      res.status(400).json({ error: refused });
+      return undefined;
     }
     // A report without a compiled schema validates nothing (fail closed).
     if (configuration.reportValidators.get(definition.id)?.(parsed.data.input).ok !== true) {
       res.status(400).json({ error: 'invalid_input' });
-      return;
+      return undefined;
     }
 
     // SEC-10: a view on the page spends the budget a call of the report tool spends.
@@ -106,7 +128,7 @@ export class ReportPagesController {
       const unavailable = 'unavailable' in limit;
       res.setHeader('retry-after', String(unavailable ? UNAVAILABLE_RETRY_AFTER_SECONDS : limit.retryAfterSeconds));
       res.status(unavailable ? 503 : 429).json({ error: unavailable ? 'unavailable' : 'rate_limited' });
-      return;
+      return undefined;
     }
 
     // RPT-2: the view decision, audited before anything is read (POL-8).
@@ -120,20 +142,23 @@ export class ReportPagesController {
       await this.audit.append(policyDecisionAuditEvent({ id: randomUUID(), caller, tool: definition.id, decision, correlationId }));
     } catch {
       // What cannot be audited does not run (SEC-1).
-      res.setHeader('retry-after', String(UNAVAILABLE_RETRY_AFTER_SECONDS));
-      res.status(503).json({ error: 'unavailable' });
-      return;
+      this.unavailable(res);
+      return undefined;
     }
     if (decision.effect === 'deny') {
       res.status(403).json({ error: 'policy_denied' });
-      return;
+      return undefined;
     }
+    return { definition, caller, configuration, correlationId, parsed: parsed.data };
+  }
 
-    const outcome = await this.reports.run({ definition, caller, input: parsed.data.input, correlationId, configuration });
-    if (outcome.ok) {
-      res.status(200).json({ report: outcome.result });
-      return;
-    }
+  private unavailable(res: Response): void {
+    res.setHeader('retry-after', String(UNAVAILABLE_RETRY_AFTER_SECONDS));
+    res.status(503).json({ error: 'unavailable' });
+  }
+
+  /** A report that was not computed: a code and, where one is to blame, the source. Never part of a report or of a file. */
+  private refuse(res: Response, outcome: Extract<RunReportOutcome, { readonly ok: false }>): void {
     switch (outcome.code) {
       case 'policy_denied':
         res.status(403).json({ error: outcome.code, source: outcome.source, detail: outcome.reason });
@@ -149,8 +174,48 @@ export class ReportPagesController {
         res.status(429).json({ error: outcome.code });
         return;
       case 'unavailable':
-        res.setHeader('retry-after', String(UNAVAILABLE_RETRY_AFTER_SECONDS));
-        res.status(503).json({ error: outcome.code });
+        this.unavailable(res);
     }
+  }
+
+  @Post(':id/result')
+  @PageAccess()
+  async result(@Req() req: PageRequest, @Res() res: Response, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    const admitted = await this.admit(req, res, id, body, bodySchema);
+    if (admitted === undefined) return;
+    const { definition, caller, configuration, correlationId, parsed } = admitted;
+    const outcome = await this.reports.run({ definition, caller, input: parsed.input, correlationId, configuration });
+    if (outcome.ok) res.status(200).json({ report: outcome.result });
+    else this.refuse(res, outcome);
+  }
+
+  /**
+   * RPT-8: one table of a report as a CSV file, with every row its source read. Computed by the
+   * path of a view, so it shows nothing a view would not, and audited as `report.exported`.
+   * Nothing is sent before the report is computed: a refusal is a code, never the start of a file.
+   */
+  @Post(':id/export')
+  @PageAccess()
+  async export(@Req() req: PageRequest, @Res() res: Response, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    const admitted = await this.admit(req, res, id, body, exportSchema, (definition, parsed) => (definition.blocks[parsed.block]?.kind === 'table' ? undefined : 'invalid_block'));
+    if (admitted === undefined) return;
+    const { definition, caller, configuration, correlationId, parsed } = admitted;
+    const outcome = await this.reports.run({ definition, caller, input: parsed.input, correlationId, configuration, table: parsed.block });
+    if (!outcome.ok) {
+      this.refuse(res, outcome);
+      return;
+    }
+    // A run that was asked for a table and answers none is not a file.
+    if (outcome.table === undefined) {
+      this.unavailable(res);
+      return;
+    }
+    res.status(200);
+    res.setHeader('content-type', 'text/csv; charset=utf-8');
+    // The ID has the shape of an operation ID: letters, digits, `_` and `.`.
+    res.setHeader('content-disposition', `attachment; filename="${definition.id}-${String(parsed.block + 1)}.csv"`);
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader(REPORT_COMPLETE_HEADER, String(outcome.table.complete));
+    await streamTo(res, Readable.from(reportCsvChunks(outcome.table)));
   }
 }

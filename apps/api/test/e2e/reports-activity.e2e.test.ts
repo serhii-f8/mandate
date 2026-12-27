@@ -87,6 +87,14 @@ async function seed(): Promise<void> {
     await insert('2026-11-11T09:00:00Z', 'alice-id');
     // Outside the window that is asked for.
     await insert('2026-12-01T00:00:00Z', 'alice-id');
+    // January: more change-sets than a view shows rows, one of them by a requester whose name starts like a formula.
+    await client.query(
+      `INSERT INTO change_set (id, operation, connection, requester, args, hash, action, status, stats, config_hash, correlation_id, created_at, expires_at)
+       SELECT gen_random_uuid(), 'shop.update_products', 'shop', CASE g WHEN 1 THEN '=cmd()' ELSE 'user-' || g END, $1::jsonb, 'h', 'update', 'completed', '{}'::jsonb, 'cfg', 'corr',
+         timestamptz '2026-01-05' + (g * interval '1 minute'), timestamptz '2026-02-01'
+       FROM generate_series(1, 600) g`,
+      [JSON.stringify({ name: MARKER })],
+    );
   } finally {
     await client.end();
   }
@@ -140,6 +148,26 @@ async function compute(session: Session, id: string, input: Record<string, unkno
   return { status: response.status, body: (await response.json()) as Record<string, unknown>, correlationId: response.headers.get('x-correlation-id') ?? '' };
 }
 const NOVEMBER = { from: '2026-11-01', to: '2026-12-01' };
+const JANUARY = { from: '2026-01-01', to: '2026-02-01' };
+/** The position of the table `By requester` among the blocks. */
+const TABLE = 4;
+async function download(session: Session, id: string, body: unknown, headers: Record<string, string | undefined> = {}): Promise<{ status: number; text: string; type: string | null; complete: string | null; disposition: string | null; correlationId: string }> {
+  const all: Record<string, string | undefined> = { cookie: session.cookie, origin: api.url, 'x-csrf-token': session.csrfToken, 'content-type': 'application/json', ...headers };
+  const response = await fetch(`${api.url}/api/v1/reports/${id}/export`, {
+    method: 'POST',
+    headers: Object.fromEntries(Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    body: JSON.stringify(body),
+  });
+  return {
+    status: response.status,
+    // The bytes, not `text()`: that drops the byte order mark the file starts with.
+    text: Buffer.from(await response.arrayBuffer()).toString('utf8'),
+    type: response.headers.get('content-type'),
+    complete: response.headers.get('mandate-report-complete'),
+    disposition: response.headers.get('content-disposition'),
+    correlationId: response.headers.get('x-correlation-id') ?? '',
+  };
+}
 
 describe('RPT-7 a report over the installation\'s own record', () => {
   it('RPT-7 UI-9 a viewer of the audit log is listed the report and shown the numbers of the window, in the order of time', async () => {
@@ -218,5 +246,46 @@ describe('RPT-7 a report over the installation\'s own record', () => {
         await client.close();
       }
     }
+  });
+});
+
+describe('RPT-8 downloading a table of a report', () => {
+  it('RPT-8 UI-9 the file has one line per change-set of the window, more than a view shows, and a cell that starts like a formula is guarded', async () => {
+    const ada = await login(ADA);
+    const view = await compute(ada, REPORT, JANUARY);
+    expect((view.body.report as { blocks: { total?: number; shown?: number }[] }).blocks[TABLE]).toMatchObject({ total: 600, shown: 500 });
+    const file = await download(ada, REPORT, { input: JANUARY, block: TABLE });
+    expect([file.status, file.type, file.complete, file.disposition]).toEqual([200, 'text/csv; charset=utf-8', 'true', `attachment; filename="${REPORT}-5.csv"`]);
+    const lines = file.text.split('\r\n').filter((line) => line !== '');
+    expect(lines).toHaveLength(601);
+    expect(lines.slice(0, 3)).toEqual(['\uFEFF"requester","operation","status"', `"'=cmd()","shop.update_products","completed"`, '"user-2","shop.update_products","completed"']);
+    expect(file.text).not.toContain(MARKER);
+  });
+
+  it('RPT-8 AUD-1 SEC-3 a download is audited as one decision and one report.exported row with the block and the rows, without the window', async () => {
+    const ada = await login(ADA);
+    const file = await download(ada, REPORT, { input: JANUARY, block: TABLE });
+    const rows = await auditRows(databaseUrl, 'correlation_id = $1', [file.correlationId]);
+    expect(rows.map((r) => [r.action, r.subject, r.outcome, r.actor])).toEqual([
+      ['policy.decision', REPORT, 'ok', 'ada-id'],
+      ['report.exported', REPORT, 'ok', 'ada-id'],
+    ]);
+    expect(rows[1]?.details).toEqual({ sources: 2, complete: true, block: TABLE, rows: 600 });
+    expect(JSON.stringify(rows)).not.toContain('2026-01-01');
+  });
+
+  it('RPT-8 SEC-1 SEC-8 a download is refused where a view is: no file for a block that is no table, without the CSRF token, for a bad window, or for a viewer who may not view the audit log', async () => {
+    const ada = await login(ADA);
+    const json = (file: { text: string }) => JSON.parse(file.text) as unknown;
+    const stat = await download(ada, REPORT, { input: JANUARY, block: 0 });
+    expect([stat.status, json(stat), stat.disposition]).toEqual([400, { error: 'invalid_block' }, null]);
+    const forged = await download(ada, REPORT, { input: JANUARY, block: TABLE }, { 'x-csrf-token': undefined });
+    expect([forged.status, json(forged)]).toEqual([403, { error: 'csrf' }]);
+    const inverted = await download(ada, REPORT, { input: { from: '2026-02-01', to: '2026-01-01' }, block: TABLE });
+    expect([inverted.status, json(inverted), inverted.disposition]).toEqual([400, { error: 'invalid_input', source: 'changes' }, null]);
+    const alice = await login(ALICE);
+    const hidden = await download(alice, REPORT, { input: JANUARY, block: TABLE });
+    expect([hidden.status, json(hidden)]).toEqual([404, { error: 'not_found' }]);
+    expect(await auditRows(databaseUrl, 'correlation_id = $1', [hidden.correlationId])).toEqual([]);
   });
 });

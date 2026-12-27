@@ -308,5 +308,29 @@ describe('UI-9 report pages', () => {
     expect(Number(limited?.retryAfter)).toBeGreaterThan(0);
     expect(Number(limited?.retryAfter)).toBeLessThanOrEqual(60);
   });
+
+  it('RPT-8 RPT-4 a table of a report over an upstream is downloaded too, and a source that was cut says so in a header and in the last line', async () => {
+    const session = await login(ALICE);
+    const post = async (brand: string) => {
+      const response = await fetch(`${api.url}/api/v1/reports/${REPORT}/export`, {
+        method: 'POST',
+        headers: { cookie: session.cookie, origin: api.url, 'x-csrf-token': session.csrfToken, 'content-type': 'application/json' },
+        body: JSON.stringify({ input: { brand }, block: 2 }),
+      });
+      return { status: response.status, complete: response.headers.get('mandate-report-complete'), lines: Buffer.from(await response.arrayBuffer()).toString('utf8').split('\r\n').filter((line) => line !== ''), correlationId: response.headers.get('x-correlation-id') ?? '' };
+    };
+    const whole = await post('acme');
+    expect([whole.status, whole.complete]).toEqual([200, 'true']);
+    expect(whole.lines).toEqual(['\uFEFF"sku","name"', `"acme-2","${MARKER} acme-2"`, `"acme-3","${MARKER} acme-3"`]);
+    const cut = await post('bigco');
+    expect([cut.status, cut.complete]).toEqual([200, 'false']);
+    expect(cut.lines.at(-1)).toBe('"Incomplete: only the first 4 records of the source were read"');
+    // A source that fails sends a code and no file.
+    const failed = await post('globex');
+    expect([failed.status, failed.complete]).toEqual([502, null]);
+    expect(failed.lines.join('')).not.toContain('zz-upstream-text');
+    const rows = await auditRows(databaseUrl, 'correlation_id = $1 and action = $2', [failed.correlationId, 'report.exported']);
+    expect(rows.map((r) => [r.outcome, r.details])).toEqual([['error', { code: 'read_failed', source: 'products', reason: expect.any(String) as string, block: 2 }]]);
+  });
 });
 

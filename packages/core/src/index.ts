@@ -268,7 +268,7 @@ export * from './approval/index.js';
 export * from './notification/index.js';
 export * from './files/index.js';
 export * from './process/index.js';
-export { computeReport, reportWhereInputs, MAX_REPORT_TEXT, type ReportBlockResult, type ReportResult, type ReportSourceData } from './report/compute.js';
+export { computeReport, reportTableRows, reportWhereInputs, MAX_REPORT_TEXT, type ReportBlockResult, type ReportResult, type ReportSourceData, type ReportTableRows } from './report/compute.js';
 export {
   ACTIVITY_FIELDS,
   ACTIVITY_TIME_FIELDS,

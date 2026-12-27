@@ -54,7 +54,12 @@ function blockLines(block: ReportBlockResult): string[] {
     const all = [block.complete ? undefined : partial(block), ...more].filter((note): note is string => note !== undefined);
     return all.length === 0 ? '' : ` (${all.join('; ')})`;
   };
-  if (block.kind === 'stat') return [`${block.title}: ${String(block.value)}${notes(block.skipped === undefined ? undefined : `${String(block.skipped)} without a number left out`)}`];
+  if (block.kind === 'stat') {
+    const left = block.skipped === undefined ? undefined : `${String(block.skipped)} without a number left out`;
+    // RPT-3: an average names the records it is over; over none it is no number.
+    if (block.counted !== undefined) return [`${block.title}: ${block.counted === 0 ? 'no number' : String(block.value)}${notes(`average over ${String(block.counted)} records`, left)}`];
+    return [`${block.title}: ${String(block.value)}${notes(left)}`];
+  }
   if (block.kind === 'bars') {
     const bars = [...block.bars.map((bar) => `${bar.label} ${String(bar.value)}`), ...(block.other === undefined ? [] : [`others ${String(block.other)}`])];
     return [`${block.title}${notes()}: ${bars.length === 0 ? 'none' : bars.join(', ')}`];

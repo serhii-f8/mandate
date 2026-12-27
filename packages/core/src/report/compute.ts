@@ -113,6 +113,34 @@ export function reportWhereInputs(definition: ReportDefinition): readonly string
   return [...inputs];
 }
 
+/** The rows of one table block for a file (RPT-8). `read`: over a source that was cut, the number of records it read. */
+export interface ReportTableRows {
+  readonly title: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly complete: boolean;
+  readonly read?: number;
+}
+
+/**
+ * Every record a table block matches, as the text a view shows (RPT-8): a view stops at
+ * `MAX_REPORT_ROWS`, a file does not. Undefined when `block` is not the position of a table.
+ */
+export function reportTableRows(
+  definition: ReportDefinition,
+  sources: ReadonlyMap<string, ReportSourceData>,
+  input: Readonly<Record<string, unknown>>,
+  block: number,
+): ReportTableRows | undefined {
+  const table = Number.isInteger(block) ? definition.blocks[block] : undefined;
+  if (table?.kind !== 'table') return undefined;
+  const data = sources.get(table.source);
+  // Never an empty file for what was not read.
+  if (data === undefined) throw new Error(`source ${table.source} was not read`);
+  const rows = matching(table, data, input).map((item) => table.columns.map((column) => text(item[column], '')));
+  return { title: table.title, columns: table.columns, rows, complete: data.complete, ...(data.complete ? {} : { read: data.items.length }) };
+}
+
 export function computeReport(definition: ReportDefinition, sources: ReadonlyMap<string, ReportSourceData>, input: Readonly<Record<string, unknown>>): ReportResult {
   const blocks = definition.blocks.map((block): ReportBlockResult => {
     const data = sources.get(block.source);

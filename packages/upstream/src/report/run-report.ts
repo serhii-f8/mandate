@@ -10,7 +10,7 @@
  * `ActivityRecords`, for a viewer who may view the audit log and for nobody else.
  */
 import type { LoadedConfiguration } from '@mandate/config';
-import { computeReport, reportWhereInputs, resolveArgs, resolveWindow, rolesOf, type ActivityRecords, type ReportCallSource, type ReportRecordsSource, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSourceData, type UpstreamReader } from '@mandate/core';
+import { computeReport, reportTableRows, reportWhereInputs, resolveArgs, resolveWindow, rolesOf, type ActivityRecords, type ReportCallSource, type ReportRecordsSource, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportTableRows, type ReportSourceData, type UpstreamReader } from '@mandate/core';
 import { repeatedPage } from '../repeated-page.js';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
@@ -33,10 +33,16 @@ export interface RunReportInput {
   readonly input: Readonly<Record<string, unknown>>;
   readonly correlationId: string;
   readonly configuration: LoadedConfiguration;
+  /**
+   * RPT-8: the position of a table block whose every row is wanted for a file. The report is
+   * computed by the same path and audited as `report.exported` instead of `report.viewed`.
+   */
+  readonly table?: number;
 }
 
 export type RunReportOutcome =
-  | { readonly ok: true; readonly result: ReportResult }
+  /** `table`: with `RunReportInput.table`, every row of that block. */
+  | { readonly ok: true; readonly result: ReportResult; readonly table?: ReportTableRows }
   /** `source` is the source that was refused or failed; `reason` a code, never upstream text. */
   | { readonly ok: false; readonly code: 'policy_denied' | 'read_failed'; readonly source: string; readonly reason: string }
   /** Without `source`: an input that a `where` compares with was not given. */
@@ -91,7 +97,8 @@ async function readSource(
 }
 
 /**
- * AUD-1: every view leaves one `report.viewed` row, a failed one with its code. The one exception
+ * AUD-1: every view leaves one `report.viewed` row, a failed one with its code; a view for a file
+ * (RPT-8) leaves `report.exported` instead, with the block. The one exception
  * is the viewer's own report limit, which would turn a flood of views into a flood of rows. A
  * throw from the reader, the authorization or the computation is answered `unavailable`: the row
  * names the error's class and nothing of its text (SEC-3).
@@ -112,7 +119,7 @@ export async function runReport(deps: RunReportDeps, input: RunReportInput): Pro
       id: deps.newId(),
       actor: caller.subject,
       ...(caller.clientId === undefined ? {} : { clientId: caller.clientId }),
-      action: 'report.viewed',
+      action: input.table === undefined ? 'report.viewed' : 'report.exported',
       subject: definition.id,
       outcome: 'error',
       correlationId,
@@ -121,6 +128,7 @@ export async function runReport(deps: RunReportDeps, input: RunReportInput): Pro
         ...('source' in outcome ? { source: outcome.source } : {}),
         ...('reason' in outcome ? { reason: outcome.reason } : {}),
         ...(error === undefined ? {} : { error }),
+        ...(input.table === undefined ? {} : { block: input.table }),
       },
     });
   } catch {
@@ -143,6 +151,9 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
     // Fail closed: a limit that cannot be counted is not passed.
     return { ok: false, code: 'unavailable' };
   }
+
+  // RPT-8: a file is of a table and of nothing else.
+  if (input.table !== undefined && (!Number.isInteger(input.table) || definition.blocks[input.table]?.kind !== 'table')) return { ok: false, code: 'invalid_arguments' };
 
   // RPT-5 (after the limit, so refused views are counted too): a comparison with an input that was not given holds for no record, and a zero would look like an answer.
   if (reportWhereInputs(definition).some((name) => input.input[name] === undefined)) return { ok: false, code: 'invalid_arguments' };
@@ -215,6 +226,9 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
     data.set(source.id, read);
   }
   const result = computeReport(definition, data, input.input);
+  const table = input.table === undefined ? undefined : reportTableRows(definition, data, input.input, input.table);
+  // Checked above; a table that is gone here is a failure nobody foresaw.
+  if (input.table !== undefined && table === undefined) throw new Error('the table block was not computed');
 
   // 3. AUD-1: that the report was seen, and by whom; never what was in it or asked of it (SEC-3).
   try {
@@ -222,15 +236,15 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
       id: deps.newId(),
       actor: caller.subject,
       ...(caller.clientId === undefined ? {} : { clientId: caller.clientId }),
-      action: 'report.viewed',
+      action: table === undefined ? 'report.viewed' : 'report.exported',
       subject: definition.id,
       outcome: 'ok',
       correlationId,
-      details: { sources: definition.sources.length, complete: result.complete },
+      details: { sources: definition.sources.length, complete: result.complete, ...(table === undefined ? {} : { block: input.table, rows: table.rows.length }) },
     });
   } catch {
     // What cannot be audited is not shown.
     return { ok: false, code: 'unavailable' };
   }
-  return { ok: true, result };
+  return { ok: true, result, ...(table === undefined ? {} : { table }) };
 }
