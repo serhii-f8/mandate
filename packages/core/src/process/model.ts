@@ -29,7 +29,9 @@ export type ProcessPredicate =
   | { readonly present: ProcessReference }
   | { readonly absent: ProcessReference }
   | { readonly equals: readonly [ProcessReference, ProcessOperand] }
-  | { readonly in: ProcessReference; readonly values: readonly Exclude<ProcessLiteral, null>[] };
+  | { readonly in: ProcessReference; readonly values: readonly Exclude<ProcessLiteral, null>[] }
+  /** The value is one of a field over the items of an earlier list read: what ties a name to the record an ID names. */
+  | { readonly in: ProcessReference; readonly of: { readonly from: string; readonly items: string } };
 
 /** Every predicate must hold; otherwise the run stops with `code`. */
 export interface ProcessRequirement {

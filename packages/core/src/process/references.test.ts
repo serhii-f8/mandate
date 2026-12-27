@@ -108,6 +108,26 @@ describe('PRC-2 requirements over references', () => {
     expect(failedRequirement(req([{ in: { input: 'milestone' }, values: ['2.0'] }]), ctx(results))).toBe('issues_still_open');
   });
 
+  it('PRC-2 in … of: a value is one of a field over the items of a list read; nothing else holds', () => {
+    const lists = { found: { kind: 'list', items: [{ id: '7', title: '1.0' }, { id: '8', title: '1.1' }] }, none: EMPTY, skipped: SKIPPED, one: RECORD } satisfies Record<string, StepResult>;
+    const among = (from: string, left: { input: string } | { from: string; items: string } = { input: 'milestone' }) => failedRequirement(req([{ in: left, of: { from, items: 'title' } }]), ctx(lists));
+    expect(among('found')).toBeUndefined();
+    expect(failedRequirement(req([{ in: { input: 'milestone' }, of: { from: 'found', items: 'id' } }]), ctx(lists))).toBe('issues_still_open');
+    // An empty list holds nothing, a skipped step is not known, a single record is not a list, and a list is not a value.
+    expect(among('none')).toBe('issues_still_open');
+    expect(among('skipped')).toBe('issues_still_open');
+    expect(among('one')).toBe('issues_still_open');
+    expect(among('missing')).toBe('issues_still_open');
+    expect(among('found', { from: 'found', items: 'title' })).toBe('issues_still_open');
+    // Strict: the number 1 is not the text "1".
+    expect(failedRequirement(req([{ in: { input: 'n' }, of: { from: 'found', items: 'id' } }]), ctx(lists, { n: 7 }))).toBe('issues_still_open');
+  });
+
+  it('PRC-5 the field an in … of names is one the read keeps', () => {
+    const steps = [{ args: {}, require: [{ code: 'c', require: [{ in: { input: 'milestone' }, of: { from: 'found', items: 'title' } }] }] }] satisfies Pick<ProcessStep, 'args' | 'require'>[];
+    expect([...(referencedFields(steps).get('found') ?? [])]).toEqual(['title']);
+  });
+
   it('a requirement over a step that was skipped never holds: a guard that did not run guards nothing', () => {
     const skipped = { guard: SKIPPED };
     for (const predicate of [

@@ -163,6 +163,9 @@ function ownRecord(predicate: Condition, stepId: string): ProcessPredicate {
   return { equals: [own(predicate.equals[0]) as ProcessReference, own(predicate.equals[1])] };
 }
 
+/** A reference whose value is a list: `equals` and `in` compare values, so it never matches one. */
+const isList = (ref: ProcessReference): boolean => 'items' in ref || 'targets' in ref;
+
 /** What `response.max_items` is when an operation does not set it (`upstream-schema.ts`). */
 const DEFAULT_MAX_ITEMS = 100;
 
@@ -290,11 +293,19 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
           const pPath = polled === undefined ? [...sPath, 'require', r, 'require', p] : [...base, 'require', p];
           if ('present' in predicate) refs.push({ ref: predicate.present, path: [...pPath, 'present'] });
           else if ('absent' in predicate) refs.push({ ref: predicate.absent, path: [...pPath, 'absent'] });
-          else if ('in' in predicate) refs.push({ ref: predicate.in, path: [...pPath, 'in'] });
-          else {
+          else if ('in' in predicate) {
+            refs.push({ ref: predicate.in, path: [...pPath, 'in'] });
+            if ('of' in predicate) refs.push({ ref: predicate.of, path: [...pPath, 'of'] });
+            // ADR 0085: a check added to a key that exists warns.
+            else if (isList(predicate.in)) warn(source, [...pPath, 'in'], 'is a list, which is none of the values: the requirement never holds');
+            if ('of' in predicate && isList(predicate.in)) warn(source, [...pPath, 'in'], 'is a list, which is no item of another: the requirement never holds');
+          } else {
             refs.push({ ref: predicate.equals[0], path: [...pPath, 'equals', 0] });
             const right = asReference(predicate.equals[1]);
             if (right !== undefined) refs.push({ ref: right, path: [...pPath, 'equals', 1] });
+            const NEVER = 'is a list, which equals no value: the requirement never holds; use `in` with `of` to ask whether a value is among its items';
+            if (isList(predicate.equals[0])) warn(source, [...pPath, 'equals', 0], NEVER);
+            else if (right !== undefined && isList(right)) warn(source, [...pPath, 'equals', 1], NEVER);
           }
         });
       });

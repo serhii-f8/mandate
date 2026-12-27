@@ -28,6 +28,8 @@ const predicate = z.union([
   z.strictObject({ absent: reference }),
   z.strictObject({ equals: z.tuple([reference, z.union([reference, z.strictObject({ value: literal.nullable() })])]) }),
   z.strictObject({ in: reference, values: z.array(literal).min(1).max(100) }),
+  /** The value is one of a field over the items of an earlier list read. */
+  z.strictObject({ in: reference, of: z.strictObject({ from: id, items: name }) }),
 ]);
 
 const requirement = z.strictObject({ code: operationId, require: z.array(predicate).min(1).max(20) });

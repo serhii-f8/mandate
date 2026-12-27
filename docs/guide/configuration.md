@@ -581,8 +581,9 @@ A process with triggers must have `submit: auto` on every write step, and the ro
 account must ask for approval of those writes: a triggered write that needs no approval stops the
 run with `unconfirmed_write`.
 
-A mapping in `args` whose keys are exactly those of one reference is replaced by its value;
-anything else is a literal:
+A mapping in `args` whose keys are exactly those of one reference is replaced by its value,
+wherever it stands: as an argument, as an element of a list (`ids: [{ input: milestone_id }]`) or
+as a value inside a mapping. Anything else is a literal:
 
 | Reference | Value |
 | --- | --- |
@@ -594,9 +595,27 @@ anything else is a literal:
 
 The loader also checks a step's arguments against the operation: a name the operation does not
 have, a required argument that is missing and, when no argument is a reference, all of them
-against its input schema. A step whose list is empty is skipped, and so is a later step that takes
-a list from it; no requirement over a skipped step holds, so a guard that did not run stops the
-run.
+against its input schema. So the values of a step that takes any reference are checked only when
+it runs: a literal the schema refuses then stops the run with `invalid_arguments`.
+
+A step's requirements are evaluated first, in order; the first that does not hold stops the run
+with its code. Only then are the arguments resolved. A step whose list is empty is skipped, and so
+is a later step that takes a list from it; no requirement over a skipped step holds, so a guard
+that did not run stops the run.
+
+A requirement is a list of predicates that must all hold:
+
+| Predicate | Holds when |
+| --- | --- |
+| `{ present: <ref> }`, `{ absent: <ref> }` | The value is, or is not, there. An optional input that was not given and a `null` field are absent |
+| `{ equals: [<ref>, <ref> or { value: <literal> }] }` | The two are the same value, compared strictly: the number `1` is not the text `"1"` |
+| `{ in: <ref>, values: [<literal>, …] }` | The value is one of the literals |
+| `{ in: <ref>, of: { from: <read step>, items: <field> } }` | Since 1.6.0. The value is one of that field over the items of an earlier list read. An empty list holds nothing |
+
+A list is not a value. `equals` or `in` over `{ from: …, items: … }` or `{ from: …, targets: written }`
+never holds, and the loader warns about it; to ask whether a value is among the items of a list, use
+`in` with `of`. With a count of 1 it ties a name to the record an ID names: read the record by its
+ID, require the count to be 1 and the name the starter gave to be `in` the `title` `of` that read.
 
 `overrides` cannot add `paging`, so the items or the count of a preset's read can be used in a
 process only when the preset declares it (the tracker presets do for every list read).

@@ -400,3 +400,36 @@ describe('TRG-1 schedule triggers', () => {
     expect(diffConfigurations(before, after).changes).toEqual([{ kind: 'process', id: 'release.close', change: 'changed', keys: ['triggers'] }]);
   });
 });
+
+describe('PRC-2 a requirement that a value is among the items of a list read', () => {
+  const steps = (predicate: string, fields = '[id, title]') => `      - { id: open, call: issues.search, args: { state: open, fields: ${fields} } }
+      - id: comment
+        call: issues.comment
+        require:
+          - { code: unknown_milestone, require: [${predicate}] }
+        args: { ids: { from: open, items: id }, body: Released. }
+`;
+
+  it('PRC-2 loads, and the reference it names is checked like any other', async () => {
+    const good = '{ in: { input: milestone }, of: { from: open, items: title } }';
+    const configuration = await loaded(ROLES, process(steps(good)));
+    expect(configuration.processes.get('release.close')?.steps[1]?.require[0]?.require[0]).toEqual({ in: { input: 'milestone' }, of: { from: 'open', items: 'title' } });
+    expect(await messages(ROLES, process(steps('{ in: { input: milestone }, of: { from: later, items: title } }')))).toEqual([
+      'processes[0].steps[1].require[0].require[0].of.from: refers to a step that is not before this one',
+    ]);
+    expect(await messages(ROLES, process(steps(good, '[id]')))).toEqual(['processes[0].steps[1].require[0].require[0].of.items: field title is not requested by step open']);
+    // Exactly one of `values` and `of`; `of` is a field over a list, nothing else.
+    for (const bad of ['{ in: { input: milestone } }', "{ in: { input: milestone }, values: ['1.0'], of: { from: open, items: title } }", '{ in: { input: milestone }, of: { from: open, count: true } }', '{ in: { input: milestone }, of: { input: milestone } }']) {
+      expect((await messages(ROLES, process(steps(bad)))).length, bad).toBeGreaterThan(0);
+    }
+  });
+
+  it('PRC-2 CFG-2 ADR 0085 a comparison of a list with a value loads with a warning: it never holds', async () => {
+    const result = await load(ROLES, process(steps('{ equals: [{ from: open, items: title }, { input: milestone }] }')));
+    expect(result.ok && result.warnings.map((w) => `${w.path}: ${w.message}`)).toEqual([
+      'processes[0].steps[1].require[0].require[0].equals[0]: is a list, which equals no value: the requirement never holds; use `in` with `of` to ask whether a value is among its items',
+    ]);
+    const membership = await load(ROLES, process(steps("{ in: { from: open, items: title }, values: ['1.0'] }")));
+    expect(membership.ok && membership.warnings.map((w) => w.message)).toEqual(['is a list, which is none of the values: the requirement never holds']);
+  });
+});

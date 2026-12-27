@@ -132,7 +132,14 @@ function holds(predicate: ProcessPredicate, ctx: ResolveContext): boolean {
     return b.kind === 'value' && a.value === b.value;
   }
   const one = resolveReference(predicate.in, ctx, 'require');
-  return one.kind === 'value' && predicate.values.some((v) => v === one.value);
+  if (one.kind !== 'value') return false;
+  if ('values' in predicate) return predicate.values.some((v) => v === one.value);
+  // A list is not a value, and a list that was not read (skipped, or not a list read) holds nothing.
+  if (Array.isArray(one.value)) return false;
+  const list = ctx.results.get(predicate.of.from);
+  if (list?.kind !== 'list') return false;
+  const among = resolveReference(predicate.of, ctx, 'require');
+  return among.kind === 'value' && Array.isArray(among.value) && among.value.some((v) => v === one.value);
 }
 
 /** The code of the first requirement that does not hold; undefined when all hold. A reference that cannot be resolved does not hold. */
@@ -158,8 +165,10 @@ export function stepReferences(step: Pick<ProcessStep, 'args' | 'require'>): rea
     for (const predicate of requirement.require) {
       if ('present' in predicate) refs.push(predicate.present);
       else if ('absent' in predicate) refs.push(predicate.absent);
-      else if ('in' in predicate) refs.push(predicate.in);
-      else {
+      else if ('in' in predicate) {
+        refs.push(predicate.in);
+        if ('of' in predicate) refs.push(predicate.of);
+      } else {
         refs.push(predicate.equals[0]);
         const right = predicate.equals[1];
         if ('input' in right || 'from' in right) refs.push(right);
