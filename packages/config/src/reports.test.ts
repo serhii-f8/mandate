@@ -162,6 +162,29 @@ describe('RPT-1 loading reports', () => {
   });
 });
 
+describe('ADR 0085 what a report loads with a warning for', () => {
+  const warningsOf = async (...parts: string[]): Promise<string[]> => {
+    const result = await load(...parts);
+    return result.ok ? result.warnings.map((w) => `${w.path}: ${w.message}`) : [`refused: ${JSON.stringify(result.issues)}`];
+  };
+
+  it('RPT-1 CFG-2 a where over an input that is not required loads with a warning', async () => {
+    const blocks = `      - stat: { title: In state, source: issues, where: [{ equals: [{ record: state }, { input: state }] }], count: true }\n`;
+    const roles = ROLES.replace('  - id: onlooker\n    grants: []\n    reports: [release.status]\n', '  - id: onlooker\n    grants: []\n');
+    expect(await warningsOf(roles, report(SOURCES, blocks))).toEqual(['reports[0].blocks[0].stat.where[0].equals[1].input: refers to an input that is not required: a view without it is refused']);
+  });
+
+  it('RPT-2 CFG-2 a role that lists a report without granting a source operation loads with a warning naming the operation', async () => {
+    expect(await warningsOf(ROLES, report())).toEqual(['roles[1].reports[0]: the role does not grant issues.search, which this report reads: its view is refused']);
+  });
+
+  it('RPT-3 CFG-2 a source that sets a page argument itself loads with a warning', async () => {
+    const sources = `      - { id: issues, call: issues.search, args: { page: 3, fields: [id, title, state, labels, points] } }\n`;
+    const roles = ROLES.replace('  - id: onlooker\n    grants: []\n    reports: [release.status]\n', '  - id: onlooker\n    grants: []\n');
+    expect(await warningsOf(roles, report(sources))).toEqual(['reports[0].sources[0].args.page: is set by the platform while it reads the pages; this value is not sent']);
+  });
+});
+
 describe('RPT-2 who may see a report', () => {
   const caller = (groups: string[]) => ({ subject: 'u', groups });
 

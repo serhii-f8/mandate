@@ -373,7 +373,10 @@ export async function loadConfigurationSources(sources: readonly { file: string;
       // EXT-3: where pins are required, a package without one is not read, and its code is not run.
       if (requireIntegrity?.value === true && entry.value.integrity === undefined) continue;
       const result = await resolvePreset(entry.value, options.presetDirs, entry, options.importModule === undefined ? {} : { importModule: options.importModule });
-      if (result.ok) resolvedPresets.set(presetId, result.preset);
+      if (result.ok) {
+        resolvedPresets.set(presetId, result.preset);
+        if (result.preset.codeIgnored === true) warn(entry.source, [...entry.path, 'package'], 'the package declares code that is not loaded: it has no preset file');
+      }
       else issues.push(...result.issues);
     }
   }

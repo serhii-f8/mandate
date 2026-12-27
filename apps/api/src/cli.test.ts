@@ -348,3 +348,27 @@ describe('CFG-3 ADR 0085 validate and warnings', () => {
     expect(code).toBe(0);
   });
 });
+
+describe('NFR-18 ADR 0085 the shipped example configurations load without a warning', () => {
+  const EXAMPLES = fileURLToPath(new URL('../../../examples', import.meta.url));
+
+  it('NFR-18 examples/config passes validate --strict', async () => {
+    const { code, lines } = await run(['validate', join(EXAMPLES, 'config'), '--strict', '--preset-dir', REPO_PRESETS]);
+    expect(lines.filter((l) => l.startsWith('warning: '))).toEqual([]);
+    expect(code).toBe(0);
+  });
+
+  it('NFR-18 examples/config with the example processes and reports passes validate --strict', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mandate-cli-examples-'));
+    try {
+      await cp(join(EXAMPLES, 'config'), dir, { recursive: true });
+      await cp(join(EXAMPLES, 'processes', 'defer-triage.yaml'), join(dir, 'defer-triage.yaml'));
+      await cp(join(EXAMPLES, 'reports', 'open-issues.yaml'), join(dir, 'open-issues.yaml'));
+      const { code, lines } = await run(['validate', dir, '--strict', '--preset-dir', REPO_PRESETS]);
+      expect(lines.filter((l) => !l.startsWith('preset ') && !l.startsWith('Configuration valid'))).toEqual([]);
+      expect(code).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+});

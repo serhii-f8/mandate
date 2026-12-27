@@ -70,7 +70,6 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
     for (const finding of findings) out(`FAIL ${step}: ${finding}`);
   };
 
-  report('package', packageFindings(pkg));
 
   const mandate = isRecord(pkg) && isRecord(pkg.mandate) ? pkg.mandate : {};
   const text = (key: string): string | undefined => (typeof mandate[key] === 'string' ? mandate[key] : undefined);
@@ -85,6 +84,10 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
   }
   // A package of processes or reports only has no preset file (EXT-4).
   const contentOnly = !presetRead && carriesContent && text('preset') === undefined;
+  report('package', [
+    ...packageFindings(pkg),
+    ...(contentOnly && text('code') !== undefined ? ['package.json: mandate.code is set but the package has no preset file, so nothing loads the code (EXT-4)'] : []),
+  ]);
   if (contentOnly) out('ok schemas');
   else report('schemas', presetRead ? schemaFindings(preset) : [`${presetFile}: cannot be read as YAML (PSET-4)`]);
 

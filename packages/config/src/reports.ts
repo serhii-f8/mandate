@@ -17,7 +17,7 @@ type At = (source: SourceDocument, path: readonly PropertyKey[], message: string
 
 export interface ReportPassInput {
   readonly reports: readonly Located<ReportConfig>[];
-  readonly roles: readonly Located<{ readonly id: string; readonly reports?: readonly string[] | undefined }>[];
+  readonly roles: readonly Located<{ readonly id: string; readonly grants: readonly { readonly operation: string }[]; readonly reports?: readonly string[] | undefined }>[];
   /** Every operation by ID, disabled ones included. */
   readonly operations: ReadonlyMap<string, RegisteredOperation>;
   /** How each enabled operation is bound, and the module operation of a code-bound one. */
@@ -56,7 +56,7 @@ function readable(input: ReportPassInput, operationId: string): boolean {
 }
 
 export function checkReports(input: ReportPassInput): ReportPassResult {
-  const { at, operations } = input;
+  const { at, warn, operations } = input;
   const toolNames = new Set([...operations.values()].filter((op) => op.enabled).map((op) => op.definition.toolName));
   const definitions = new Map<string, ReportDefinition>();
   const validators = new Map<string, ArgumentValidator>();
@@ -110,7 +110,7 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
         // An argument is never dropped: what it takes must always be given.
         else if (!requiredInputs.has(ref.input)) at(source, [...rPath, 'input'], 'must be a required property of input_schema');
       }
-      if (op?.enabled === true && op.definition.risk === 'read' && op.schemaKnown) checkStepArguments(op, raw.args, refs.length === 0, source, [...sPath, 'args'], at);
+      if (op?.enabled === true && op.definition.risk === 'read' && op.schemaKnown) checkStepArguments(op, raw.args, refs.length === 0, source, [...sPath, 'args'], at, warn);
 
       const fieldsArg = op?.definition.fieldsArg;
       const requested = fieldsArg === undefined ? undefined : raw.args[fieldsArg];
@@ -138,6 +138,8 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
           return { from: body.source, value: operand.record };
         }
         if (!inputs.has(operand.input)) at(source, [...oPath, 'input'], 'is not a property of input_schema');
+        // RPT-5: a comparison with an input nobody gave would hold for no record and show a zero that looks like an answer.
+        else if (!requiredInputs.has(operand.input)) warn(source, [...oPath, 'input'], 'refers to an input that is not required: a view without it is refused');
         return operand;
       };
       const where: ProcessPredicate[] = body.where.map((predicate, p): ProcessPredicate => {
@@ -178,6 +180,12 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
     if (role.reports === undefined) continue;
     role.reports.forEach((id, index) => {
       if (!first.has(id) && input.idsIncomplete !== true) at(source, [...path, 'reports', index], 'names a report that is not defined');
+      // The rule of reportViewCheck, said at load: the role that lists a report must itself grant what it reads.
+      const granted = new Set(role.grants.map((grant) => grant.operation));
+      const calls = new Set((definitions.get(id)?.sources ?? []).map((s) => s.call));
+      for (const operation of calls) {
+        if (!granted.has(operation)) warn(source, [...path, 'reports', index], `the role does not grant ${operation}, which this report reads: its view is refused`);
+      }
     });
     grants.set(role.id, new Set(role.reports));
   }

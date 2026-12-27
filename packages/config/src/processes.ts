@@ -116,7 +116,7 @@ export function templateReferences(template: unknown, path: readonly PropertyKey
  * of them against the operation's input schema. Arguments with references are validated when the
  * step is reached, like any call's.
  */
-export function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<string, unknown>>, literal: boolean, source: SourceDocument, path: readonly PropertyKey[], at: At): void {
+export function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<string, unknown>>, literal: boolean, source: SourceDocument, path: readonly PropertyKey[], at: At, warn: At): void {
   const schema = op.definition.inputSchema;
   const id = op.definition.id;
   let reported = false;
@@ -134,6 +134,13 @@ export function checkStepArguments(op: RegisteredOperation, args: Readonly<Recor
     reported = true;
   }
   if (literal && !reported && op.validator?.(args).ok === false) at(source, path, `do not match the input_schema of operation ${id}`);
+  // PRC-5: the walk of a paged read sets both page arguments on every page, over whatever is here.
+  const paging = op.located.value.paging;
+  if (paging !== undefined && paging !== 'none') {
+    for (const key of new Set([paging.page_arg, paging.page_size_arg])) {
+      if (Object.hasOwn(args, key)) warn(source, [...path, key], 'is set by the platform while it reads the pages; this value is not sent');
+    }
+  }
 }
 
 /** The code of the one requirement of a `wait_until` step: its condition (PRC-12). */
@@ -252,7 +259,13 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
       const refs: { ref: ProcessReference; path: readonly PropertyKey[] }[] = [];
       templateReferences(step.args, [...base, 'args'], refs);
       const argReferences = refs.length;
-      if (op?.enabled === true && op.schemaKnown) checkStepArguments(op, step.args as Readonly<Record<string, unknown>>, argReferences === 0, source, [...base, 'args'], at);
+      if (op?.enabled === true && op.schemaKnown) checkStepArguments(op, step.args as Readonly<Record<string, unknown>>, argReferences === 0, source, [...base, 'args'], at, warn);
+      // PRC-12: the record of a polled read exists only for its condition; in its own arguments it never resolves.
+      if (polled !== undefined) {
+        for (const { ref, path: rPath } of refs) {
+          if ('from' in ref && ref.from === step.id) warn(source, [...rPath, 'from'], 'refers to the record this step is waiting for; the run stops when it gets here');
+        }
+      }
       step.require.forEach((requirement, r) => {
         requirement.require.forEach((predicate, p) => {
           const pPath = polled === undefined ? [...sPath, 'require', r, 'require', p] : [...base, 'require', p];
@@ -361,6 +374,12 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     if (role.processes === undefined) continue;
     role.processes.forEach((id, index) => {
       if (!first.has(id) && input.idsIncomplete !== true) at(source, [...path, 'processes', index], 'names a process that is not defined');
+      // The rule of processStartCheck, said at load: the role that lists a process must itself grant what it calls.
+      const granted = new Set(role.grants.map((grant) => grant.operation));
+      const calls = new Set((definitions.get(id)?.steps ?? []).flatMap((step) => (step.call === undefined ? [] : [step.call])));
+      for (const operation of calls) {
+        if (!granted.has(operation)) warn(source, [...path, 'processes', index], `the role does not grant ${operation}, which this process calls: its start is refused`);
+      }
     });
     grants.set(role.id, new Set(role.processes));
   }

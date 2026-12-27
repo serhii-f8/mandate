@@ -109,6 +109,14 @@ describe('EXT-4 processes and reports in a package', () => {
     expect(reportViewCheck(c, { subject: 'u', groups: ['readers'] }, 'items.overview').effect).toBe('deny');
   });
 
+  it('EXT-4 CFG-2 a package of processes and reports that declares code loads with a warning: the code is not loaded', async () => {
+    const result = await load(config(), { mandate: { sdk: '^1.5.0', processes: 'processes.yaml', reports: 'reports.yaml', code: 'code/index.js' }, extraFiles: {} });
+    expect(result.ok ? result.warnings.map((w) => `${w.file} ${w.path}: ${w.message}`) : result.issues).toEqual([
+      'config.yaml presets[1].package: the package declares code that is not loaded: it has no preset file',
+    ]);
+    expect(result.ok ? result.configuration.loadedPresets.get('kit')?.code : undefined).toBe(false);
+  });
+
   it('EXT-4 the slot follows the operation prefix of the connection it is bound to, and id_prefix names what the package contributes', async () => {
     const text = config(', bind: { shop: shop }, id_prefix: acme', '', ', operation_prefix: store').replace('processes: [items.review]', 'processes: [acme.items.review]').replace('reports: [items.overview]', 'reports: [acme.items.overview]');
     const result = await load(text);

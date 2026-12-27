@@ -195,6 +195,40 @@ describe('PRC-2 an optional input', () => {
   });
 });
 
+describe('ADR 0085 what a process loads with a warning for', () => {
+  const warningsOf = async (...parts: string[]): Promise<string[]> => {
+    const result = await load(...parts);
+    return result.ok ? result.warnings.map((w) => `${w.path}: ${w.message}`) : [`refused: ${JSON.stringify(result.issues)}`];
+  };
+
+  it('PRC-3 CFG-2 a role that lists a process without granting an operation it calls loads with a warning naming the operation', async () => {
+    const roles = ROLES.replace('      - { operation: issues.comment }\n', '');
+    expect(await warningsOf(roles, process(GOOD_STEPS))).toEqual(['roles[0].processes[0]: the role does not grant issues.comment, which this process calls: its start is refused']);
+  });
+
+  it('PRC-5 CFG-2 a step that sets a page argument itself loads with a warning: the platform sets it while it reads the pages', async () => {
+    const steps = `      - { id: open, call: issues.search, args: { page: 2, limit: { input: milestone }, fields: [id] } }\n`;
+    const roles = ROLES.replace('    processes: [release.close]\n', '    processes: [release.close]\n');
+    expect(await warningsOf(roles, process(steps))).toEqual([
+      'processes[0].steps[0].args.limit: is set by the platform while it reads the pages; this value is not sent',
+      'processes[0].steps[0].args.page: is set by the platform while it reads the pages; this value is not sent',
+    ]);
+  });
+
+  it('PRC-12 CFG-2 a wait_until whose arguments refer to the record it waits for loads with a warning', async () => {
+    const poll = `      - id: green
+        wait_until:
+          call: issues.unpaged
+          args: { state: { from: green, value: state } }
+          require: [{ equals: [{ record: state }, { value: done }] }]
+          every_seconds: 120
+          timeout_seconds: 7200
+`;
+    const roles = ROLES.replace('      - { operation: issues.comment }', '      - { operation: issues.unpaged }');
+    expect(await warningsOf(roles, process(poll))).toEqual(['processes[0].steps[0].wait_until.args.state.from: refers to the record this step is waiting for; the run stops when it gets here']);
+  });
+});
+
 describe('CFG-2 paging and run settings in the configuration diff', () => {
   it('lists a changed paging declaration on its operation and a changed process_runs setting', async () => {
     const before = await loaded();

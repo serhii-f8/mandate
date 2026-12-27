@@ -105,6 +105,13 @@ describe('EXT-5 mandate-kit check', () => {
       'ok test',
       'preset check: PASS',
     ]);
+    // ADR 0085: the loader only warns about code it does not load; the author's check refuses it.
+    const withCode = join(root, 'with-code');
+    await cp(EXAMPLE_PACKAGE, withCode, { recursive: true });
+    await edit(withCode, 'package.json', (text) => text.replace('"mandate": {', '"mandate": { "code": "code/index.js",'));
+    const coded = await check(withCode);
+    expect(coded.lines).toContain('FAIL package: package.json: mandate.code is set but the package has no preset file, so nothing loads the code (EXT-4)');
+    expect(coded.code).toBe(1);
     await edit(dir, 'processes.yaml', (text) => text.replace('submit: auto', 'submit: sometimes'));
     await edit(dir, 'reports.yaml', (text) => text.replace('version: 1', 'version: 1\nroles: []'));
     const broken = await check(dir);

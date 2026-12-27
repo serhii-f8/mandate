@@ -65,6 +65,8 @@ export interface LoadedPreset {
   readonly unpinnable?: string;
   /** The package runs code of its own (`mandate.code`): installing it is installing code. */
   readonly hasCode: boolean;
+  /** A package of processes and reports only that declares `mandate.code`: nothing loads it (ADR 0085 warning). */
+  readonly codeIgnored?: true;
   /** `mandate.sdk` of the package; absent for a package without `mandate`. */
   readonly sdk?: string;
   readonly auth?: AuthConfig;
@@ -216,6 +218,7 @@ export async function resolvePreset(
         files: [{ file: packageFile, text: found.packageJson }, ...packagedTexts],
         ...pinOf(),
         hasCode: false,
+        ...(mandate?.code === undefined ? {} : { codeIgnored: true as const }),
         content,
       },
     };
