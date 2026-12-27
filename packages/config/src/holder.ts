@@ -255,7 +255,11 @@ export class ConfigurationHolder implements ConfigurationStateSource {
     const presets = [...result.configuration.loadedPresets]
       .map(([id, preset]) => ({ id, package: preset.package, version: preset.version }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    await this.audit(options, 'ok', { ...base, presets });
+    await this.audit(options, 'ok', { ...base, presets, warnings: result.warnings.length });
+    // ADR 0085: once per load. A refresh that finds the same revision does not come here.
+    for (const warning of result.warnings) {
+      options.logger.warn({ file: warning.file, path: warning.path, ...(warning.line === undefined ? {} : { line: warning.line }), warning: warning.message }, 'configuration warning');
+    }
     options.logger.info({ revision: revision.id, hash: computedHash, trigger }, 'configuration loaded');
     return { outcome: 'loaded', revision: revision.id, hash: computedHash };
   }

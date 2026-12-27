@@ -4,6 +4,11 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
+### Added
+
+- A configuration load can warn without refusing. A successful load carries `warnings`; `mandate validate` prints them and exits 0, and `mandate validate --strict` exits 1 when there is one. `api` and `worker` log each warning once per loaded revision and record their number in the `config.load` audit row. A check added in a minor release is a warning (CFG-2, CFG-3, AUD-1, ADR 0085).
+- Warning: a paging declaration whose `page_arg` equals its `page_size_arg` (PRC-5).
+
 ## 1.5.0
 
 Additive release: the configuration schema, the connector SDK and the new extension kit are 1.5.0.

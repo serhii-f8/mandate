@@ -39,6 +39,8 @@ export interface ProcessPassInput {
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
   readonly at: At;
+  /** ADR 0085: a remark that does not refuse the load. */
+  readonly warn: At;
 }
 
 export interface ProcessPassResult {
@@ -151,7 +153,7 @@ function ownRecord(predicate: Condition, stepId: string): ProcessPredicate {
 }
 
 export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
-  const { at, operations } = input;
+  const { at, warn, operations } = input;
 
   // PRC-5: paging is declared on read operations and names their own arguments.
   const paging = new Map<string, OperationPaging>();
@@ -168,6 +170,9 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
       for (const key of ['page_arg', 'page_size_arg'] as const) {
         if (!properties.has(declared[key])) at(source, [...path, 'paging', key], 'is not an argument of the operation');
       }
+    }
+    if (declared !== 'none' && declared.page_arg === declared.page_size_arg) {
+      warn(source, [...path, 'paging', 'page_size_arg'], 'names the same argument as page_arg: a read of this operation cannot be paged');
     }
     if (op.enabled) paging.set(op.definition.id, toPaging(declared));
   }

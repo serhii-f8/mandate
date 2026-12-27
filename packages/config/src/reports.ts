@@ -31,6 +31,8 @@ export interface ReportPassInput {
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
   readonly at: At;
+  /** ADR 0085: a remark that does not refuse the load. */
+  readonly warn: At;
 }
 
 export interface ReportPassResult {

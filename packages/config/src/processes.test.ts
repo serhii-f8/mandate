@@ -135,6 +135,20 @@ describe('PRC-1 loading processes', () => {
     expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[0].paging.page_size_arg: is not an argument of the operation');
   });
 
+  it('PRC-5 CFG-2 a paging declaration whose page_arg equals its page_size_arg loads with a warning', async () => {
+    const yaml = BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: { page_arg: page, page_size_arg: page }');
+    const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);
+    expect(result.ok ? result.warnings.map((w) => `${w.file} ${w.path}: ${w.message}`) : result.issues).toEqual([
+      'config.yaml operations[0].paging.page_size_arg: names the same argument as page_arg: a read of this operation cannot be paged',
+    ]);
+    expect(result.ok ? result.warnings[0]?.line : undefined).toBeTypeOf('number');
+  });
+
+  it('CFG-2 a configuration with nothing to remark loads with an empty warnings list', async () => {
+    const result = await load(ROLES, process(GOOD_STEPS));
+    expect(result.ok ? result.warnings : result.issues).toEqual([]);
+  });
+
   it('PRC-5 refuses paging on an operation that is not a read', async () => {
     const yaml = BASE.replace('    input_schema: { type: object, properties: { ids:', '    paging: none\n    input_schema: { type: object, properties: { ids:');
     const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);

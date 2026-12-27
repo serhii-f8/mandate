@@ -165,6 +165,33 @@ describe('CFG-4 AUD-1 configuration from revisions', () => {
     }
   });
 
+  it('AUD-1 CFG-2 a load with warnings logs each once and records their count in config.load', async () => {
+    const yaml = [
+      'version: 1',
+      'operations:',
+      '  - id: extra.search',
+      '    connection: magento',
+      '    risk: read',
+      '    description: Search.',
+      '    upstream: { method: GET, path: /extra, query: { page: { arg: page } } }',
+      '    input_schema: { type: object, properties: { page: { type: integer } } }',
+      '    paging: { page_arg: page, page_size_arg: page }',
+      '',
+    ].join('\n');
+    await writeFile(join(dir, 'zz-warn.yaml'), yaml);
+    const holder = await ConfigurationHolder.fromRevisions(options());
+    await holder.refresh('poll');
+    expect(loads().map((e) => [e.outcome, e.details.warnings])).toEqual([['ok', 1]]);
+    expect(logger.calls.filter((c) => c.message === 'configuration warning')).toEqual([
+      { level: 'warn', message: 'configuration warning', fields: { file: 'zz-warn.yaml', path: 'operations[0].paging.page_size_arg', line: 9, warning: 'names the same argument as page_arg: a read of this operation cannot be paged' } },
+    ]);
+  });
+
+  it('AUD-1 CFG-2 a load without warnings records the count 0', async () => {
+    await ConfigurationHolder.fromRevisions(options());
+    expect(loads().map((e) => e.details.warnings)).toEqual([0]);
+  });
+
   it('CFG-4 an empty store is bootstrapped from the directory and loaded', async () => {
     const holder = await ConfigurationHolder.fromRevisions(options());
     const stored = await store.active();
@@ -173,7 +200,7 @@ describe('CFG-4 AUD-1 configuration from revisions', () => {
     expect(holder.state()).toEqual({ status: 'active', revision: stored?.id, hash });
     expect(holder.current.hash).toBe(hash);
     expect(loads()).toEqual([
-      expect.objectContaining({ actor: 'system:api', outcome: 'ok', details: { revision: stored?.id, hash, service: 'api', trigger: 'start', presets: [] } }),
+      expect.objectContaining({ actor: 'system:api', outcome: 'ok', details: { revision: stored?.id, hash, service: 'api', trigger: 'start', presets: [], warnings: 0 } }),
     ]);
     expect(loads()[0]?.subject).toBeUndefined();
     expect(logger.calls.filter((c) => c.message === 'configuration_files_differ')).toEqual([]);

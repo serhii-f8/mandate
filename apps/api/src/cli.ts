@@ -4,7 +4,7 @@
 /**
  * `mandate`: operator commands of the api image (CFG-3, CONN-7, SEC-2).
  *
- *   mandate validate <dir> [--preset-dir <dir>]...   full check: specs resolved, presets loaded
+ *   mandate validate <dir> [--strict] [--preset-dir <dir>]...   full check: specs resolved, presets loaded
  *   mandate test-connection <connection>             runs the connection's declared test read
  *   mandate credentials rotate                       re-wraps credential data keys under the newest master key
  *   mandate audit verify [--archive <file>]          checks the audit hash chain, or one retention archive (AUD-5)
@@ -31,6 +31,7 @@ import {
   diffCounts,
   formatDiff,
   formatIssue,
+  formatWarning,
   loadConfigurationDirectory,
   resolvePreset,
   loadConfigurationFiles,
@@ -62,7 +63,7 @@ import { MCP_TOOLS_USAGE, mcpConnectionOf, parseMcpToolsArgs, runMcpTools } from
 import { ConnectionTestService } from './upstream/connection-test.js';
 
 const USAGE = [
-  'usage: mandate validate <dir> [--preset-dir <dir>]...',
+  'usage: mandate validate <dir> [--strict] [--preset-dir <dir>]...',
   '       mandate preset inspect <package> [--version <range>] [--preset-dir <dir>]...',
   '       mandate test-connection <connection>',
   '       mandate credentials rotate',
@@ -160,6 +161,7 @@ async function loadChecked(
   presetDirs: string[] | undefined,
   adapter: CliAdapter,
   out: (line: string) => void,
+  strict = false,
 ): Promise<Extract<LoadResult, { ok: true }>['configuration'] | undefined> {
   const result = await loadConfigurationDirectory(dir, { resolver: adapter.resolver, ...(presetDirs === undefined ? {} : { presetDirs }) });
   if (!result.ok) {
@@ -171,19 +173,27 @@ async function loadChecked(
     out(PRESETS_NOT_SET);
     return undefined;
   }
+  // ADR 0085: warnings are shown by every command that loads; only `validate --strict` fails on them.
+  for (const warning of result.warnings) out(formatWarning(warning));
+  if (strict && result.warnings.length > 0) {
+    out(`Configuration has ${String(result.warnings.length)} warning${result.warnings.length === 1 ? '' : 's'} (--strict)`);
+    return undefined;
+  }
   return result.configuration;
 }
 
-function parseValidateArgs(args: readonly string[]): { dir: string; presetDirs: string[] } | undefined {
-  const [dir, ...rest] = args;
+function parseValidateArgs(args: readonly string[]): { dir: string; strict: boolean; presetDirs: string[] } | undefined {
+  const [dir, ...all] = args;
   if (dir === undefined || dir.startsWith('--')) return undefined;
+  const strict = all.includes('--strict');
+  const rest = all.filter((a) => a !== '--strict');
   const presetDirs: string[] = [];
   for (let i = 0; i < rest.length; i += 2) {
     const value = rest[i + 1];
     if (rest[i] !== '--preset-dir' || value === undefined || value === '') return undefined;
     presetDirs.push(value);
   }
-  return { dir, presetDirs };
+  return { dir, strict, presetDirs };
 }
 
 async function validate(args: readonly string[], out: (line: string) => void, deps: CliDeps): Promise<number> {
@@ -192,7 +202,7 @@ async function validate(args: readonly string[], out: (line: string) => void, de
     out(USAGE);
     return 2;
   }
-  const configuration = await loadChecked(parsed.dir, presetDirsOf(parsed.presetDirs, deps.env, deps), deps.adapter ?? createAdapters(), out);
+  const configuration = await loadChecked(parsed.dir, presetDirsOf(parsed.presetDirs, deps.env, deps), deps.adapter ?? createAdapters(), out, parsed.strict);
   if (configuration === undefined) return 1;
   const { policy, connections } = configuration;
   out(`Configuration valid: ${String(connections.length)} connections, ${String(policy.operations.length)} operations, ${String(policy.roles.length)} roles`);

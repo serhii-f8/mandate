@@ -74,3 +74,47 @@ describe('CFG-3 validate command', () => {
     expect(lines[0]).toMatch(/^usage: mandate-config validate <dir>/);
   });
 });
+
+const WARNING_YAML = `version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Search issues.
+    upstream: { method: GET, path: /issues, query: { page: { arg: page } } }
+    input_schema: { type: object, properties: { page: { type: integer } } }
+    paging: { page_arg: page, page_size_arg: page }
+`;
+const WARNING_LINE = 'warning: config.yaml:11:31 operations[0].paging.page_size_arg: names the same argument as page_arg: a read of this operation cannot be paged';
+
+describe('CFG-3 ADR 0085 validate and warnings', () => {
+  const withWarning = async <T>(body: (dir: string) => Promise<T>): Promise<T> => {
+    const dir = await mkdtemp(join(tmpdir(), 'mandate-cli-warn-'));
+    try {
+      await writeFile(join(dir, 'config.yaml'), WARNING_YAML);
+      return await body(dir);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  };
+
+  it('CFG-3 validate prints a warning and still exits 0', async () => {
+    const { code, lines } = await withWarning((dir) => run(['validate', dir]));
+    expect(lines[0]).toBe(WARNING_LINE);
+    expect(lines[1]).toMatch(/^Configuration valid: /);
+    expect(code).toBe(0);
+  });
+
+  it('CFG-3 validate --strict exits 1 when there is a warning', async () => {
+    const { code, lines } = await withWarning((dir) => run(['validate', dir, '--strict']));
+    expect(lines).toEqual([WARNING_LINE, 'Configuration has 1 warning (--strict)']);
+    expect(code).toBe(1);
+  });
+
+  it('CFG-3 validate --strict exits 0 when there is none', async () => {
+    const { code } = await run(['validate', VALID_DIR, '--strict']);
+    expect(code).toBe(0);
+  });
+});

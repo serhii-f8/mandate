@@ -107,6 +107,10 @@ removed without notice:
 So code and configuration that run without warnings on the last minor of a major keep working on the
 next minor of that major.
 
+The loader's warnings are this mechanism for the configuration (ADR 0085). A minor release adds a
+check only as a warning: the configuration still loads, `mandate validate` prints the warning, and
+`mandate validate --strict` fails on it. A warning may become an error in the next major release.
+
 ## Presets and the SDK range
 
 A preset package declares the SDK range it was built for in its `package.json`:

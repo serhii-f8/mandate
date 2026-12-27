@@ -275,7 +275,7 @@ Requirements are grouped by module. Each has a stable ID for reference in issues
 ### 5.11 Configuration
 
 - **CFG-1** Load roles, connections, operations, presets, limits and notification targets from a directory of YAML files.
-- **CFG-2** Validate on load with precise file, path and reason for each error. Invalid configuration is rejected as a whole and the previous one stays active.
+- **CFG-2** Validate on load with precise file, path and reason for each error. Invalid configuration is rejected as a whole and the previous one stays active. A valid configuration may carry warnings, located like errors: they do not stop the load, `validate` prints them and fails on them only when asked (`--strict`), and each load records their number.
 - **CFG-3** Provide a CLI: `validate`, `diff` against the active configuration, `apply`, `test-connection`, `explain` for a user and operation.
 - **CFG-4** Record each applied configuration with its content hash in audit.
 - **CFG-5** Secrets never appear in configuration files; files reference credentials by name.

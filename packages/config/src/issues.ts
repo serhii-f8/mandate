@@ -28,3 +28,14 @@ export function formatIssue(issue: ConfigIssue): string {
   const where = issue.line === undefined ? issue.file : `${issue.file}:${String(issue.line)}:${String(issue.column ?? 1)}`;
   return issue.path === '' ? `${where}: ${issue.message}` : `${where} ${issue.path}: ${issue.message}`;
 }
+
+/** `warning: roles.yaml:12:9 roles[0].processes[0]: message` (ADR 0085). */
+export function formatWarning(issue: ConfigIssue): string {
+  return `warning: ${formatIssue(issue)}`;
+}
+
+/** By file, then path, then message; the order warnings are answered in. */
+export function sortIssues(issues: readonly ConfigIssue[]): readonly ConfigIssue[] {
+  const key = (i: ConfigIssue): string => `${i.file}\0${i.path}\0${i.message}`;
+  return [...issues].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}

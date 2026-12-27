@@ -73,7 +73,7 @@ describe('CFG-3 CFG-4 AUD-1 the worker follows applied revisions', () => {
         expect(holder.current.policy.roles.find((r) => r.id === 'support_agent')?.grants.map((g) => g.operation)).not.toContain(GRANTED);
         const started = await loadRows(database);
         expect(started.map((r) => [r.actor, r.outcome, r.details])).toEqual([
-          ['system:worker', 'ok', { revision: start.revision, hash: start.hash, service: 'worker', trigger: 'start', presets: MAGENTO_PRESETS }],
+          ['system:worker', 'ok', { revision: start.revision, hash: start.hash, service: 'worker', trigger: 'start', presets: MAGENTO_PRESETS, warnings: 0 }],
         ]);
 
         // A temp copy of deploy/config whose support_agent is granted one more read operation.
@@ -123,8 +123,8 @@ describe('CFG-3 CFG-4 AUD-1 the worker follows applied revisions', () => {
           afterApply = await loadRows(database);
         }
         expect(afterApply.map((r) => [r.actor, r.outcome, r.details])).toEqual([
-          ['system:worker', 'ok', { revision: start.revision, hash: start.hash, service: 'worker', trigger: 'start', presets: MAGENTO_PRESETS }],
-          ['system:worker', 'ok', { revision: id, hash: loaded.configuration.hash, service: 'worker', trigger: 'notify', presets: MAGENTO_PRESETS }],
+          ['system:worker', 'ok', { revision: start.revision, hash: start.hash, service: 'worker', trigger: 'start', presets: MAGENTO_PRESETS, warnings: 0 }],
+          ['system:worker', 'ok', { revision: id, hash: loaded.configuration.hash, service: 'worker', trigger: 'notify', presets: MAGENTO_PRESETS, warnings: 0 }],
         ]);
 
         // SIGHUP finds the same seq: unchanged, no row. Refreshes run one after another, so the

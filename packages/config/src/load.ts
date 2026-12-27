@@ -13,7 +13,7 @@ import type { CodeOperation, ConnectionSettings, CredentialScheme, SpecIssue, To
 import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type ReportDefinition, type RoleApprovalRule, type TriggerDefinition, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
 import { createSchemaCompiler, type ArgumentValidator } from './argument-validators.js';
 import { toFileSettings } from './files.js';
-import { pathToString, type ConfigIssue } from './issues.js';
+import { pathToString, sortIssues, type ConfigIssue } from './issues.js';
 import { bindPackagedContent, type PackagedCall } from './package-content.js';
 import { checkReports } from './reports.js';
 import type { ReportConfig } from './report-schema.js';
@@ -171,7 +171,8 @@ export interface LoadedConfiguration {
 }
 
 export type LoadResult =
-  | { readonly ok: true; readonly configuration: LoadedConfiguration }
+  /** `warnings` (CFG-2, ADR 0085): what the load remarks on without refusing; same shape as an issue, sorted by file and path. */
+  | { readonly ok: true; readonly configuration: LoadedConfiguration; readonly warnings: readonly ConfigIssue[] }
   | { readonly ok: false; readonly issues: readonly ConfigIssue[] };
 
 export interface LoadOptions {
@@ -253,15 +254,21 @@ export async function loadConfigurationSources(sources: readonly { file: string;
    * connection's values and is reported at its `preset_params`, naming the preset operation.
    */
   const parameterizedSources = new Map<SourceDocument, ParameterizedSource>();
-  const at = (source: SourceDocument, path: readonly PropertyKey[], message: string): void => {
-    const bound = parameterizedSources.get(source);
-    if (bound !== undefined) {
-      const target = [...bound.path, 'preset_params'];
-      issues.push({ file: bound.source.file, path: pathToString(target), ...(bound.source.locate(target) ?? {}), message: parameterizedMessage(bound, path, message) });
-      return;
-    }
-    issues.push({ file: source.file, path: pathToString(path), ...(source.locate(path) ?? {}), message });
-  };
+  const warnings: ConfigIssue[] = [];
+  const into =
+    (list: ConfigIssue[]) =>
+    (source: SourceDocument, path: readonly PropertyKey[], message: string): void => {
+      const bound = parameterizedSources.get(source);
+      if (bound !== undefined) {
+        const target = [...bound.path, 'preset_params'];
+        list.push({ file: bound.source.file, path: pathToString(target), ...(bound.source.locate(target) ?? {}), message: parameterizedMessage(bound, path, message) });
+        return;
+      }
+      list.push({ file: source.file, path: pathToString(path), ...(source.locate(path) ?? {}), message });
+    };
+  const at = into(issues);
+  /** ADR 0085: a remark that does not refuse the load. A new check in a minor version is one of these. */
+  const warn = into(warnings);
 
   const documents: { source: SourceDocument; doc: ConfigDocument }[] = [];
   for (const { file, text } of sorted) {
@@ -632,6 +639,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   }
 
   const processPass = checkProcesses({
+    warn,
     processes: allProcessConfigs,
     idsIncomplete: packagedIncomplete,
     roles,
@@ -653,6 +661,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
 
   // Reports (RPT-1, RPT-2): need the registry and the process IDs.
   const reportPass = checkReports({
+    warn,
     reports: allReportConfigs,
     idsIncomplete: packagedIncomplete,
     roles,
@@ -902,6 +911,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
 
   return {
     ok: true,
+    warnings: sortIssues(warnings),
     configuration: {
       policy: {
         operations: registry.enabled,

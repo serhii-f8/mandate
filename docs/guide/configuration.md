@@ -24,6 +24,21 @@ production values see [Production hardening](production.md).
 - `id` values match `^[a-z][a-z0-9_-]{0,62}$`. Operation IDs match
   `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$` with at most 64 characters; they are also the MCP tool names.
 
+### Errors and warnings
+
+A configuration with an error does not load, and the configuration that was active stays active.
+A warning does not stop a load. It names something that loads and will be refused, or will mislead,
+when it is used: for example a role that lists a process without granting an operation the process
+calls.
+
+- `mandate validate <dir>` prints each warning as `warning: <file>:<line>:<column> <path>: <message>`
+  and exits 0. `mandate validate <dir> --strict` exits 1 when there is a warning; use it in the CI
+  of a configuration repository.
+- `api` and `worker` log each warning once when they load a revision (`configuration warning`), and
+  the `config.load` audit row carries their number as `warnings`.
+- A check added in a minor release is a warning. It may become an error in the next major release
+  ([versioning](versioning.md#deprecation), ADR 0085).
+
 ### Top-level keys
 
 | Key | Type | Default | Purpose |

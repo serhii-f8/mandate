@@ -125,7 +125,7 @@ environment error. Errors name the variable at fault, never its value.
 
 | Command | Purpose |
 | --- | --- |
-| `validate <dir> [--preset-dir <dir>]...` | Full check of a configuration directory, without storing it |
+| `validate <dir> [--strict] [--preset-dir <dir>]...` | Full check of a configuration directory, without storing it. Warnings are printed and do not fail the check unless `--strict` is given |
 | `test-connection <connection>` | Runs the connection's declared test read |
 | `credentials rotate` | Re-wraps credential data keys under the newest master key |
 | `audit verify [--archive <file>]` | Checks the audit hash chain, or one archive |
