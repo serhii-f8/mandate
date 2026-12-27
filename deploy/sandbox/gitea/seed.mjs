@@ -9,7 +9,8 @@
 // (1 bug, 2 feature, 3 bug+triage, 4 none, 0 docs); issues 21-25 are closed. Two milestones in
 // website: 1.0 holds issues 21-23 (all closed), 1.1 holds 11 and 12 (open) and 24 (closed). Every
 // run resets issues 1-6 and 30 to their seeded title, state and labels, opens both milestones
-// again and puts their issues back. Never prints the token.
+// again and puts their issues back. internal has one milestone, 0.1, with no issue: its ID is one
+// a call scoped to website must not reach. Never prints the token.
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:4391').replace(/\/+$/, '');
 const api = `${base}/api/v1`;
@@ -156,5 +157,7 @@ for (const [title, numbers] of MILESTONES) {
     must(await call('PATCH', `/repos/${ORG}/website/issues/${n}`, { milestone: id }), `milestone of issue ${n}`, [201]);
   }
 }
+
+await ensureMilestone('internal', '0.1');
 
 console.log(`SEEDED gitea milestones=${MILESTONES.length} website=${WEBSITE_ISSUES} internal=${INTERNAL_ISSUES} labels=${LABELS.length}`);
