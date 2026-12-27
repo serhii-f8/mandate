@@ -58,7 +58,12 @@ What the parts mean:
   write step wrote). There are no expressions.
 - **`require`** stops the run before the step is prepared when a predicate does not hold; the run
   then ends `stopped` with the code `requirement_failed` and the step carries your code
-  (`already_deferred` here). The predicates are `present`, `absent`, `equals` and `in`.
+  (`already_deferred` here). The predicates are `present`, `absent`, `equals` and `in`; `in` takes
+  a list of literals (`values`) or a field over the items of an earlier list read (`of`). A step's
+  requirements are evaluated before its arguments are resolved, so a requirement stops a step that
+  would otherwise be skipped for an empty list. A process that only reads puts its requirements
+  on its last read: a requirement needs a step to stand on, and a run that completes then means
+  that they all held.
 - **`submit: auto`** asks for approval as the starter when the starter's approval rule requires it.
   When no approval is required the change-set stays prepared for the starter to confirm, so a
   process never executes a write that no person confirmed or approved. The default, `manual`, leaves
@@ -187,7 +192,13 @@ roles:
 
 A notification about a change-set that is a step of a run begins with the process and the step's
 position (`Close a release, step 3 of 4.`). A start from an AI client that fails tells nobody, since
-the caller has the answer; a scheduled run that could not be started is told as stopped.
+the caller has the answer. A scheduled firing that became a run whose workflow could not be
+started is told as stopped. A firing that became no run tells nobody: one skipped because the
+trigger's previous run is still running, and one refused because the service account's role no
+longer lists the process or grants its operations or because the trigger's input no longer fits.
+Those are in the audit log only (`trigger.skipped`, `trigger.refused`), so a schedule that must be
+heard from every time needs somebody to notice a missing message. The message carries the stop
+code and the step, not the code of the requirement that failed; the run's page shows that.
 
 The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
 when it is waiting at a wait step; a change-set it already prepared stays the starter's, to cancel

@@ -9,20 +9,30 @@ processes:
     input_schema:
       type: object
       additionalProperties: false
-      required: [scope, milestone, milestone_ids]
+      required: [scope, milestone, milestone_id]
       properties:
         scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form." }
-        milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone, as issues name it.' }
         # A milestone is a title where issues name it and an ID where the tracker closes it.
-        milestone_ids: { type: array, minItems: 1, maxItems: 1, items: { type: string, minLength: 1, maxLength: 64 }, description: 'The ID of the same milestone, as a list of one.' }
+        milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone, as issues name it.' }
+        milestone_id: { type: string, minLength: 1, maxLength: 64, description: 'The ID of the same milestone, as the tracker closes it.' }
     steps:
-      # The guard reads what the write depends on, in the same run (PKG-1).
+      # The guards read what the write depends on, in the same run (PKG-1).
       - id: open
         call: { slot: tracker, operation: issues.search }
         args: { scope: { input: scope }, milestone: { input: milestone }, open: true, fields: [id] }
+      # The milestone by its ID, only when it is still open: one record, or none.
+      - id: target
+        call: { slot: tracker, operation: issues.milestones }
+        args: { scope: { input: scope }, ids: [{ input: milestone_id }], open: true, fields: [id, title] }
       - id: close
         call: { slot: tracker, operation: issues.close_milestone }
         require:
+          - code: milestone_not_open
+            require: [{ equals: [{ from: target, count: true }, { value: 1 }] }]
+          # A title that matches nothing counts no open issue: the title must be the one of the
+          # milestone the ID names, or the count above says nothing about what is closed.
+          - code: title_is_not_the_milestone
+            require: [{ in: { input: milestone }, of: { from: target, items: title } }]
           - code: open_issues
             require: [{ equals: [{ from: open, count: true }, { value: 0 }] }]
-        args: { scope: { input: scope }, ids: { input: milestone_ids }, changes: { open: false } }
+        args: { scope: { input: scope }, ids: [{ input: milestone_id }], changes: { open: false } }

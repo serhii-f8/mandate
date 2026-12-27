@@ -14,17 +14,20 @@ refer to are explained in `docs/guide/processes.md`, `docs/guide/reports.md` and
 1. Run `node packages/extension-kit/dist/cli.js check <dir> --with <slot>=<preset dir>` (after
    `pnpm build`) once for every binding the README names, and keep the full output. A failed
    check is the first finding; go on with the review anyway.
-2. Run `git status --short` and `git diff --stat <base>` for the commit the work started from:
-   anything outside the package is a finding.
+2. Run `git status --short` (it shows an uncommitted package; `git diff --stat <base>` shows what
+   was committed since the work started): anything outside the package is a finding.
 3. Go through every rule below, in order. For each, look at the files named and decide: passed,
    or a finding.
 4. Walk each process once as a run that stops at each step in turn, and compare with the README.
+   Then walk each guard with a wrong input: a name that matches nothing, an ID of another record.
+   Where the guides are silent, read `packages/core/src/process/references.ts` and
+   `packages/upstream/src/process/advance-step.ts`; say which statements you could not verify.
 
 ## The rules
 
 | Rule | Look at | Ask |
 | --- | --- | --- |
-| PKG-1 | every write step | Does a `require` on it, or on a step before it, read the state it depends on in the same run? If none, does the README say why? Could the guard pass on stale or partial data (a read without the right filter, a count over the wrong list)? |
+| PKG-1 | every write step | Does a `require` on it, or on a step before it, read the state it depends on in the same run? If none, does the README say why? Could the guard pass on stale or partial data (a read without the right filter, a count over the wrong list, a count of 0 from a name that matches nothing)? A limit the README discloses is still a finding when a requirement could have closed it. |
 | PKG-2 | README, every `require`, every step | Is every `code` in the README? Every platform stop code the process can meet? For each: what was already written, and what to do? |
 | PKG-3 | every literal in `args`, `where`, titles | Does any literal belong to one installation? Is a literal the requirement names called out in the README? |
 | PKG-4 | every `call`, `fields`, `record` | Only profile operations, arguments and fields on a tracker slot? Does the README list each slot's operations? |

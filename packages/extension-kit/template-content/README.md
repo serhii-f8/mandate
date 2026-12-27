@@ -1,6 +1,6 @@
 # @example/my-package
 
-A package of processes and reports for [Mandate](https://github.com/), without code. It holds no
+A package of processes and reports for Mandate, without code. It holds no
 operations of its own: it calls them through the slot `tracker`, which an installation binds to a
 connection whose preset follows the tracker profile (`docs/tracker-profile.md`).
 
@@ -29,6 +29,7 @@ roles:
   - id: <role>
     grants:
       - { operation: issues.search }
+      - { operation: issues.milestones }
       - { operation: issues.close_milestone }
     processes: [example.close_when_empty]
     reports: [example.milestone]
@@ -38,7 +39,11 @@ roles:
 
 | Code | What it means | Already written | What to do |
 | --- | --- | --- | --- |
+| `milestone_not_open` | No open milestone has the ID given | Nothing | Check the ID; a closed milestone needs no run |
+| `title_is_not_the_milestone` | The title given is not the title of the milestone the ID names | Nothing | Give the title and the ID of one milestone |
 | `open_issues` | An issue of the milestone is still open | Nothing | Close or move the issues, start again |
+
+`in` with `of` in a requirement needs a server of version 1.6.0 or later.
 
 ## What this package cannot do
 

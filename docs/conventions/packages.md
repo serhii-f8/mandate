@@ -20,13 +20,23 @@ Every write step has a `require` that stops the run when the write would be wron
 says in one sentence why none is needed. A guard reads the state it guards in the same run, in a
 step before the write: a process never writes on what somebody said was true.
 
+A guard and the write it guards must be about the same thing. When the guard finds records by one
+input (a title) and the write names its target by another (an ID), a requirement ties the two:
+read the target by its ID and require the title to be `in` the titles `of` that read. A filter
+that matches nothing counts 0, so a guard that is a count of 0 passes on a mistyped name unless
+the name is tied to something that exists. A second write that may wait for an approval is
+guarded by reads made after the first write, not by the reads before it.
+
 ### PKG-2 Every stop is explained
 
 The README lists every way a run of each process can end without completing: each `code` of a
-`require`, and each stop code of the platform the process can meet (`step_not_completed`,
-`policy_denied`, `read_truncated`, `read_failed`, `wait_timeout`, `unconfirmed_write`, `expired`
-where they apply). For each: what it means here, what was already written when it happens, and
-what a person does next.
+`require`, and each stop code of the platform the process can meet (`requirement_failed`,
+`invalid_arguments`, `operation_missing`, `policy_denied`, `read_failed`, `read_truncated`,
+`preparation_failed`, `step_not_completed`, `unconfirmed_write`, `wait_timeout`, `expired`, and
+cancellation, where they apply). For each: what it means here, at which steps it can happen, what
+was already written when it happens, and what a person does next. A process meant for a schedule
+also says when nobody is told: a firing that is skipped or refused becomes no run and sends no
+message.
 
 ### PKG-3 Nothing of one installation
 
@@ -54,16 +64,23 @@ holds more.
 The README holds: what each process and report does in one line; the `presets` entry with `bind`
 and, where a process is meant to run on a schedule, `triggers`; the grants a role needs, as a
 snippet; what a person approves and what executes without approval; and what a rollback of each
-write does. The package grants nothing and names no role, service account or approval rule.
+write does. The files of the package grant nothing and name no role, service account or approval
+rule; the README's snippet shows the ones an installation would write. The snippet loads as
+printed once the placeholders it marks (the hash, a connection's URL) are filled in: every key it
+refers to, such as a notification a role names, is in it.
 
 ### PKG-7 What could not be said is written down
 
 The README ends with `## What this package cannot do`: every place where the requirement asked
 for more than the format expresses, with the workaround used or the fact that there is none. A
-workaround that is not on the list is a defect. An empty list is stated as empty.
+workaround is any step, input or block that is there because the format could not say the thing
+directly. A workaround that is not on the list is a defect. The list also names what a reader
+would assume is covered and is not: what a count leaves out (records of another kind, records in
+another place), and the days on which a schedule says nothing. An empty list is stated as empty.
 
 ### PKG-8 It passes bound
 
 `mandate-kit check <dir> --with <slot>=<preset dir>` ends with `preset check: PASS` for every
-binding the README names, and `package.json` has it as its `test` script for one of them or runs
-the unbound check. `files` ships every file the manifest names. *Checked by the command.*
+binding the README names. `files` ships every file the manifest names. The check does not run a
+`test` script that is the check itself, so a binding written into that script proves nothing:
+run each binding as a command. *Checked by the command.*
