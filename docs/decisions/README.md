@@ -81,3 +81,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0083](0083-extension-packages.md) | Extension packages: pinned content, packaged processes and reports, a kit outside the repository | 2026-12-27 |
 | [0084](0084-trusted-page-frame-and-live-run-page.md) | Trusted pages: one frame that names the user, and a run page that follows the run | 2026-12-27 |
 | [0085](0085-loader-warnings.md) | A configuration load can warn without refusing | 2026-12-27 |
+| [0086](0086-report-views-on-record.md) | Report views: every attempt on record, a cut names its size, a missing filter input is refused | 2026-12-27 |

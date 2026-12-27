@@ -141,7 +141,7 @@ export class ReportPagesController {
         res.status(502).json({ error: outcome.code, source: outcome.source, detail: outcome.reason });
         return;
       case 'invalid_arguments':
-        res.status(400).json({ error: 'invalid_input', source: outcome.source });
+        res.status(400).json({ error: 'invalid_input', ...(outcome.source === undefined ? {} : { source: outcome.source }) });
         return;
       case 'rate_limited':
         res.setHeader('retry-after', String(Math.max(1, Math.ceil(outcome.retryAfterMs / 1000))));

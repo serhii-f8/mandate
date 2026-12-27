@@ -82,6 +82,11 @@ where:
   - { present: { record: milestone } }
 ```
 
+An input that a `where` compares with should be `required` in the report's `input_schema`. A view
+that does not give it is refused (`invalid_arguments`): compared with nothing, no record would
+match and the report would show a zero that looks like an answer. The loader warns about a `where`
+over an input that is not required.
+
 A field with a list value (labels) counts once per value in `bars` and is shown comma-separated
 in a table. A missing or empty value is `(none)` in `bars`. There is no condition for "the list
 contains"; filter with the operation's own argument in a second source instead, as the example
@@ -126,21 +131,24 @@ A report is shown whole or not at all:
 | --- | --- | --- |
 | A source is denied (scope, a denied field, no grant) | error `policy_denied`, the source and the reason code | 403 `policy_denied` |
 | A source could not be read | error `read_failed`, the source and a code | 502 `read_failed` |
-| The input makes invalid arguments for a source | error `invalid_arguments` | 400 `invalid_input` |
+| The input makes invalid arguments for a source, or lacks an input a `where` compares with | error `invalid_arguments` | 400 `invalid_input` |
+| The report could not be computed or audited | error `unavailable` | 503 with `Retry-After` |
 | The role's `calls_per_minute` or the viewer's report limit is used up | error `rate_limited` | 429 with `Retry-After` |
 
 An answer that is not the report carries a code and nothing of the report.
 
 A report that is over part of a source says so: `complete: false` on the block and on the report,
-"first records only" in the text, a notice in the widget and on the page. Treat such a number as a
-lower bound.
+and on the block `read`, the number of records that part is. The text says "first 5000 records
+only", and the widget and the page show the same notice. Treat such a number as a lower bound.
 
 ## What is kept
 
 Nothing a report reads is stored; it is computed again every time it is opened. The audit log
 keeps, for each view, one decision for the report, one decision per source and one `report.viewed`
-row with the number of sources and whether the report was complete. No row holds the input or
-anything the report showed.
+row. For a computed report the row has the number of sources and whether the report was complete.
+For a view that was refused or failed it has the outcome `error` with the code, the source where
+one is to blame, and for an unexpected failure the class of the error. A view over the viewer's own
+report limit writes no row. No row holds the input or anything the report showed.
 
 Because nothing is stored, a report cannot show a trend over time.
 

@@ -7,7 +7,7 @@
  * failed read answers the whole report: a report is never shown in part. Nothing read is stored.
  */
 import type { LoadedConfiguration } from '@mandate/config';
-import { computeReport, resolveArgs, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSource, type ReportSourceData, type UpstreamReader } from '@mandate/core';
+import { computeReport, reportWhereInputs, resolveArgs, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSource, type ReportSourceData, type UpstreamReader } from '@mandate/core';
 import { isDeepStrictEqual } from 'node:util';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
@@ -34,7 +34,8 @@ export type RunReportOutcome =
   | { readonly ok: true; readonly result: ReportResult }
   /** `source` is the source that was refused or failed; `reason` a code, never upstream text. */
   | { readonly ok: false; readonly code: 'policy_denied' | 'read_failed'; readonly source: string; readonly reason: string }
-  | { readonly ok: false; readonly code: 'invalid_arguments'; readonly source: string }
+  /** Without `source`: an input that a `where` compares with was not given. */
+  | { readonly ok: false; readonly code: 'invalid_arguments'; readonly source?: string }
   /** Without `source`: the caller's own report limit (`rate_limits.reports_user_per_minute`). */
   | { readonly ok: false; readonly code: 'rate_limited'; readonly source?: string; readonly retryAfterMs: number }
   | { readonly ok: false; readonly code: 'unavailable' };
@@ -84,7 +85,46 @@ async function readSource(
   return cut();
 }
 
+/**
+ * AUD-1: every view leaves one `report.viewed` row, a failed one with its code. The one exception
+ * is the viewer's own report limit, which would turn a flood of views into a flood of rows. A
+ * throw from the reader, the authorization or the computation is answered `unavailable`: the row
+ * names the error's class and nothing of its text (SEC-3).
+ */
 export async function runReport(deps: RunReportDeps, input: RunReportInput): Promise<RunReportOutcome> {
+  let outcome: RunReportOutcome;
+  let error: string | undefined;
+  try {
+    outcome = await attempt(deps, input);
+  } catch (thrown) {
+    outcome = { ok: false, code: 'unavailable' };
+    error = thrown instanceof Error ? thrown.name : 'unknown';
+  }
+  if (outcome.ok || (outcome.code === 'rate_limited' && outcome.source === undefined)) return outcome;
+  const { caller, definition, correlationId } = input;
+  try {
+    await deps.audit.append({
+      id: deps.newId(),
+      actor: caller.subject,
+      ...(caller.clientId === undefined ? {} : { clientId: caller.clientId }),
+      action: 'report.viewed',
+      subject: definition.id,
+      outcome: 'error',
+      correlationId,
+      details: {
+        code: outcome.code,
+        ...('source' in outcome ? { source: outcome.source } : {}),
+        ...('reason' in outcome ? { reason: outcome.reason } : {}),
+        ...(error === undefined ? {} : { error }),
+      },
+    });
+  } catch {
+    // Best effort: the answer is a refusal either way, and the decision rows of its sources are already written.
+  }
+  return outcome;
+}
+
+async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunReportOutcome> {
   const { definition, caller, correlationId, configuration } = input;
   const snapshot = snapshotOf(configuration);
 
@@ -98,6 +138,9 @@ export async function runReport(deps: RunReportDeps, input: RunReportInput): Pro
     // Fail closed: a limit that cannot be counted is not passed.
     return { ok: false, code: 'unavailable' };
   }
+
+  // RPT-5 (after the limit, so refused views are counted too): a comparison with an input that was not given holds for no record, and a zero would look like an answer.
+  if (reportWhereInputs(definition).some((name) => input.input[name] === undefined)) return { ok: false, code: 'invalid_arguments' };
 
   // 1. Every source is authorized before anything is read.
   const calls: { readonly source: ReportSource; readonly args: Readonly<Record<string, unknown>> }[] = [];

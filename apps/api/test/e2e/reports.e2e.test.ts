@@ -146,7 +146,7 @@ describe('RPT-6 a report as a tool', () => {
     const { result } = await call(alice, REPORT, { brand: 'bigco' });
     const report = (result.structuredContent as { report: { complete: boolean; blocks: { complete: boolean; value?: number }[] } }).report;
     expect(report.complete).toBe(false);
-    expect(report.blocks[0]).toEqual({ kind: 'stat', title: 'Products', value: 4, complete: false });
+    expect(report.blocks[0]).toEqual({ kind: 'stat', title: 'Products', value: 4, complete: false, read: 4 });
     expect(result.content[0]?.text).toContain('Brand overview (incomplete');
   });
 
@@ -160,6 +160,8 @@ describe('RPT-6 a report as a tool', () => {
     expect(rows.map((r) => [r.action, r.subject, r.outcome])).toEqual([
       ['policy.decision', REPORT, 'ok'],
       ['policy.decision', 'shop.search_products', 'denied'],
+      // AUD-1: the refused view itself, with its code.
+      ['report.viewed', REPORT, 'error'],
       ['tool.call', REPORT, 'error'],
     ]);
   });
@@ -287,6 +289,10 @@ describe('UI-9 report pages', () => {
     const answer = await compute(await login(ALICE), REPORT, { input: { brand: 'globex' } });
     expect(answer).toMatchObject({ status: 502, body: { error: 'read_failed', source: 'products' } });
     expect(JSON.stringify(answer.body)).not.toContain('zz-upstream-text');
+    // AUD-1: a failed view is on record with its code, and nothing of the upstream's text.
+    const rows = await auditRows(databaseUrl, "correlation_id = $1 and action = 'report.viewed'", [answer.correlationId]);
+    expect(rows.map((r) => [r.subject, r.outcome, (r.details as { code?: string }).code])).toEqual([[REPORT, 'error', 'read_failed']]);
+    expect(JSON.stringify(rows)).not.toContain('zz-upstream-text');
   });
 
   it('POL-4 over calls_per_minute the page answers 429 with retry-after and reads nothing more', async () => {

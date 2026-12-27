@@ -256,7 +256,8 @@ fi
 # ---- incomplete (RPT-4) ----------------------------------------------------------------------------
 sample="$(user_mcp alice "$SAMPLE" "$INPUT")"
 if [[ "$(json "$sample" '.structuredContent.report.complete')" == false && "$(json "$sample" '.structuredContent.report.blocks[0].value')" == 10 &&
-  "$(json "$sample" '.structuredContent.report.blocks[0].complete')" == false && "$(json "$sample" '.text')" == *"incomplete"* ]]; then
+  "$(json "$sample" '.structuredContent.report.blocks[0].complete')" == false && "$(json "$sample" '.structuredContent.report.blocks[0].read')" == 10 &&
+  "$(json "$sample" '.text')" == *"incomplete"* && "$(json "$sample" '.text')" == *"first 10 records only"* ]]; then
   pass incomplete "alice: $SAMPLE keeps 10 of $(($(json "$EXPECTED" '.open') + $(json "$EXPECTED" '.closed'))) issues: value 10, marked as over the first records only, in the text too"
 else
   fail incomplete "answer: ${sample:0:500}"; diagnose

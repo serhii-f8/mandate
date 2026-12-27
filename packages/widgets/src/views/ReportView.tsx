@@ -4,9 +4,9 @@ import type { ReactElement } from 'react';
 import { Notice } from '../components/Notice.js';
 
 export type ReportBlockModel =
-  | { kind: 'stat'; title: string; value: number; complete: boolean; skipped?: number | undefined }
-  | { kind: 'bars'; title: string; bars: readonly { label: string; value: number }[]; other?: number | undefined; complete: boolean }
-  | { kind: 'table'; title: string; columns: readonly string[]; rows: readonly (readonly string[])[]; total: number; shown: number; complete: boolean };
+  | { kind: 'stat'; title: string; value: number; complete: boolean; skipped?: number | undefined; read?: number | undefined }
+  | { kind: 'bars'; title: string; bars: readonly { label: string; value: number }[]; other?: number | undefined; complete: boolean; read?: number | undefined }
+  | { kind: 'table'; title: string; columns: readonly string[]; rows: readonly (readonly string[])[]; total: number; shown: number; complete: boolean; read?: number | undefined };
 
 export interface ReportViewModel {
   id: string;
@@ -19,7 +19,8 @@ const number = (value: number): string => value.toLocaleString('en');
 
 function Block({ block, index }: { block: ReportBlockModel; index: number }): ReactElement {
   const heading = `report-block-${String(index)}`;
-  const partial = block.complete ? null : <p className="report-note">First records only.</p>;
+  // RPT-4: with the number of records read, where the answer carries it.
+  const partial = block.complete ? null : <p className="report-note">{block.read === undefined ? 'First records only.' : `First ${number(block.read)} records only.`}</p>;
   let body: ReactElement;
   if (block.kind === 'stat') {
     body = (

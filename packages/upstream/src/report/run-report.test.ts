@@ -6,7 +6,7 @@ import type { RateCounter, ReadPage, ReportDefinition, UpstreamReader } from '@m
 import { InMemoryAuditLog, InMemoryRateCounter } from '@mandate/testing';
 import { runReport } from './run-report.js';
 
-const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number } = {}): string => `version: 1
+const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number; whereKind?: boolean } = {}): string => `version: 1
 connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
@@ -38,7 +38,7 @@ operations:
 reports:
   - id: release.status
     title: Release status
-    input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string } } }
+    input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string }, kind: { type: string } } }
     sources:
       - { id: issues, call: issues.search, args: { state: { input: state }, fields: [id, title] }${options.maxRecords === undefined ? '' : `, max_records: ${String(options.maxRecords)}`} }
       - { id: milestones, call: milestones.list }
@@ -48,7 +48,7 @@ reports:
       - stat: { title: Milestones, source: milestones, count: true }
       - stat: { title: Labels, source: labels, count: true }
       - table: { title: List, source: issues, columns: [id, title] }
-roles:
+${options.whereKind === true ? '      - stat: { title: Of a kind, source: issues, where: [{ equals: [{ record: title }, { input: kind }] }], count: true }\n' : ''}roles:
   - id: releaser
     reports: [release.status]
     ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
@@ -127,7 +127,7 @@ describe('RPT-5 running a report as its viewer', () => {
         blocks: [
           { kind: 'stat', title: 'Issues', value: 3, complete: true },
           { kind: 'stat', title: 'Milestones', value: 2, complete: true },
-          { kind: 'stat', title: 'Labels', value: 3, complete: false },
+          { kind: 'stat', title: 'Labels', value: 3, complete: false, read: 3 },
           { kind: 'table', title: 'List', complete: true, columns: ['id', 'title'], rows: [['1', 'Issue 1'], ['2', 'Issue 2'], ['3', 'Issue 3']], total: 3, shown: 3 },
         ],
       },
@@ -161,7 +161,7 @@ describe('RPT-5 running a report as its viewer', () => {
     const t = await setup({ maxRecords: 3, reader: tracker(10) });
     const outcome = await t.run();
     if (!outcome.ok) throw new Error(outcome.code);
-    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: false });
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: false, read: 3 });
     expect(outcome.result.blocks[3]).toMatchObject({ total: 3, complete: false });
     // It stopped reading once it had more than it keeps.
     expect(t.reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(2);
@@ -179,14 +179,66 @@ describe('RPT-5 running a report as its viewer', () => {
     const t = await setup({ maxRecords: 6, reader });
     expect(await t.run()).toEqual({ ok: false, code: 'read_failed', source: 'issues', reason: 'paging_ignored' });
     expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(2);
-    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+    // AUD-1: the attempt is on record with its code, and nothing of what was asked or answered.
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.outcome, r.details])).toEqual([['error', { code: 'read_failed', source: 'issues', reason: 'paging_ignored' }]]);
+  });
+
+  const viewed = (t: { audit: InMemoryAuditLog }) => t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.actor, r.subject, r.outcome, r.details]);
+
+  it('RPT-5 AUD-1 a view refused for a source writes one report.viewed row with policy_denied and the source', async () => {
+    const t = await setup({ onlyOpen: true, input: { state: 'closed' } });
+    expect(await t.run()).toMatchObject({ ok: false, code: 'policy_denied', source: 'issues' });
+    expect(viewed(t)).toEqual([['alice', 'release.status', 'error', { code: 'policy_denied', source: 'issues', reason: 'out_of_scope' }]]);
+  });
+
+  it('RPT-5 AUD-1 a view with invalid_arguments or over a source limit writes its row, without the input', async () => {
+    const invalid = await setup({ input: { state: 'x'.repeat(21) } });
+    await invalid.run();
+    expect(viewed(invalid)).toEqual([['alice', 'release.status', 'error', { code: 'invalid_arguments', source: 'issues' }]]);
+    expect(JSON.stringify(invalid.audit.events.filter((r) => r.action === 'report.viewed'))).not.toContain('xxxx');
+    const limited = await setup({ callsPerMinute: 2 });
+    await limited.run();
+    expect(viewed(limited)).toEqual([['alice', 'release.status', 'error', { code: 'rate_limited', source: 'labels' }]]);
+  });
+
+  it('RPT-5 SEC-10 a view over the viewer\'s own report limit writes no report.viewed row: the limit is not an audit flood', async () => {
+    const t = await setup({ reportsPerMinute: 1 });
+    await t.run();
+    expect(await t.run()).toMatchObject({ ok: false, code: 'rate_limited' });
+    expect(viewed(t).map((row) => row[2])).toEqual(['ok']);
+  });
+
+  it('RPT-5 AUD-1 a reader that throws is answered unavailable, with a row that names the error class only', async () => {
+    const reader = tracker(3, () => {
+      throw new TypeError(`cannot read ${MARKER}`);
+    });
+    const t = await setup({ reader });
+    expect(await t.run()).toEqual({ ok: false, code: 'unavailable' });
+    expect(viewed(t)).toEqual([['alice', 'release.status', 'error', { code: 'unavailable', error: 'TypeError' }]]);
+    expect(JSON.stringify(t.audit.events)).not.toContain(MARKER);
+  });
+
+  it('RPT-5 AUD-1 an audit log that is down on report.viewed is answered unavailable: what cannot be audited is not shown', async () => {
+    const t = await setup();
+    const append = t.audit.append.bind(t.audit);
+    t.audit.append = (event) => (event.action === 'report.viewed' ? Promise.reject(new Error('audit down')) : append(event));
+    expect(await t.run()).toEqual({ ok: false, code: 'unavailable' });
+  });
+
+  it('RPT-5 a view without an input that a where names is refused invalid_arguments before anything is read, not answered with zero', async () => {
+    const t = await setup({ whereKind: true });
+    expect(await t.run()).toEqual({ ok: false, code: 'invalid_arguments' });
+    expect(t.reader.calls).toEqual([]);
+    const given = await setup({ whereKind: true, input: { state: 'open', kind: 'Issue 2' } });
+    const outcome = await given.run();
+    expect(outcome.ok ? outcome.result.blocks[4] : outcome).toEqual({ kind: 'stat', title: 'Of a kind', value: 1, complete: true });
   });
 
   it('RPT-4 a single answer whose total is more than what it holds is incomplete', async () => {
     const reader = tracker(0, (operationId) => (operationId === 'milestones.list' ? { ok: true, items: [{ id: 'm1' }, { id: 'm2' }], total: 200, truncated: false } : undefined));
     const outcome = await (await setup({ reader })).run();
     if (!outcome.ok) throw new Error(outcome.code);
-    expect(outcome.result.blocks[1]).toEqual({ kind: 'stat', title: 'Milestones', value: 2, complete: false });
+    expect(outcome.result.blocks[1]).toEqual({ kind: 'stat', title: 'Milestones', value: 2, complete: false, read: 2 });
     expect(outcome.result.complete).toBe(false);
   });
 
@@ -195,7 +247,7 @@ describe('RPT-5 running a report as its viewer', () => {
     const reader = tracker(0, (operationId, args) => (operationId === 'issues.search' ? { ok: true, items: issues(3).slice((Number(args.page) - 1) * 2, Number(args.page) * 2), total: 10, truncated: false } : undefined));
     const outcome = await (await setup({ reader })).run();
     if (!outcome.ok) throw new Error(outcome.code);
-    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: false });
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: false, read: 3 });
   });
 
   it('RPT-4 a total equal to what was read leaves the source complete', async () => {
@@ -211,7 +263,7 @@ describe('RPT-5 running a report as its viewer', () => {
     const outcome = await t.run();
     if (!outcome.ok) throw new Error(outcome.code);
     expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(100);
-    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 100, complete: false });
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 100, complete: false, read: 100 });
   });
 
   it('RPT-5 SEC-10 a user may view reports_user_per_minute reports a minute; the next is rate limited before any decision or read', async () => {
@@ -235,21 +287,21 @@ describe('RPT-5 running a report as its viewer', () => {
     const t = await setup({ denyTitle: true });
     expect(await t.run()).toEqual({ ok: false, code: 'policy_denied', source: 'issues', reason: 'denied_field' });
     expect(t.reader.calls).toEqual([]);
-    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed' && r.outcome === 'ok')).toEqual([]);
   });
 
   it('RPT-5 a page the upstream cut short makes the source incomplete', async () => {
     const reader = tracker(0, (operationId) => (operationId === 'milestones.list' ? { ok: true, items: [{ id: 'm1' }], truncated: true } : undefined));
     const outcome = await (await setup({ reader })).run();
     if (!outcome.ok) throw new Error(outcome.code);
-    expect(outcome.result.blocks[1]).toEqual({ kind: 'stat', title: 'Milestones', value: 1, complete: false });
+    expect(outcome.result.blocks[1]).toEqual({ kind: 'stat', title: 'Milestones', value: 1, complete: false, read: 1 });
   });
 
   it('RPT-5 POL-2 SEC-1 a source the viewer may not read with these arguments denies the whole report, before anything is read', async () => {
     const t = await setup({ onlyOpen: true, input: { state: 'closed' } });
     expect(await t.run()).toEqual({ ok: false, code: 'policy_denied', source: 'issues', reason: 'out_of_scope' });
     expect(t.reader.calls).toEqual([]);
-    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed' && r.outcome === 'ok')).toEqual([]);
     expect(t.audit.events.filter((r) => r.action === 'policy.decision').map((r) => r.outcome)).toEqual(['denied']);
   });
 
@@ -275,7 +327,8 @@ describe('RPT-5 running a report as its viewer', () => {
     const reader = tracker(3, (operationId) => (operationId === 'milestones.list' ? { ok: false, code: 'upstream_error' } : undefined));
     const t = await setup({ reader });
     expect(await t.run()).toEqual({ ok: false, code: 'read_failed', source: 'milestones', reason: 'upstream_error' });
-    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+    // AUD-1: the attempt is on record with its code, and nothing of what was asked or answered.
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.outcome, r.details])).toEqual([['error', { code: 'read_failed', source: 'milestones', reason: 'upstream_error' }]]);
   });
 
   it('RPT-5 a rate counter that is down fails the report as unavailable', async () => {

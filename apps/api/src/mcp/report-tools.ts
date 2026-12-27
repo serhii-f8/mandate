@@ -36,11 +36,11 @@ export function reportPageLink(publicUrl: URL, reportId: string): string {
   return new URL(`/app/reports/${encodeURIComponent(reportId)}`, publicUrl).href;
 }
 
-const PARTIAL = 'first records only';
+const partial = (block: ReportBlockResult): string => (block.read === undefined ? 'first records only' : `first ${String(block.read)} records only`);
 
 function blockLines(block: ReportBlockResult): string[] {
   const notes = (...more: (string | undefined)[]): string => {
-    const all = [block.complete ? undefined : PARTIAL, ...more].filter((note): note is string => note !== undefined);
+    const all = [block.complete ? undefined : partial(block), ...more].filter((note): note is string => note !== undefined);
     return all.length === 0 ? '' : ` (${all.join('; ')})`;
   };
   if (block.kind === 'stat') return [`${block.title}: ${String(block.value)}${notes(block.skipped === undefined ? undefined : `${String(block.skipped)} without a number left out`)}`];
@@ -75,6 +75,7 @@ export function reportFailedAnswer(outcome: Extract<RunReportOutcome, { readonly
     case 'read_failed':
       return answer(`reading source ${outcome.source} failed (${outcome.reason})`, { reason: outcome.code, source: outcome.source, detail: outcome.reason });
     case 'invalid_arguments':
+      if (outcome.source === undefined) return answer('an input that a part of the report filters by was not given', { reason: outcome.code });
       return answer(`the input makes invalid arguments for source ${outcome.source}`, { reason: outcome.code, source: outcome.source });
     case 'rate_limited': {
       const seconds = Math.max(1, Math.ceil(outcome.retryAfterMs / 1000));

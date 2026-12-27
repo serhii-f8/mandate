@@ -15,12 +15,13 @@ export interface ReportSourceData {
   readonly complete: boolean;
 }
 
+/** `read` (RPT-4): on a block that is not complete, the number of records its source read. */
 export type ReportBlockResult =
   /** `skipped`: records whose field was not a number, left out of a sum. */
-  | { readonly kind: 'stat'; readonly title: string; readonly value: number; readonly complete: boolean; readonly skipped?: number }
+  | { readonly kind: 'stat'; readonly title: string; readonly value: number; readonly complete: boolean; readonly skipped?: number; readonly read?: number }
   /** `other`: the records under the values that are not among the shown bars. */
-  | { readonly kind: 'bars'; readonly title: string; readonly bars: readonly { readonly label: string; readonly value: number }[]; readonly other?: number; readonly complete: boolean }
-  | { readonly kind: 'table'; readonly title: string; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[]; readonly total: number; readonly shown: number; readonly complete: boolean };
+  | { readonly kind: 'bars'; readonly title: string; readonly bars: readonly { readonly label: string; readonly value: number }[]; readonly other?: number; readonly complete: boolean; readonly read?: number }
+  | { readonly kind: 'table'; readonly title: string; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[]; readonly total: number; readonly shown: number; readonly complete: boolean; readonly read?: number };
 
 export interface ReportResult {
   readonly id: string;
@@ -89,13 +90,30 @@ function bars(items: readonly Readonly<Record<string, unknown>>[], field: string
   return { bars: shown, ...(other === 0 ? {} : { other }) };
 }
 
+/** The inputs the `where` clauses of a report compare with (RPT-5): a view must give each. */
+export function reportWhereInputs(definition: ReportDefinition): readonly string[] {
+  const inputs = new Set<string>();
+  const add = (operand: ProcessReference | { readonly value: unknown }): void => {
+    if ('input' in operand) inputs.add(operand.input);
+  };
+  for (const block of definition.blocks) {
+    for (const predicate of block.where) {
+      if ('present' in predicate) add(predicate.present);
+      else if ('absent' in predicate) add(predicate.absent);
+      else if ('in' in predicate) add(predicate.in);
+      else predicate.equals.forEach(add);
+    }
+  }
+  return [...inputs];
+}
+
 export function computeReport(definition: ReportDefinition, sources: ReadonlyMap<string, ReportSourceData>, input: Readonly<Record<string, unknown>>): ReportResult {
   const blocks = definition.blocks.map((block): ReportBlockResult => {
     const data = sources.get(block.source);
     // Never a zero for what was not read.
     if (data === undefined) throw new Error(`source ${block.source} was not read`);
     const items = matching(block, data, input);
-    const head = { title: block.title, complete: data.complete };
+    const head = { title: block.title, complete: data.complete, ...(data.complete ? {} : { read: data.items.length }) };
     if (block.kind === 'bars') return { kind: 'bars', ...head, ...bars(items, block.countBy) };
     if (block.kind === 'table') {
       const rows = items.slice(0, MAX_REPORT_ROWS).map((item) => block.columns.map((column) => text(item[column], '')));

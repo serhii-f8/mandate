@@ -56,7 +56,7 @@ describe('ReportView', () => {
         report={report({
           complete: false,
           blocks: [
-            { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2 },
+            { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2, read: 5000 },
             { kind: 'bars', title: 'By state', complete: true, bars: [{ label: 'open', value: 8 }], other: 3 },
             { kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 700, shown: 1 },
           ],
@@ -65,7 +65,8 @@ describe('ReportView', () => {
     );
     expect(screen.getByRole('status').textContent).toBe('Incomplete: at least one part is computed over the first records only.');
     const stat = screen.getByRole('region', { name: 'Points' });
-    expect(within(stat).getByText('First records only.')).toBeTruthy();
+    // RPT-4: the size of the part, so a reader can tell 100 records from 5000.
+    expect(within(stat).getByText('First 5,000 records only.')).toBeTruthy();
     expect(within(stat).getByText('2 records without a number were left out.')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'By state' })).getByText('Other values: 3')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Open' })).getByText('Showing 1 of 700 rows.')).toBeTruthy();

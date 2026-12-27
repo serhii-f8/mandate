@@ -70,9 +70,9 @@ const RESULT: ReportResult = {
   complete: false,
   blocks: [
     { kind: 'stat', title: 'Issues', value: 12, complete: true },
-    { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2 },
+    { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2, read: 5000 },
     { kind: 'bars', title: 'By state', complete: true, bars: [{ label: 'open', value: 8 }, { label: 'closed', value: 4 }], other: 3 },
-    { kind: 'table', title: 'Open', complete: false, columns: ['id', 'title'], rows: [['1', 'Crash'], ['2', 'Typo']], total: 700, shown: 2 },
+    { kind: 'table', title: 'Open', complete: false, columns: ['id', 'title'], rows: [['1', 'Crash'], ['2', 'Typo']], total: 700, shown: 2, read: 5000 },
   ],
 };
 
@@ -179,9 +179,9 @@ describe('RPT-6 calling a report', () => {
       [
         'Release status (incomplete: at least one part is over the first records only)',
         'Issues: 12',
-        'Points: 30 (first records only; 2 without a number left out)',
+        'Points: 30 (first 5000 records only; 2 without a number left out)',
         'By state: open 8, closed 4, others 3',
-        'Open (first records only; 2 of 700 rows):',
+        'Open (first 5000 records only; 2 of 700 rows):',
         'id | title',
         '1 | Crash',
         '2 | Typo',
@@ -209,6 +209,7 @@ describe('RPT-6 calling a report', () => {
     ['a denied source', { ok: false, code: 'policy_denied', source: 'issues', reason: 'out_of_scope' }, 'The report was not computed: reading source issues is denied by policy (out_of_scope). Nothing is shown.', { reason: 'policy_denied', source: 'issues', detail: 'out_of_scope' }],
     ['a failed read', { ok: false, code: 'read_failed', source: 'issues', reason: 'upstream_error' }, 'The report was not computed: reading source issues failed (upstream_error). Nothing is shown.', { reason: 'read_failed', source: 'issues', detail: 'upstream_error' }],
     ['arguments a source refuses', { ok: false, code: 'invalid_arguments', source: 'issues' }, 'The report was not computed: the input makes invalid arguments for source issues. Nothing is shown.', { reason: 'invalid_arguments', source: 'issues' }],
+    ['an input a filter compares with that was not given', { ok: false, code: 'invalid_arguments' }, 'The report was not computed: an input that a part of the report filters by was not given. Nothing is shown.', { reason: 'invalid_arguments' }],
     ['the rate limit', { ok: false, code: 'rate_limited', source: 'issues', retryAfterMs: 30_000 }, 'The report was not computed: the call rate limit was reached. Try again in 30 seconds. Nothing is shown.', { reason: 'rate_limited', retry_after_seconds: 30 }],
     ['an unavailable service', { ok: false, code: 'unavailable' }, 'The report was not computed: the service is unavailable. Try again later. Nothing is shown.', { reason: 'unavailable' }],
   ])('RPT-5 %s answers the whole report as an error with its code and nothing partial', async (_name, outcome, message, structured) => {

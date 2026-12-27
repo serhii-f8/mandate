@@ -115,7 +115,8 @@ describe('RPT-4 a report over part of a source says so', () => {
       {},
     );
     expect(result.complete).toBe(false);
-    expect(result.blocks).toEqual([{ kind: 'stat', title: 'T', value: 2, complete: false }, { kind: 'stat', title: 'T', value: 0, complete: true }]);
+    // RPT-4: a block over part of its source says how many records that part is.
+    expect(result.blocks).toEqual([{ kind: 'stat', title: 'T', value: 2, complete: false, read: 2 }, { kind: 'stat', title: 'T', value: 0, complete: true }]);
   });
 
   it('RPT-4 a block whose source was not read fails the computation: nothing is shown as zero', () => {

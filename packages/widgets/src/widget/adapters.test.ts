@@ -362,7 +362,7 @@ describe('parseReportTrigger', () => {
     complete: false,
     blocks: [
       { kind: 'stat', title: 'Issues', value: 12, complete: true },
-      { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2 },
+      { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2, read: 5000 },
       { kind: 'bars', title: 'By state', complete: true, bars: [{ label: 'open', value: 8 }], other: 3 },
       { kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 1, shown: 1 },
     ],
