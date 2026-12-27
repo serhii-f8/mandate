@@ -1,0 +1,23 @@
+version: 1
+roles:
+  - id: content_manager
+    limits: { calls_per_minute: 30 }
+    grants:
+      - { operation: shop.search_products, id: search, scope: { brand: [acme, globex, bigco] } }
+    reports: [catalog.brand_overview]
+  # Lists the report without a grant for what its source reads.
+  - id: onlooker
+    grants: []
+    reports: [catalog.brand_overview]
+  # May read the products with the tool, but is not listed the report.
+  - id: developer
+    grants:
+      - { operation: shop.search_products, id: search }
+  - id: auditor
+    grants: []
+    view_audit: true
+role_mapping:
+  - { group: auditors, roles: [auditor] }
+  - { group: content, roles: [content_manager] }
+  - { group: onlookers, roles: [onlooker] }
+  - { group: developers, roles: [developer] }

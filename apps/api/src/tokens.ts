@@ -25,6 +25,8 @@ export const PAGE_CHECKS = Symbol('PageChecks');
 export const PAGE_SESSIONS = Symbol('SessionService');
 /** The shared rate counter of the pipeline (POL-4) and the endpoint limiter (SEC-10). */
 export const PROCESS_RUNS = Symbol('ProcessRuns');
+/** RPT-5: computes a report as its viewer; the tool and the page use the same one. */
+export const REPORT_RUNNER = Symbol('ReportRunner');
 export const PROCESS_RUN_REPOSITORY = Symbol('ProcessRunRepository');
 export const RATE_COUNTER = Symbol('RateCounter');
 /** The endpoint limiter of `/mcp` and the page login routes (SEC-10). */

@@ -79,6 +79,7 @@ import {
   PAGE_SESSIONS,
   PIN_MONITOR,
   PROCESS_RUNS,
+  REPORT_RUNNER,
   PROCESS_RUN_REPOSITORY,
   RATE_COUNTER,
   RATE_LIMITER,
@@ -93,7 +94,7 @@ import { createApiTemporalClient } from './temporal-client.js';
 import type { ApiTelemetry } from './telemetry.js';
 import { ConnectionTestService } from './upstream/connection-test.js';
 import { operationInvokers, type OperationInvokersBase } from './upstream/operation-router.js';
-import { assertFullyChecked, PinMonitor, vaultToolLister, type UpstreamToolView } from '@mandate/upstream';
+import { assertFullyChecked, createUpstreamReader, PinMonitor, runReport, vaultToolLister, type RunReportInput, type RunReportOutcome, type UpstreamToolView } from '@mandate/upstream';
 import { PageAccessGuard, type PageChecks } from './web/access.js';
 import { AuthController, SessionController } from './web/auth.controller.js';
 import { ConnectionsController } from './web/connections.controller.js';
@@ -136,6 +137,11 @@ export interface AppOverrides {
   readonly wallClock?: () => Date;
   /** Runs after the api's own resources closed; `main.ts` stops the configuration sync and its database here. */
   readonly onShutdown?: () => Promise<void>;
+}
+
+/** RPT-5: computes a report as its viewer. */
+export interface ReportRunner {
+  run(input: RunReportInput): Promise<RunReportOutcome>;
 }
 
 interface UpstreamIo {
@@ -370,6 +376,33 @@ class AppModule {
           },
         },
         {
+          // RPT-5: a report reads as its viewer through the adapter the tools use; nothing it reads is stored.
+          provide: REPORT_RUNNER,
+          inject: [AUDIT_LOG, CREDENTIAL_VAULT, RATE_COUNTER],
+          useFactory: (audit: AuditLog, vault: CredentialVault, rateCounter: RateCounter): ReportRunner => ({
+            run: (input) =>
+              runReport(
+                {
+                  audit,
+                  rateCounter,
+                  readerFor: (current, correlationId) =>
+                    createUpstreamReader({
+                      configuration: current,
+                      vault,
+                      adapter,
+                      correlationId,
+                      log: (record) => {
+                        logger.info(record, 'upstream call completed');
+                      },
+                    }),
+                  newId: randomUUID,
+                  now: wallClock,
+                },
+                input,
+              ),
+          }),
+        },
+        {
           // Read once at start; a missing or empty bundle is warned about and left out (MCP-5, MCP-6).
           provide: WIDGET_BUNDLES,
           useFactory: (): Promise<WidgetBundles> =>
@@ -398,7 +431,7 @@ class AppModule {
         },
         {
           provide: MCP_HANDLER,
-          inject: [AUDIT_LOG, CREDENTIAL_VAULT, DATABASE, CHANGESET_REPOSITORY, CHANGESET_EXECUTOR, APPROVAL_SERVICE, WORKFLOW_STARTER, WIDGET_BUNDLES, PIN_MONITOR, RATE_COUNTER, FILE_STORE, PROCESS_RUNS],
+          inject: [AUDIT_LOG, CREDENTIAL_VAULT, DATABASE, CHANGESET_REPOSITORY, CHANGESET_EXECUTOR, APPROVAL_SERVICE, WORKFLOW_STARTER, WIDGET_BUNDLES, PIN_MONITOR, RATE_COUNTER, FILE_STORE, PROCESS_RUNS, REPORT_RUNNER],
           useFactory: (
             audit: AuditLog,
             vault: CredentialVault,
@@ -412,6 +445,7 @@ class AppModule {
             rateCounter: RateCounter,
             fileStore: FileStore,
             processRuns: ProcessRuns | null,
+            reports: ReportRunner,
           ) => {
             // One task store for the write path that creates tasks and the handlers that read them.
             const tasks = overrides.tasks ?? new PostgresTaskRepository(database.db);
@@ -464,6 +498,7 @@ class AppModule {
                   telemetry: pipelineTelemetry,
                   ...(upstreamTools === undefined ? {} : { upstreamTools }),
                   ...(processRuns === null ? {} : { processes: processRuns }),
+                  reports,
                 },
                 {
                   tasks,

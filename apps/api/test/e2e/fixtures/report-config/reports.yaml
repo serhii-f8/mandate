@@ -1,0 +1,16 @@
+version: 1
+reports:
+  - id: catalog.brand_overview
+    title: Brand overview
+    description: The products of a brand by status.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [brand]
+      properties: { brand: { type: string, maxLength: 50 } }
+    sources:
+      - { id: products, call: shop.search_products, args: { brand: { input: brand }, fields: [sku, status, name] }, max_records: 4 }
+    blocks:
+      - stat: { title: Products, source: products, count: true }
+      - bars: { title: By status, source: products, count_by: status }
+      - table: { title: Drafts, source: products, where: [{ equals: [{ record: status }, { value: draft }] }], columns: [sku, name] }
