@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = [
   'trigger.fired',
   'trigger.skipped',
   'trigger.refused',
+  /** RPT-5: a report was computed and shown. */
+  'report.viewed',
   /** CS-10: once per staged file; the file ID, size and media type, never the name or content. */
   'file.staged',
   /** CS-10: once per purge run that removed content; the count only. */

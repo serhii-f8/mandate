@@ -24,4 +24,5 @@ export * from './call/index.js';
 export { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError, readStep, type StepAdvancer, type StepAdvancerDeps } from './process/advance-step.js';
 export { expireIdleRuns, type ExpireRunsDeps } from './process/expire-runs.js';
 export { fireTrigger, type FireOutcome, type FireTriggerDeps } from './process/fire-trigger.js';
+export { runReport, type RunReportDeps, type RunReportInput, type RunReportOutcome } from './report/run-report.js';
 export { startRun, type StartedRun, type StartRunDeps, type StartRunInput } from './process/start-run.js';
