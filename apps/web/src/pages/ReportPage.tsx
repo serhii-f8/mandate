@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type SyntheticEvent } from 'react';
-import { ReportView, type ReportViewModel } from '@mandate/widgets';
+import { ReportView, type ReportDownload, type ReportViewModel } from '@mandate/widgets';
 import { createApi, NotFound, toLogin, Unauthenticated, type ReportDescription, type ReportOutcome } from '../api.js';
 import { reportPath } from '../routes.js';
 
@@ -52,8 +52,20 @@ function inputOf(fields: readonly Field[], values: Readonly<Record<string, strin
   return { ok: true, input };
 }
 
+/** Hands a file to the browser to save under `name`. */
+function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const NO_FILE = 'The file could not be made now. Try again later.';
+
 /** RPT-5: why a report was not computed, in words. Codes only: the api sends no upstream text. */
-function refusalText(outcome: Extract<ReportOutcome, { ok: false }>): string {
+function refusalText(outcome: Extract<ReportOutcome, { ok: false }>, unavailable = 'The report could not be computed now. Try again later.'): string {
   const where = outcome.source === undefined ? '' : ` (${outcome.source}${outcome.detail === undefined ? '' : `: ${outcome.detail}`})`;
   switch (outcome.error) {
     case 'policy_denied':
@@ -66,30 +78,34 @@ function refusalText(outcome: Extract<ReportOutcome, { ok: false }>): string {
     case 'rate_limited':
       return outcome.retryAfterSeconds === undefined ? 'Too many requests. Try again later.' : `Too many requests. Try again in ${String(outcome.retryAfterSeconds)} seconds.`;
     default:
-      return 'The report could not be computed now. Try again later.';
+      return unavailable;
   }
 }
 
 type Loaded = { kind: 'loading' } | { kind: 'error' } | { kind: 'not_found' } | { kind: 'ready'; report: ReportDescription; csrfToken: string };
-type Shown = { kind: 'none' } | { kind: 'computing' } | { kind: 'report'; model: ReportViewModel } | { kind: 'refused'; message: string };
+/** `input`: what the report on the page was computed with; a download is of that, not of what the form holds now. */
+type Shown = { kind: 'none' } | { kind: 'computing' } | { kind: 'report'; model: ReportViewModel; input: Record<string, unknown> } | { kind: 'refused'; message: string };
 
 /**
  * Container of `/app/reports/:id` (UI-9): a form for the report's input and the computed report.
  * The input is posted, never put in the address (SEC-3). The page shows what the api computed and
- * decides nothing; a refusal shows a sentence and no part of a report.
+ * decides nothing; a refusal shows a sentence and no part of a report. A table can be downloaded
+ * as CSV (RPT-8): the api computes it again and sends every row; `save` hands the file over.
  */
-export function ReportPage({ id }: { id: string }): ReactElement {
+export function ReportPage({ id, save = saveFile }: { id: string; save?: (blob: Blob, name: string) => void }): ReactElement {
   const api = useMemo(() => createApi(), []);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [shown, setShown] = useState<Shown>({ kind: 'none' });
+  const [download, setDownload] = useState<ReportDownload | undefined>(undefined);
 
   const compute = useCallback(
     (csrfToken: string, input: Record<string, unknown>): void => {
       setShown({ kind: 'computing' });
+      setDownload(undefined);
       api.reportResult(csrfToken, id, input).then(
         (outcome) => {
-          setShown(outcome.ok ? { kind: 'report', model: outcome.report } : { kind: 'refused', message: refusalText(outcome) });
+          setShown(outcome.ok ? { kind: 'report', model: outcome.report, input } : { kind: 'refused', message: refusalText(outcome) });
         },
         (error: unknown) => {
           if (error instanceof Unauthenticated) void toLogin(reportPath(id), false);
@@ -130,6 +146,23 @@ export function ReportPage({ id }: { id: string }): ReactElement {
     const read = inputOf(fields, values);
     if (read.ok) compute(csrfToken, read.input);
     else setShown({ kind: 'refused', message: read.message });
+  };
+  const fetchFile = (input: Record<string, unknown>, block: number): void => {
+    setDownload({ block, state: 'busy' });
+    api.reportExport(csrfToken, id, input, block).then(
+      (outcome) => {
+        if (!outcome.ok) {
+          setDownload({ block, state: 'failed', message: refusalText(outcome, NO_FILE) });
+          return;
+        }
+        save(outcome.blob, outcome.name);
+        setDownload(outcome.complete ? undefined : { block, state: 'partial', message: 'The file holds the first records only: its last line says how many were read.' });
+      },
+      (error: unknown) => {
+        if (error instanceof Unauthenticated) void toLogin(reportPath(id), false);
+        else setDownload({ block, state: 'failed', message: NO_FILE });
+      },
+    );
   };
   const set = (name: string, value: string | boolean): void => {
     setValues((old) => ({ ...old, [name]: value }));
@@ -184,7 +217,15 @@ export function ReportPage({ id }: { id: string }): ReactElement {
       )}
       {shown.kind === 'computing' ? <p>Computing…</p> : null}
       {shown.kind === 'refused' ? <p role="alert">{shown.message}</p> : null}
-      {shown.kind === 'report' ? <ReportView report={shown.model} /> : null}
+      {shown.kind === 'report' ? (
+        <ReportView
+          report={shown.model}
+          onDownload={(block) => {
+            fetchFile(shown.input, block);
+          }}
+          {...(download === undefined ? {} : { download })}
+        />
+      ) : null}
     </>
   );
 }

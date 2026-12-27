@@ -99,6 +99,8 @@ export interface ReportDescription {
 
 /** UI-9, RPT-5: a computed report, or the code of why it was not computed. Never part of a report. */
 export type ReportOutcome = { ok: true; report: ReportViewModel } | { ok: false; error: string; source?: string; detail?: string; retryAfterSeconds?: number };
+/** RPT-8: a table of a report as a file, or the code of why there is none. `complete` is false when its source was cut. */
+export type ReportFileOutcome = { ok: true; blob: Blob; name: string; complete: boolean } | Extract<ReportOutcome, { ok: false }>;
 
 export interface AuditPage {
   events: AuditEventModel[];
@@ -309,6 +311,31 @@ export function createApi(fetcher: typeof fetch = (input, init) => fetch(input, 
         error: typeof answer.error === 'string' ? answer.error : `http_${String(response.status)}`,
         ...(typeof answer.source === 'string' ? { source: answer.source } : {}),
         ...(typeof answer.detail === 'string' ? { detail: answer.detail } : {}),
+        ...(Number.isFinite(retry) && retry > 0 ? { retryAfterSeconds: retry } : {}),
+      };
+    },
+    /** RPT-8: one table as CSV. The input goes in the body (SEC-3); a refusal is JSON with a code and never a file. */
+    async reportExport(csrfToken: string, id: string, input: Record<string, unknown>, block: number): Promise<ReportFileOutcome> {
+      const response = await fetcher(`/api/v1/reports/${encodeURIComponent(id)}/export`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+        body: JSON.stringify({ input, block }),
+      });
+      if (response.status === 401) throw new Unauthenticated();
+      if (response.ok) {
+        // The name the server gave, when it is a plain file name; else one made of the report and the block.
+        const named = /filename="([A-Za-z0-9_.-]{1,120})"/.exec(response.headers.get('content-disposition') ?? '')?.[1];
+        return { ok: true, blob: await response.blob(), name: named ?? `${id}-${String(block + 1)}.csv`, complete: response.headers.get('mandate-report-complete') !== 'false' };
+      }
+      const answer: unknown = await response.json().catch(() => ({}));
+      const body = typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
+      const retry = Number(response.headers.get('retry-after'));
+      return {
+        ok: false,
+        error: typeof body.error === 'string' ? body.error : `http_${String(response.status)}`,
+        ...(typeof body.source === 'string' ? { source: body.source } : {}),
+        ...(typeof body.detail === 'string' ? { detail: body.detail } : {}),
         ...(Number.isFinite(retry) && retry > 0 ? { retryAfterSeconds: retry } : {}),
       };
     },

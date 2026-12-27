@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReportView, type ReportViewModel } from './ReportView.js';
 
 afterEach(cleanup);
@@ -77,5 +77,58 @@ describe('ReportView', () => {
     expect(within(screen.getByRole('region', { name: 'By state' })).getByText('No records.')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Open' })).getByText('No records.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('ReportView: an average and a download', () => {
+  it('RPT-3 an average says over how many records it is, and how many had no number', () => {
+    render(<ReportView report={report({ blocks: [{ kind: 'stat', title: 'Time to approval', value: 61.5, counted: 2, skipped: 1, complete: true }] })} />);
+    const stat = screen.getByRole('region', { name: 'Time to approval' });
+    expect(within(stat).getByText('61.5')).toBeTruthy();
+    expect(within(stat).getByText('Average over 2 of 3 records; 1 without a number was left out.')).toBeTruthy();
+  });
+
+  it('RPT-3 an average over every record says so in fewer words, and one over none is no number, never a zero', () => {
+    render(
+      <ReportView
+        report={report({
+          blocks: [
+            { kind: 'stat', title: 'Whole', value: 4, counted: 3, complete: true },
+            { kind: 'stat', title: 'Nothing', value: 0, counted: 0, skipped: 2, complete: true },
+          ],
+        })}
+      />,
+    );
+    expect(within(screen.getByRole('region', { name: 'Whole' })).getByText('Average over 3 records.')).toBeTruthy();
+    const nothing = screen.getByRole('region', { name: 'Nothing' });
+    expect(within(nothing).getByText('No number')).toBeTruthy();
+    expect(within(nothing).queryByText('0')).toBeNull();
+    expect(within(nothing).getByText('None of 2 records has a number to average.')).toBeTruthy();
+  });
+
+  it('RPT-8 UI-9 a table with rows offers its download where the host gives one, and names the block; a widget gives none', () => {
+    const onDownload = vi.fn();
+    const blocks: ReportViewModel['blocks'] = [
+      { kind: 'stat', title: 'Issues', value: 12, complete: true },
+      { kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 1, shown: 1 },
+      { kind: 'table', title: 'Empty', complete: true, columns: ['id'], rows: [], total: 0, shown: 0 },
+    ];
+    const { unmount } = render(<ReportView report={report({ blocks })} onDownload={onDownload} />);
+    const buttons = screen.getAllByRole('button', { name: 'Download CSV' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(within(screen.getByRole('region', { name: 'Open' })).getByRole('button', { name: 'Download CSV' }));
+    expect(onDownload).toHaveBeenCalledExactlyOnceWith(1);
+    unmount();
+    render(<ReportView report={report({ blocks })} />);
+    expect(screen.queryByRole('button', { name: 'Download CSV' })).toBeNull();
+  });
+
+  it('RPT-8 a download in progress cannot be started twice, and one that failed says so beside its table', () => {
+    const blocks: ReportViewModel['blocks'] = [{ kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 1, shown: 1 }];
+    const { rerender } = render(<ReportView report={report({ blocks })} onDownload={vi.fn()} download={{ block: 0, state: 'busy' }} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download CSV' }).disabled).toBe(true);
+    rerender(<ReportView report={report({ blocks })} onDownload={vi.fn()} download={{ block: 0, state: 'failed', message: 'The file could not be made now. Try again later.' }} />);
+    expect(within(screen.getByRole('region', { name: 'Open' })).getByRole('alert').textContent).toBe('The file could not be made now. Try again later.');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download CSV' }).disabled).toBe(false);
   });
 });

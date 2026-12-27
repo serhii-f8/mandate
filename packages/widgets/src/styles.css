@@ -450,6 +450,9 @@
   font-size: 0.875em;
   margin: 6px 0 0;
 }
+.mandate .report-download {
+  margin: 8px 0 0;
+}
 .mandate ul.report-bars {
   list-style: none;
   padding: 0;

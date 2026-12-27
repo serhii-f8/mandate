@@ -145,3 +145,86 @@ describe('UI-9 the page of a report', () => {
     expect(await screen.findByText('Report not found.')).toBeTruthy();
   });
 });
+
+describe('RPT-8 UI-9 downloading a table from the report page', () => {
+  const TABLE_RESULT = {
+    report: {
+      id: 'release.status',
+      title: 'Release status',
+      complete: true,
+      blocks: [
+        { kind: 'stat', title: 'Issues', value: 12, complete: true },
+        { kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 1, shown: 1 },
+      ],
+    },
+  };
+
+  /** Answers the page, and the export with `file`. Records what was saved. */
+  function page(file: { status: number; body: string; headers?: Record<string, string> }) {
+    const calls: Call[] = [];
+    const saved: { name: string; text: Promise<string> }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        calls.push({ url, method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string>, ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {}) });
+        const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+        if (url === '/api/v1/session') return json(SESSION);
+        if (url.endsWith('/result')) return json(TABLE_RESULT);
+        if (url.endsWith('/export')) return Promise.resolve(new Response(file.body, { status: file.status, headers: file.headers ?? {} }));
+        return json(DESCRIBED);
+      }),
+    );
+    const save = (blob: Blob, name: string): void => {
+      saved.push({ name, text: blob.text() });
+    };
+    render(<ReportPage id="release.status" save={save} />);
+    return { calls, saved };
+  }
+  const show = async (): Promise<void> => {
+    fireEvent.change(await screen.findByLabelText('Milestone (required)'), { target: { value: 'v1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await screen.findByRole('region', { name: 'Open' });
+  };
+
+  it('RPT-8 SEC-8 Download CSV posts the input the report was computed with and the block, with the CSRF token, and saves the file under its name', async () => {
+    const t = page({ status: 200, body: '"id"\r\n"1"\r\n', headers: { 'content-disposition': 'attachment; filename="release.status-2.csv"', 'mandate-report-complete': 'true' } });
+    await show();
+    // The form is changed after the report was shown: the file is of what is on the page.
+    fireEvent.change(screen.getByLabelText('Milestone (required)'), { target: { value: 'v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await waitFor(() => {
+      expect(t.saved).toHaveLength(1);
+    });
+    const sent = t.calls.find((c) => c.url.endsWith('/export'));
+    expect(sent).toMatchObject({ url: '/api/v1/reports/release.status/export', method: 'POST', body: { input: { milestone: 'v1' }, block: 1 } });
+    expect(sent?.headers['x-csrf-token']).toBe('csrf-1');
+    expect(t.saved[0]?.name).toBe('release.status-2.csv');
+    expect(await t.saved[0]?.text).toBe('"id"\r\n"1"\r\n');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('RPT-8 RPT-4 a file over a source that was cut is saved and the page says that it is not whole', async () => {
+    const t = page({ status: 200, body: '"id"\r\n', headers: { 'mandate-report-complete': 'false' } });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The file holds the first records only: its last line says how many were read.');
+    // Without a name from the server, one made of the report and the block.
+    expect(t.saved[0]?.name).toBe('release.status-2.csv');
+  });
+
+  it.each([
+    [403, '{"error":"policy_denied","source":"issues","detail":"out_of_scope"}', 'Policy does not allow you to read what this report needs (issues: out_of_scope). Nothing is shown.'],
+    [429, '{"error":"rate_limited"}', 'Too many requests. Try again later.'],
+    [503, '{"error":"unavailable"}', 'The file could not be made now. Try again later.'],
+    [500, 'not json', 'The file could not be made now. Try again later.'],
+  ])('RPT-8 a download answered %i saves nothing and says why beside the table', async (status, body, message) => {
+    const t = page({ status, body });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect((await within(screen.getByRole('region', { name: 'Open' })).findByRole('alert')).textContent).toBe(message);
+    expect(t.saved).toEqual([]);
+    // The report stays on the page.
+    expect(within(screen.getByRole('region', { name: 'Issues' })).getByText('12')).toBeTruthy();
+  });
+});
