@@ -45,6 +45,9 @@ The rule is narrow on purpose:
 - `oneOf` and `allOf` are not read this way: a value that fits two alternatives of a `oneOf` is
   refused, and `allOf` narrows;
 - nothing under `not`, `if` or `oneOf` is read this way: there a wider schema accepts less;
+- nothing under `$defs` or `definitions` is read this way: a definition is used wherever a `$ref`
+  names it, which may be such a place, and the gate does not follow references;
+- nothing under `enum`, `const`, `default` or `examples` is read this way: those hold data;
 - a `.d.ts` report is not JSON and is compared as before.
 
 ## Consequences

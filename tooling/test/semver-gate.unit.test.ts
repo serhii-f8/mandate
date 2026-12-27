@@ -360,6 +360,23 @@ describe('NFR-18 ADR 0092 a schema that becomes the first of several alternative
     breaking(doc(call, { guard: { oneOf: [{ anyOf: [call, records] }, { type: 'null' }] } }), doc(call, { guard: { oneOf: [call, { type: 'null' }] } }));
   });
 
+  it('NFR-18 a definition that others refer to is not read so: where it is used may be a place where widening narrows', () => {
+    for (const key of ['$defs', 'definitions']) {
+      const old = text({ [key]: { source: call }, oneOf: [{ $ref: `#/${key}/source` }, { type: 'null' }], type: 'object' });
+      const next = text({ [key]: { source: { anyOf: [call, records] } }, oneOf: [{ $ref: `#/${key}/source` }, { type: 'null' }], type: 'object' });
+      expect(judge(old, next, '1.5.0', '1.6.0'), key).toMatchObject({ ok: false, kind: 'breaking' });
+    }
+  });
+
+  it('NFR-18 a value that is data, not a schema, is not read so', () => {
+    for (const key of ['default', 'const', 'examples', 'enum']) {
+      const value = (inner: unknown): unknown => (key === 'enum' || key === 'examples' ? [inner] : inner);
+      const old = doc(call, { preset: { [key]: value({ kind: 'a' }) } });
+      const next = doc(call, { preset: { [key]: value({ anyOf: [{ kind: 'a' }, { kind: 'b' }] }) } });
+      expect(judge(old, next, '1.5.0', '1.6.0'), key).toMatchObject({ ok: false, kind: 'breaking' });
+    }
+  });
+
   it('NFR-18 what was already a list of alternatives, and a report that is not JSON, are compared as before', () => {
     expect(judge(doc({ anyOf: [call] }), doc({ anyOf: [call, records] }), '1.5.0', '1.6.0')).toMatchObject({ ok: true, kind: 'additive' });
     expect(judge(doc({ anyOf: [call, records] }), doc({ anyOf: [call] }), '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });

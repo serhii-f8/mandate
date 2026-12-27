@@ -174,8 +174,12 @@ function isLoosenedRequired(entry, newFrames) {
   return parent !== undefined && newFrames.has(parent.path);
 }
 
-/** Keywords under which a wider schema accepts less, or may: nothing below them is read as widened. */
-const NARROWS_WHEN_WIDENED = new Set(['not', 'if', 'oneOf']);
+/**
+ * Keywords below which nothing is read as widened. Under `not`, `if` and `oneOf` a wider schema
+ * accepts less, or may. A definition is used wherever it is referred to, which may be such a
+ * place. The rest hold data, not a schema: an `anyOf` there is a value.
+ */
+const NARROWS_WHEN_WIDENED = new Set(['not', 'if', 'oneOf', '$defs', 'definitions', 'enum', 'const', 'default', 'examples']);
 
 /**
  * A JSON schema that becomes the first of several `anyOf` alternatives (NFR-18, ADR 0092): the node

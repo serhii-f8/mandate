@@ -68,7 +68,7 @@ the change as:
   end of a multi-line union type (every existing variant unchanged), a key removed from an existing
   `required` list (the key stays in `properties`; removing the property too, or the whole object, is
   breaking), a schema that becomes the first of several `anyOf` alternatives (the old schema, first
-  and no narrower, with `anyOf` the only key of its node and not under `not`, `if` or `oneOf`), a new
+  and no narrower, with `anyOf` the only key of its node and not under `not`, `if`, `oneOf` or a definition), a new
   property schema, a member added to a class, a new export;
 - **none** when the report did not move apart from its version.
 
