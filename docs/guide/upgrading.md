@@ -131,6 +131,18 @@ Each preset's README has the full list. `examples/processes`, `examples/reports`
 `examples/packages/issue-triage` are written to the profile and show the new form: a write no
 longer picks its targets itself, a read step does and the write takes its `id` values.
 
+Two migrations run on start: 0022 adds a stored column and two indexes to `process_run` (the
+table is rewritten once; it is small), and 0023 lets a row of `notification_outbox` belong to a
+process run. Both are safe beside running workflows and beside instances still on 1.5.0, with one
+limit: **upgrade every worker within the hour.** A 1.5.0 worker that picks up the notification of
+an ended run cannot render it, retries for about an hour and then marks it failed; a 1.6.0 worker
+that picks it up in between delivers it. Workers first, as always.
+
+A role with `notify.results` now also hears when a run of a process it lists ends, if the run's
+starter has the role. `list_process_runs` is a new built-in tool; an operation, process or report
+of yours with that name keeps it, the loader warns, and the built-in tool is not offered until it
+is renamed.
+
 A process read whose upstream answers the same page twice now stops the run `read_failed`
 (`paging_ignored`) at the second page; it used to read to the 5000-record limit. A page size
 larger than the operation's `response.max_items` loads with a warning.

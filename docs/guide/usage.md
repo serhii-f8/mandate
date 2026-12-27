@@ -143,9 +143,15 @@ Things to know when you run it:
 
 A [process](processes.md) is a declared sequence of steps; each write step is an ordinary
 change-set. The page of a run, `/app/processes/<run id>`, shows where it stands and follows it
-while it runs. A change-set that is a step of a run links to it.
+while it runs: a waiting step says until when. A change-set that is a step of a run links to it.
 
-![The page of a running process: two steps done, the third waiting for its time](images/process-run.png)
+![The page of a running process: two steps done, the third checking every two minutes until a stated time](images/process-run.png)
+
+**Processes** in the page header lists the runs you may look at, with the reason beside one that
+stopped, and the processes you can start. It is shown to those one of whose roles lists a process
+and to those who may view the audit log.
+
+![The list of process runs with their status, and the processes the viewer can start](images/processes.png)
 
 A [report](reports.md) is a read-only view computed when it is opened, as the person who opens it.
 **Reports** in the page header lists the ones a role of yours lists.

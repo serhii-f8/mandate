@@ -415,7 +415,7 @@ no scope value could match.
 | `manage_credentials` | list | none | Credential references, or `*` for all |
 | `view_audit` | boolean | `false` | Read the audit trail and export |
 | `notify.approval_requests` | list of notification IDs | `[]` | Told when an approval step of this role becomes current |
-| `notify.results` | list of notification IDs | `[]` | Told of results |
+| `notify.results` | list of notification IDs | `[]` | Told of results: of a change-set this role requested, and of a process run whose starter has this role when the role lists the process (see [processes](processes.md#be-told-when-a-run-ends)) |
 | `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
 | `reports` | list of report IDs | none | Since 1.5.0. The reports the role may see; each must be defined. Seeing one also needs a grant on every operation its sources read |
 

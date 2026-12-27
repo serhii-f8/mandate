@@ -130,10 +130,14 @@ belongs to, and the run's page (`/app/processes/<run id>`, linked from the chang
 steps with the change-set of each write. The page is for the starter and for those who may view the
 audit log.
 
-![The page of a running process: two steps done, the third waiting for its time](images/process-run.png)
+![The page of a running process: two steps done, the third checking every two minutes until a stated time](images/process-run.png)
 
 The mark beside a step says where it stands: done, skipped, the step the run stands at, stopped or
-not reached. While the run is running the page follows it; nothing has to be reloaded.
+not reached. While the run is running the page follows it; nothing has to be reloaded. A step the
+run waits at says what it waits for: `Waiting until …` for a wait for a time, and
+`Checks every 2 minutes, gives up …` for a wait for a condition. The line under the title says
+when the run last moved. `get_process_run` answers the same as `progressed_at` and, on the waiting
+step, `until` and `every_seconds`.
 
 When the change-set completes, the run goes on to its next step, and ends `completed` after the
 last one. A run that cannot go on ends `stopped` with one code:
@@ -151,6 +155,38 @@ last one. A run that cannot go on ends `stopped` with one code:
 | `expired` | No progress for `process_runs.expire_after_hours` (168 by default). A step that waits as declared is progress. |
 | `wait_timeout` | A `wait_until` step did not see its condition within `timeout_seconds`. |
 | `unconfirmed_write` | A run started by a trigger reached a write that needs no approval; nobody is there to confirm it. |
+
+### Find a run
+
+**Processes** in the page header (`/app/processes`) lists the runs you may look at, newest first:
+the ones you started and, of the runs a schedule started, those of a process one of your roles
+lists. Someone who may view the audit log sees every run and who started it. The links above the
+table narrow it to one status. Below it the page names the processes you can start, what each
+needs and the schedule that starts it; it starts nothing itself.
+
+![The list of process runs: one running, two stopped by a nightly schedule with the reason, one completed, one cancelled; below it the processes the viewer can start](images/processes.png)
+
+An AI client asks for the same list with `list_process_runs` (`status`, `limit` up to 50,
+`cursor`). The tool lists your runs and the scheduled runs of your processes, never every run.
+A row holds no input and nothing a step read.
+
+### Be told when a run ends
+
+A run that ends tells the `notify.results` channels of the roles of its starter that list the
+process: `Close a release: completed`, `Close a release: stopped (read_failed) at step open_issues`
+or `…: cancelled`, with a link to the run's page and nothing a step read. For a run a schedule
+started, that is the role of the trigger's service account, so that role is where the channel of
+the people who own the schedule belongs:
+
+```yaml
+roles:
+  - id: nightly_triage
+    processes: [triage.defer]
+    notify: { results: [ops-webhook] }
+```
+
+A notification about a change-set that is a step of a run begins with the process and the step's
+position (`Close a release, step 3 of 4.`). A start that was refused tells nobody.
 
 The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
 when it is waiting at a wait step; a change-set it already prepared stays the starter's, to cancel
