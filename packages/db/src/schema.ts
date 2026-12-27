@@ -334,6 +334,8 @@ export const changeSet = pgTable(
     index('change_set_status_awaiting_role_idx').on(t.status, t.awaitingRole),
     index('change_set_requester_status_idx').on(t.requester, t.status),
     index('change_set_requester_execution_started_at_idx').on(t.requester, t.executionStartedAt),
+    // RPT-7: the change-sets of a time window, by time.
+    index('change_set_created_at_idx').on(t.createdAt, t.id),
     check(
       'change_set_status_check',
       sql`${t.status} IN ('preparing', 'prepared', 'pending_approval', 'approved', 'executing', 'completed', 'completed_with_errors', 'failed', 'rejected', 'expired', 'cancelled', 'rolling_back', 'rolled_back')`,
@@ -479,6 +481,8 @@ export const approval = pgTable(
   },
   (t) => [
     unique('approval_changeset_round_step_key').on(t.changesetId, t.round, t.step),
+    // RPT-7: the decisions of a time window, by time.
+    index('approval_ts_idx').on(t.ts, t.id),
     check('approval_decision_check', sql`${t.decision} IN ('approved', 'rejected', 'returned')`),
     check('approval_channel_check', sql`${t.channel} IN ('page', 'widget')`),
     check('approval_comment_length_check', sql`char_length(${t.comment}) <= 2000`),

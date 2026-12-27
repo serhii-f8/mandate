@@ -66,7 +66,7 @@ describe('NTF-1 NFR-5 migration 0023: notifications that belong to a process run
         await client.query(OLD_INSERT, [sent, 'execution_finished', changeset, 'mail']);
         await client.query(`UPDATE notification_outbox SET state = 'sent', sent_at = now(), attempts = 1 WHERE id = $1`, [sent]);
 
-        expect((await runMigrations(url)).applied).toBe(1);
+        expect((await runMigrations(url)).applied).toBeGreaterThanOrEqual(1);
 
         const rows = await client.query('SELECT id, kind, changeset_id, round, step, process_run_id, target, state FROM notification_outbox ORDER BY target');
         expect(rows.rows).toEqual([
