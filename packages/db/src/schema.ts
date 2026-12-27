@@ -215,9 +215,17 @@ export const processRun = pgTable(
     trigger: text('trigger'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     progressedAt: timestamp('progressed_at', { withTimezone: true }).notNull(),
+    /**
+     * PRC-13: who started the run, for the list. Generated from `starter`, so a row an instance of
+     * an earlier version inserts has it too and nothing had to be filled in when it was added.
+     */
+    starterSubject: text('starter_subject').generatedAlwaysAs(sql`("starter" ->> 'subject')`),
   },
   (t) => [
     index('process_run_status_progressed_at_idx').on(t.status, t.progressedAt),
+    // PRC-13: "my runs, newest first" and "every run, newest first".
+    index('process_run_starter_created_idx').on(t.starterSubject, t.createdAt, t.id),
+    index('process_run_created_idx').on(t.createdAt, t.id),
     // TRG-3: "is a run of this trigger still running" on every firing.
     // At most one running run per trigger: two firings at once start one run.
     uniqueIndex('process_run_trigger_running_uq').on(t.trigger).where(sql`${t.trigger} IS NOT NULL AND ${t.status} = 'running'`),

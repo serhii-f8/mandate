@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
-import { TriggerRunExistsError, type AuditEventInput, type AuditLog, type ProcessRun, type ProcessRunRepository, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
+import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { TriggerRunExistsError, type AuditEventInput, type AuditLog, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { DrizzleAuditLog } from './audit-log.js';
 import type { Db, DbExecutor } from './client.js';
 import { guarded, isUniqueViolation } from './errors.js';
@@ -9,6 +9,7 @@ import { processRun, processRunStep } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_EXPIRED = 1000;
+const MAX_LISTED = 500;
 
 type RunRow = typeof processRun.$inferSelect;
 type StepRow = typeof processRunStep.$inferSelect;
@@ -103,6 +104,33 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
     return guarded('process run read', async () => {
       const [row] = await this.db.select().from(processRun).where(eq(processRun.id, id));
       return row === undefined ? undefined : toRun(row);
+    });
+  }
+
+  async list(filter: RunListFilter): Promise<readonly ProcessRun[]> {
+    const { visibleTo, before } = filter;
+    // A cursor that names no run is past every run, as an unknown ID is not found.
+    if (before !== undefined && (!UUID.test(before.id) || Number.isNaN(before.createdAt.getTime()))) return [];
+    const conditions: SQL[] = [];
+    if (!visibleTo.all) {
+      // `runVisibleTo` of core, as SQL: the starter, or a triggered run of a process the caller's roles list.
+      const mine = eq(processRun.starterSubject, visibleTo.subject);
+      const triggered = visibleTo.triggerProcessIds.length === 0 ? undefined : and(isNotNull(processRun.trigger), inArray(processRun.processId, [...visibleTo.triggerProcessIds]));
+      const visible = triggered === undefined ? mine : or(mine, triggered);
+      if (visible !== undefined) conditions.push(visible);
+    }
+    if (filter.status !== undefined) conditions.push(eq(processRun.status, filter.status));
+    if (filter.processId !== undefined) conditions.push(eq(processRun.processId, filter.processId));
+    if (before !== undefined) conditions.push(sql`(${processRun.createdAt}, ${processRun.id}) < (${before.createdAt.toISOString()}::timestamptz, ${before.id}::uuid)`);
+    const limit = Math.max(0, Math.min(Math.trunc(filter.limit), MAX_LISTED));
+    return guarded('process run list', async () => {
+      const rows = await this.db
+        .select()
+        .from(processRun)
+        .where(and(...conditions))
+        .orderBy(desc(processRun.createdAt), desc(processRun.id))
+        .limit(limit);
+      return rows.map(toRun);
     });
   }
 
