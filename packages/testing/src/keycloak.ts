@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import { TEST_WEB_CLIENT_SECRET } from './test-issuer.js';
+import { hostGatewayAddress } from './host-gateway.js';
 
 export const KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak:26.8.2';
 const REPO = new URL('../../../', import.meta.url);
@@ -56,7 +57,7 @@ export async function startKeycloak(options: StartKeycloakOptions): Promise<Star
     })
     .withCopyFilesToContainer([{ source: REALM_FILE, target: '/opt/keycloak/data/import/realm-mandate.json' }])
     // CIMD documents served by the test process are fetched from inside the container.
-    .withExtraHosts([{ host: 'host.docker.internal', ipAddress: 'host-gateway' }])
+    .withExtraHosts([{ host: 'host.docker.internal', ipAddress: hostGatewayAddress() }])
     .withExposedPorts(8080)
     .withWaitStrategy(Wait.forHttp('/realms/mandate/.well-known/openid-configuration', 8080).forStatusCode(200))
     .withStartupTimeout(240_000)
