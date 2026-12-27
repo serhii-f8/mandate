@@ -15,9 +15,10 @@
 #   tampered          one byte of the installed package changes: `config apply` is refused with
 #                     `preset_integrity_mismatch`, no revision is stored and the report still answers;
 #                     with the byte restored the same configuration applies (EXT-2);
-#   require-pins      `presets_require_integrity: true` refuses the unpinned @mandate/gitea-issues;
-#                     with the hash `preset inspect` prints for it the configuration applies and both
-#                     presets are pinned (EXT-2, EXT-3).
+#   require-pins      `presets_require_integrity: true` refuses the two presets that are not pinned
+#                     (@mandate/gitea-issues and the @mandate/magento2-catalog of deploy/config), each
+#                     named; with the hashes `preset inspect` prints for them the configuration
+#                     applies and all three presets are pinned (EXT-2, EXT-3).
 # Tests the committed HEAD (a fresh clone sees only commits). The Gitea sandbox (port
 # MANDATE_GITEA_PORT, default 4391) is brought up and seeded idempotently; this script only reads
 # from it.
@@ -294,16 +295,21 @@ required_code=0
 required="$(cli config apply /etc/mandate/config --actor acceptance 2>&1)" || required_code=$?
 after="$(revisions)"
 gitea_pin="$(cli preset inspect @mandate/gitea-issues 2>&1 | sed -n 's/^integrity: //p')"
+magento_pin="$(cli preset inspect @mandate/magento2-catalog 2>&1 | sed -n 's/^integrity: //p')"
 write_gitea_config "presets_require_integrity: true" ", integrity: '$gitea_pin'"
+# The preset of deploy/config is pinned in its own file.
+sed -i "s|package: '@mandate/magento2-catalog', version: '1.1.0' }|package: '@mandate/magento2-catalog', version: '1.1.0', integrity: '$magento_pin' }|" "$MANDATE_ACCEPT_CONFIG_DIR/connections.yaml"
 pinned_code=0
 pinned="$(cli config apply /etc/mandate/config --actor acceptance 2>&1)" || pinned_code=$?
 validated="$(cli validate /etc/mandate/config 2>&1 || true)"
-if [[ "$required_code" == 1 && "$required" == *"gitea.yaml"*"presets[0].integrity: is required: presets_require_integrity is set"* && "$after" == "$before" &&
-  "$gitea_pin" =~ ^sha256-[A-Za-z0-9+/]{43}=$ && "$pinned_code" == 0 && "$pinned" == *"applied revision"* &&
-  "$(grep -c '^preset .*, pinned (sha256-' <<<"$validated")" == 2 && "$(answers "$(user_mcp alice "$REPORT" "$INPUT")")" == same ]]; then
-  pass require-pins "presets_require_integrity with gitea-issues unpinned: apply → exit 1 ($(grep -o 'presets\[0\].integrity.*' <<<"$required" | head -1 | cut -c1-120)), no revision; pinned to the hash preset inspect prints: $(tail -1 <<<"$pinned"); validate shows 2 pinned presets; the report answers"
+if [[ "$required_code" == 1 && "$(grep -c 'presets\[0\].integrity: is required: presets_require_integrity is set$' <<<"$required")" == 2 &&
+  "$required" == *"gitea.yaml"* && "$required" == *"connections.yaml"* && "$required" != *"presets[1]"* && "$after" == "$before" &&
+  "$gitea_pin" =~ ^sha256-[A-Za-z0-9+/]{43}=$ && "$magento_pin" =~ ^sha256-[A-Za-z0-9+/]{43}=$ && "$(grep -c "integrity: '$magento_pin'" "$MANDATE_ACCEPT_CONFIG_DIR/connections.yaml")" == 1 &&
+  "$pinned_code" == 0 && "$pinned" == *"applied revision"* &&
+  "$(grep -c '^preset .*, pinned (sha256-' <<<"$validated")" == 3 && "$(grep -c ', not pinned' <<<"$validated")" == 0 && "$(answers "$(user_mcp alice "$REPORT" "$INPUT")")" == same ]]; then
+  pass require-pins "presets_require_integrity with two presets unpinned: apply → exit 1, each named ($(grep -o '^[a-z.]*yaml:[0-9:]* presets\[0\].integrity: is required.*' <<<"$required" | tr '\n' ';' | cut -c1-240)), the pinned package not named, no revision; pinned to the hashes preset inspect prints: $(tail -1 <<<"$pinned"); validate shows 3 pinned presets, none unpinned; the report answers"
 else
-  fail require-pins "unpinned exit $required_code: ${required:0:400}; revisions '$before' → '$after'; gitea pin '$gitea_pin'; pinned exit $pinned_code: ${pinned:0:400}; validate: ${validated:0:400}"; diagnose
+  fail require-pins "unpinned exit $required_code: ${required:0:400}; revisions '$before' → '$after'; gitea pin '$gitea_pin'; magento pin '$magento_pin'; pinned exit $pinned_code: ${pinned:0:400}; validate: ${validated:0:400}"; diagnose
 fi
 
 result
