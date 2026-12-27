@@ -174,8 +174,49 @@ function isLoosenedRequired(entry, newFrames) {
   return parent !== undefined && newFrames.has(parent.path);
 }
 
+/** Keywords under which a wider schema accepts less, or may: nothing below them is read as widened. */
+const NARROWS_WHEN_WIDENED = new Set(['not', 'if', 'oneOf']);
+
+/**
+ * A JSON schema that becomes the first of several `anyOf` alternatives (NFR-18, ADR 0092): the node
+ * was `S` and is now `{ "anyOf": [S', …more] }`, with `anyOf` its only key. What `S` accepted is
+ * still accepted when `S'` is no narrower, so the new report is read with `S'` in the node's place and
+ * `S'` is compared with `S` by the rules for any other line; each such node counts as one added line.
+ * Both texts are then written the same way, so that only the schema differs. Any other text, and any
+ * other shape, comes back as it was given.
+ */
+function firstAlternatives(oldText, newText) {
+  let before;
+  let after;
+  try {
+    before = JSON.parse(oldText);
+    after = JSON.parse(newText);
+  } catch {
+    return { oldText, newText, widened: [] };
+  }
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const widened = [];
+  const walk = (o, n, path) => {
+    if (Array.isArray(o) && Array.isArray(n)) return n.map((value, i) => (i < o.length ? walk(o[i], value, `${path}/${i}`) : value));
+    if (!isObject(o) || !isObject(n)) return n;
+    const keys = Object.keys(n);
+    if (keys.length === 1 && keys[0] === 'anyOf' && !Object.hasOwn(o, 'anyOf') && Array.isArray(n.anyOf) && n.anyOf.length > 1 && isObject(n.anyOf[0])) {
+      widened.push(path);
+      return walk(o, n.anyOf[0], path);
+    }
+    const out = {};
+    for (const key of keys) out[key] = Object.hasOwn(o, key) && !NARROWS_WHEN_WIDENED.has(key) ? walk(o[key], n[key], `${path}/${key}`) : n[key];
+    return out;
+  };
+  const read = walk(before, after, '');
+  if (widened.length === 0) return { oldText, newText, widened };
+  const write = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  return { oldText: write(before), newText: write(read), widened };
+}
+
 /** Splits the change into removed entries and added entries, each added one with its narrowing reason. */
-function compare(oldText, newText) {
+function compare(givenOld, givenNew) {
+  const { oldText, newText, widened } = firstAlternatives(givenOld, givenNew);
   const a = surface(oldText);
   const b = surface(newText);
   const ca = counts(a.entries);
@@ -222,7 +263,7 @@ function compare(oldText, newText) {
   // the `required` frame qualify (its elements, its closer, and its opener when the whole array goes) and
   // only while the object that held it is still in the new report; the lines of a removed property or
   // object stay removed lines. Each forgiven line counts as an added (additive) change.
-  const added = [];
+  const added = widened.map((path) => `alternatives added at ${path}`);
   const narrowed = [];
   for (const e of addedEntries) {
     added.push(e.line);
@@ -256,7 +297,8 @@ function compareVersions(o, n) {
 /**
  * Judges a report change against the version bump (NFR-18). Breaking: any removed or changed
  * line (lines are compared within their context), or an added line that narrows the surface
- * (a newly required key or member, an added schema constraint). Additive: other added lines.
+ * (a newly required key or member, an added schema constraint). Additive: other added lines, and a
+ * schema that becomes the first of several `anyOf` alternatives (ADR 0092).
  * Deliberately conservative; it backs up review and does not replace it.
  */
 export function judge(oldText, newText, oldVersion, newVersion) {

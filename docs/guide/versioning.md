@@ -67,7 +67,9 @@ the change as:
   tuple or the last member of a `|` union, the rest of the line unchanged), a variant appended to the
   end of a multi-line union type (every existing variant unchanged), a key removed from an existing
   `required` list (the key stays in `properties`; removing the property too, or the whole object, is
-  breaking), a new property schema, a member added to a class, a new export;
+  breaking), a schema that becomes the first of several `anyOf` alternatives (the old schema, first
+  and no narrower, with `anyOf` the only key of its node and not under `not`, `if` or `oneOf`), a new
+  property schema, a member added to a class, a new export;
 - **none** when the report did not move apart from its version.
 
 | Change to a report | Required version change |

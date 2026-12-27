@@ -319,3 +319,51 @@ describe('NFR-18 semver gate', () => {
     });
   });
 });
+
+describe('NFR-18 ADR 0092 a schema that becomes the first of several alternatives', () => {
+  const text = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+  const call = { additionalProperties: false, properties: { call: { maxLength: 64, type: 'string' }, id: { type: 'string' } }, required: ['id', 'call'], type: 'object' };
+  const records = { additionalProperties: false, properties: { id: { type: 'string' }, records: { enum: ['changesets'], type: 'string' } }, required: ['id', 'records'], type: 'object' };
+  const doc = (items: unknown, extra: Record<string, unknown> = {}) => text({ properties: { sources: { items, minItems: 1, type: 'array' }, ...extra }, type: 'object' });
+  const wrapped = (first: unknown = call, rest: unknown[] = [records]) => doc({ anyOf: [first, ...rest] });
+
+  it('NFR-18 is additive: what was accepted is still accepted, and it needs a minor bump like any addition', () => {
+    expect(judge(doc(call), wrapped(), '1.5.0', '1.6.0')).toMatchObject({ ok: true, kind: 'additive' });
+    const patch = judge(doc(call), wrapped(), '1.5.0', '1.5.1');
+    expect(patch).toMatchObject({ ok: false, kind: 'additive' });
+    expect(patch.message).toContain('alternatives added at /properties/sources/items');
+  });
+
+  it('NFR-18 the schema that was wrapped is still judged line by line', () => {
+    const narrowed = { ...call, required: ['id', 'call', 'args'] };
+    expect(judge(doc(call), wrapped(narrowed), '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });
+    const shorter = { ...call, properties: { ...call.properties, call: { maxLength: 32, type: 'string' } } };
+    expect(judge(doc(call), wrapped(shorter), '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });
+    const without = { ...call, properties: { id: call.properties.id }, required: ['id'] };
+    expect(judge(doc(call), wrapped(without), '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });
+    // ADR 0068 still applies inside it.
+    expect(judge(doc(call), wrapped({ ...call, required: ['id'] }), '1.5.0', '1.6.0')).toMatchObject({ ok: true, kind: 'additive' });
+  });
+
+  it('NFR-18 only the plain case is read so: first place, anyOf alone, and not where widening narrows', () => {
+    const breaking = (next: string, old = doc(call)): void => {
+      expect(judge(old, next, '1.5.0', '1.6.0'), next).toMatchObject({ ok: false, kind: 'breaking' });
+    };
+    breaking(wrapped(records, [call]));
+    breaking(doc({ anyOf: [call, records], minProperties: 3 }));
+    breaking(doc({ oneOf: [call, records] }));
+    breaking(doc({ allOf: [call, records] }));
+    // One alternative is no alternative: the shape changed and nothing was gained.
+    breaking(doc({ anyOf: [call] }));
+    // Under `not`, `if` and `oneOf` a wider schema accepts less.
+    for (const key of ['not', 'if']) breaking(doc(call, { guard: { [key]: { anyOf: [call, records] } } }), doc(call, { guard: { [key]: call } }));
+    breaking(doc(call, { guard: { oneOf: [{ anyOf: [call, records] }, { type: 'null' }] } }), doc(call, { guard: { oneOf: [call, { type: 'null' }] } }));
+  });
+
+  it('NFR-18 what was already a list of alternatives, and a report that is not JSON, are compared as before', () => {
+    expect(judge(doc({ anyOf: [call] }), doc({ anyOf: [call, records] }), '1.5.0', '1.6.0')).toMatchObject({ ok: true, kind: 'additive' });
+    expect(judge(doc({ anyOf: [call, records] }), doc({ anyOf: [call] }), '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });
+    expect(judge(base, 'export type A = 1;\n', '1.5.0', '1.6.0')).toMatchObject({ ok: false, kind: 'breaking' });
+    expect(judge(doc(call), doc(call), '1.5.0', '1.5.0')).toMatchObject({ ok: true, kind: 'none' });
+  });
+});
