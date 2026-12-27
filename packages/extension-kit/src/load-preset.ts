@@ -14,6 +14,11 @@ import { createOpenApiAdapter } from '@mandate/adapters';
 import { loadConfigurationSources, resolvePreset } from '@mandate/config';
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
 import { presetConnectionYaml, type ContractBinding } from '../../testing/src/preset-contract.js';
+import { profileOperationsOf, type ProfileOperation, type ProfilePaging } from '../../testing/src/tracker-profile.js';
+
+function pagingAndLimit(operation: ProfileOperation | undefined): { paging?: ProfilePaging; maxItems?: number } {
+  return { ...(operation?.paging === undefined ? {} : { paging: operation.paging }), ...(operation?.maxItems === undefined ? {} : { maxItems: operation.maxItems }) };
+}
 
 export interface LoadPresetInput {
   /** The directory of the package: the one that holds its package.json. */
@@ -44,6 +49,12 @@ export interface KitOperation {
   readonly manifest?: Readonly<Record<string, unknown>>;
   /** The staged files the operation takes as arguments. */
   readonly files?: readonly Readonly<Record<string, unknown>>[];
+  /** The JSON Schema of the operation's arguments. Always set by `loadPreset`; optional so that the type stays what 1.5.0 accepted. */
+  readonly inputSchema?: Readonly<Record<string, unknown>>;
+  /** How a read pages, when it declares it (PRC-5). */
+  readonly paging?: ProfilePaging;
+  /** The most records one answer may hold (`response.max_items`); absent for a call that returns no records. */
+  readonly maxItems?: number;
 }
 
 /** The adapter the server calls the upstream with. */
@@ -160,6 +171,8 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
   const loaded = configuration.loadedPresets.get('kit');
   const test = configuration.connectionTests.get(connectionId);
 
+  const profile = new Map(profileOperationsOf(configuration, connectionId).map((operation) => [operation.id, operation]));
+
   const operations: KitOperation[] = configuration.policy.operations
     .filter((operation) => operation.connection === connectionId)
     .map((operation) => ({
@@ -170,6 +183,8 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
       // The manifest and the file arguments are plain data; an author reads them as such.
       ...(operation.manifest === undefined ? {} : { manifest: operation.manifest as unknown as Readonly<Record<string, unknown>> }),
       ...(operation.files === undefined ? {} : { files: operation.files as unknown as readonly Readonly<Record<string, unknown>>[] }),
+      inputSchema: operation.inputSchema,
+      ...pagingAndLimit(profile.get(operation.id)),
     }))
     .sort((a, b) => byCodePoint(a.id, b.id));
 

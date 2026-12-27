@@ -78,3 +78,13 @@ export {
   type ContractBinding,
   type RecordedExchange,
 } from './preset-contract.js';
+export {
+  profileOperationsOf,
+  trackerProfileContract,
+  trackerProfileFindings,
+  type ProfileOperation,
+  type ProfilePaging,
+  type ProfileSource,
+  type TrackerProfileFinding,
+  type TrackerProfileInput,
+} from './tracker-profile.js';

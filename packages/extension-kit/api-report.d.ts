@@ -1,7 +1,8 @@
-// @mandate/extension-kit 1.5.0 public API report — generated, do not edit
+// @mandate/extension-kit 1.6.0 public API report — generated, do not edit
 
 // file: extension-kit/src/index.d.ts
 export { contractRead, contractWrite, presetConnectionYaml, recordingsFreeOf, replayRecordings, type ContractBinding, type RecordedExchange, } from '../../testing/src/preset-contract.js';
+export { profileOperationsOf, trackerProfileContract, trackerProfileFindings, type ProfileOperation, type ProfilePaging, type ProfileSource, type TrackerProfileFinding, type TrackerProfileInput, } from '../../testing/src/tracker-profile.js';
 export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
 export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
 export { EXTENSION_KIT_VERSION } from './version.js';
@@ -9,6 +10,7 @@ export { EXTENSION_KIT_VERSION } from './version.js';
 // file: extension-kit/src/load-preset.d.ts
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
 import { type ContractBinding } from '../../testing/src/preset-contract.js';
+import { type ProfilePaging } from '../../testing/src/tracker-profile.js';
 export interface LoadPresetInput {
     readonly presetDir: string;
     readonly baseUrl: string;
@@ -30,6 +32,9 @@ export interface KitOperation {
     readonly description: string;
     readonly manifest?: Readonly<Record<string, unknown>>;
     readonly files?: readonly Readonly<Record<string, unknown>>[];
+    readonly inputSchema?: Readonly<Record<string, unknown>>;
+    readonly paging?: ProfilePaging;
+    readonly maxItems?: number;
 }
 export type KitAdapter = ReadAdapter & RecordWriteAdapter & CodeAdapter;
 export interface KitPreset {
@@ -62,7 +67,7 @@ export declare function presetDirectoryOf(packageDir: string): Promise<string>;
 export declare function loadPreset(input: LoadPresetInput): Promise<LoadPresetResult>;
 
 // file: extension-kit/src/version.d.ts
-export declare const EXTENSION_KIT_VERSION = "1.5.0";
+export declare const EXTENSION_KIT_VERSION = "1.6.0";
 
 // file: testing/src/fake-upstream.d.ts
 export interface RecordedRequest {
@@ -153,3 +158,53 @@ export declare function contractWrite(input: {
     credential?: CredentialSource | undefined;
 }): Promise<readonly RecordOutcome[] | WriteFailure>;
 export declare function recordingsFreeOf(dir: string, secrets: readonly string[]): Promise<void>;
+
+// file: testing/src/tracker-profile.d.ts
+export type ProfilePaging = 'none' | {
+    readonly pageArg: string;
+    readonly pageSizeArg: string;
+    readonly pageSize: number;
+};
+export interface ProfileOperation {
+    readonly id: string;
+    readonly risk: string;
+    readonly inputSchema?: Readonly<Record<string, unknown>>;
+    readonly manifest?: Readonly<Record<string, unknown>>;
+    readonly paging?: ProfilePaging;
+    readonly maxItems?: number;
+}
+export interface TrackerProfileInput {
+    readonly operations: readonly ProfileOperation[];
+    readonly records: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    readonly prefix?: string;
+}
+export interface ProfileSource {
+    readonly policy: {
+        readonly operations: readonly {
+            readonly id: string;
+            readonly risk: string;
+            readonly connection?: string;
+            readonly inputSchema?: unknown;
+            readonly manifest?: unknown;
+        }[];
+    };
+    readonly paging: ReadonlyMap<string, ProfilePaging>;
+    readonly bindings: ReadonlyMap<string, {
+        readonly kind: string;
+        readonly mapping?: {
+            readonly response: {
+                readonly maxItems: number;
+            };
+        };
+        readonly response?: {
+            readonly maxItems: number;
+        };
+    }>;
+}
+export declare function profileOperationsOf(loaded: ProfileSource, connection?: string): readonly ProfileOperation[];
+export interface TrackerProfileFinding {
+    readonly operation: string;
+    readonly message: string;
+}
+export declare function trackerProfileFindings(input: TrackerProfileInput): readonly TrackerProfileFinding[];
+export declare function trackerProfileContract(input: TrackerProfileInput): void;

@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+/**
+ * The tracker profile (docs/conventions/tracker-profile.md, ADR 0087) as a check a preset's contract
+ * test runs (PSET-14). It looks at the operations a preset offers under profile names and says where
+ * one differs from the profile: its risk, its arguments and their types, how it pages, what its
+ * manifest reads before, and the `id` and `open` of a record it returned. An operation the preset
+ * does not offer is not a finding, and neither is one outside the profile.
+ */
+
+/** A page declaration as the loaded configuration holds it. */
+export type ProfilePaging = 'none' | { readonly pageArg: string; readonly pageSizeArg: string; readonly pageSize: number };
+
+/** What the check reads of an operation; a loaded operation and the kit's `KitOperation` both fit. */
+export interface ProfileOperation {
+  readonly id: string;
+  readonly risk: string;
+  /** The JSON Schema of the arguments; left out, the arguments are not checked. */
+  readonly inputSchema?: Readonly<Record<string, unknown>>;
+  readonly manifest?: Readonly<Record<string, unknown>>;
+  readonly paging?: ProfilePaging;
+  /** The most records one answer of the operation may hold (`response.max_items`). */
+  readonly maxItems?: number;
+}
+
+export interface TrackerProfileInput {
+  readonly operations: readonly ProfileOperation[];
+  /** One record per read operation, by operation ID, as the preset returned it for a recording, read with `id` and `open`. */
+  readonly records: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** The first segment of the operation IDs; `issues` unless the preset was loaded under an `operation_prefix`. */
+  readonly prefix?: string;
+}
+
+/** What `profileOperationsOf` reads of a loaded configuration; `LoadedConfiguration` of `@mandate/config` fits. */
+export interface ProfileSource {
+  readonly policy: {
+    readonly operations: readonly { readonly id: string; readonly risk: string; readonly connection?: string; readonly inputSchema?: unknown; readonly manifest?: unknown }[];
+  };
+  readonly paging: ReadonlyMap<string, ProfilePaging>;
+  readonly bindings: ReadonlyMap<string, { readonly kind: string; readonly mapping?: { readonly response: { readonly maxItems: number } }; readonly response?: { readonly maxItems: number } }>;
+}
+
+/** The operations of a loaded configuration as the check reads them; of one connection when it is named. */
+export function profileOperationsOf(loaded: ProfileSource, connection?: string): readonly ProfileOperation[] {
+  return loaded.policy.operations
+    .filter((operation) => connection === undefined || operation.connection === connection)
+    .map((operation) => {
+      const paging = loaded.paging.get(operation.id);
+      const binding = loaded.bindings.get(operation.id);
+      // Only a read answers records, so only a read has a limit worth comparing with its page.
+      const maxItems = operation.risk === 'read' ? (binding?.mapping?.response.maxItems ?? binding?.response?.maxItems) : undefined;
+      return {
+        id: operation.id,
+        risk: operation.risk,
+        ...(isRecord(operation.inputSchema) ? { inputSchema: operation.inputSchema } : {}),
+        ...(isRecord(operation.manifest) ? { manifest: operation.manifest } : {}),
+        ...(paging === undefined ? {} : { paging }),
+        ...(maxItems === undefined ? {} : { maxItems }),
+      };
+    });
+}
+
+export interface TrackerProfileFinding {
+  readonly operation: string;
+  readonly message: string;
+}
+
+type ArgumentType = 'string' | 'strings' | 'boolean' | 'integer' | 'any';
+
+interface ProfileEntry {
+  readonly risk: 'read' | 'write' | 'write_opaque';
+  readonly args: Readonly<Record<string, ArgumentType>>;
+  /** `pair`: pages by `page` and `page_size`. `declared`: that pair, or `none`. */
+  readonly paging?: 'pair' | 'declared';
+  /** The profile operations a write's manifest may read before through. */
+  readonly readBefore?: readonly string[];
+  /** A record of this read has `open`. */
+  readonly open?: true;
+}
+
+const PROFILE: Readonly<Record<string, ProfileEntry>> = {
+  search: {
+    risk: 'read',
+    args: { q: 'string', state: 'any', open: 'boolean', labels: 'strings', milestone: 'string', page: 'integer', page_size: 'integer', fields: 'strings', ids: 'strings' },
+    paging: 'pair',
+    open: true,
+  },
+  get_many: { risk: 'read', args: { ids: 'strings', fields: 'strings' }, paging: 'declared', open: true },
+  update_fields: { risk: 'write', args: { ids: 'strings', changes: 'any' }, readBefore: ['get_many', 'search'] },
+  set_labels: { risk: 'write', args: { ids: 'strings', labels: 'strings' }, readBefore: ['get_many', 'search'] },
+  comment: { risk: 'write_opaque', args: { id: 'string', body: 'string' } },
+  milestones: { risk: 'read', args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', page_size: 'integer' }, paging: 'declared', open: true },
+  close_milestone: { risk: 'write', args: { ids: 'strings' }, readBefore: ['milestones'] },
+};
+
+const TYPE_TEXT: Readonly<Record<Exclude<ArgumentType, 'any'>, string>> = {
+  string: 'a string',
+  strings: 'an array of strings',
+  boolean: 'a boolean',
+  integer: 'an integer',
+};
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The JSON Schema types a property allows, without `null` (an argument may be nullable). */
+function typesOf(schema: unknown): readonly string[] {
+  if (!isRecord(schema)) return [];
+  const type = schema.type;
+  const all = typeof type === 'string' ? [type] : Array.isArray(type) ? type.filter((t): t is string => typeof t === 'string') : [];
+  return all.filter((t) => t !== 'null');
+}
+
+function hasType(schema: unknown, wanted: Exclude<ArgumentType, 'any'>): boolean {
+  const types = typesOf(schema);
+  if (wanted !== 'strings') return types.length === 1 && types[0] === wanted;
+  if (types.length !== 1 || types[0] !== 'array' || !isRecord(schema)) return false;
+  const items = typesOf(schema.items);
+  return items.length === 1 && items[0] === 'string';
+}
+
+const kindOf = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'a list' : typeof value === 'object' ? 'an object' : `a ${typeof value}`);
+
+/** Where the operations of a preset differ from the tracker profile; empty when they do not. */
+export function trackerProfileFindings(input: TrackerProfileInput): readonly TrackerProfileFinding[] {
+  const prefix = input.prefix ?? 'issues';
+  const findings: TrackerProfileFinding[] = [];
+  for (const operation of input.operations) {
+    if (!operation.id.startsWith(`${prefix}.`)) continue;
+    const entry = Object.hasOwn(PROFILE, operation.id.slice(prefix.length + 1)) ? PROFILE[operation.id.slice(prefix.length + 1)] : undefined;
+    if (entry === undefined) continue;
+    const say = (message: string): void => {
+      findings.push({ operation: operation.id, message });
+    };
+    const named = (names: readonly string[]): string => names.map((name) => `${prefix}.${name}`).join(' or ');
+
+    if (operation.risk !== entry.risk) say(`risk is ${operation.risk}, the profile says ${entry.risk}`);
+
+    const properties = isRecord(operation.inputSchema) && isRecord(operation.inputSchema.properties) ? operation.inputSchema.properties : {};
+    for (const [name, schema] of Object.entries(properties)) {
+      if (name === 'scope') {
+        if (!hasType(schema, 'string')) say('the argument scope must be a string');
+        continue;
+      }
+      const wanted = Object.hasOwn(entry.args, name) ? entry.args[name] : undefined;
+      if (wanted === undefined) say(`takes the argument ${name}, which the profile does not have for it`);
+      else if (wanted !== 'any' && !hasType(schema, wanted)) say(`the argument ${name} must be ${TYPE_TEXT[wanted]}`);
+    }
+
+    if (entry.paging !== undefined) {
+      const paging = operation.paging;
+      if (paging === undefined) {
+        say(entry.paging === 'pair' ? 'declares no paging; the profile pages it by page and page_size' : 'declares no paging; a list read declares page and page_size, or none');
+      } else if (paging === 'none') {
+        if (entry.paging === 'pair') say('declares paging none; the profile pages it by page and page_size');
+      } else {
+        if (paging.pageArg !== 'page' || paging.pageSizeArg !== 'page_size') say(`pages by ${paging.pageArg} and ${paging.pageSizeArg}; the profile says page and page_size`);
+        if (operation.maxItems !== undefined && paging.pageSize > operation.maxItems) {
+          say(`its page of ${String(paging.pageSize)} is larger than the ${String(operation.maxItems)} records an answer may hold`);
+        }
+      }
+    }
+
+    if (entry.readBefore !== undefined) {
+      const readBefore = isRecord(operation.manifest) && isRecord(operation.manifest.readBefore) ? operation.manifest.readBefore.operation : undefined;
+      const allowed = entry.readBefore.map((name) => `${prefix}.${name}`);
+      if (typeof readBefore !== 'string' || !allowed.includes(readBefore)) say(`a write needs a manifest that reads before through ${named(entry.readBefore)}`);
+    }
+
+    if (entry.risk === 'read') {
+      const record = Object.hasOwn(input.records, operation.id) ? input.records[operation.id] : undefined;
+      if (record === undefined) {
+        say('no recorded record was given to check');
+      } else {
+        if (!Object.hasOwn(record, 'id')) say('a record has no id');
+        else if (typeof record.id !== 'string') say(`the id of a record is ${kindOf(record.id)}, the profile says a string`);
+        if (entry.open === true) {
+          if (!Object.hasOwn(record, 'open')) say('a record has no open');
+          else if (typeof record.open !== 'boolean') say(`open of a record is ${kindOf(record.open)}, the profile says a boolean`);
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+/** Throws one error that lists every finding, a line each; a preset's contract test calls it (PSET-14). */
+export function trackerProfileContract(input: TrackerProfileInput): void {
+  const findings = trackerProfileFindings(input);
+  if (findings.length > 0) throw new Error(findings.map((f) => `${f.operation}: ${f.message}`).join('\n'));
+}

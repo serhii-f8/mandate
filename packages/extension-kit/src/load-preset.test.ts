@@ -33,6 +33,12 @@ describe('EXT-5 loadPreset', () => {
     expect(preset.hasCode).toBe(false);
     expect(preset.operations.map((o) => `${o.id} ${o.risk}`)).toEqual(['notes.attach write_opaque', 'notes.create write', 'notes.delete destructive', 'notes.search read', 'notes.update_title write']);
     expect(preset.operations.find((o) => o.id === 'notes.update_title')?.manifest).toMatchObject({ idField: 'id', idsArg: 'ids' });
+    // PSET-14: what the tracker profile check reads of an operation.
+    const search = preset.operations.find((o) => o.id === 'notes.search');
+    expect(Object.keys((search?.inputSchema?.properties ?? {}))).toContain('fields');
+    expect(search?.maxItems).toBe(100);
+    expect(search).not.toHaveProperty('paging');
+    expect(preset.operations.find((o) => o.id === 'notes.attach')).not.toHaveProperty('maxItems');
     expect(preset.connectionTest?.operation).toBe('notes.search');
     expect(preset.settings.auth).toEqual({ scheme: 'bearer' });
     expect(preset.binding('notes.search').kind).toBe('http');

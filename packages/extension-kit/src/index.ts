@@ -15,6 +15,16 @@ export {
   type ContractBinding,
   type RecordedExchange,
 } from '../../testing/src/preset-contract.js';
+export {
+  profileOperationsOf,
+  trackerProfileContract,
+  trackerProfileFindings,
+  type ProfileOperation,
+  type ProfilePaging,
+  type ProfileSource,
+  type TrackerProfileFinding,
+  type TrackerProfileInput,
+} from '../../testing/src/tracker-profile.js';
 export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
 export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
 export { EXTENSION_KIT_VERSION } from './version.js';

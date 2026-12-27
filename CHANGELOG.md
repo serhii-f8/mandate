@@ -6,6 +6,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Added
 
+- The tracker profile is something a package can rely on: `issues.close_milestone`, `open` as an argument and a field, `id` as a string in records, declared paging, and a suite, `trackerProfileContract` of `@mandate/extension-kit`, that a preset's contract test calls (PSET-14, ADR 0087). `KitOperation` carries `inputSchema`, `paging` and `maxItems`.
 - A configuration load can warn without refusing. A successful load carries `warnings`; `mandate validate` prints them and exits 0, and `mandate validate --strict` exits 1 when there is one. `api` and `worker` log each warning once per loaded revision and record their number in the `config.load` audit row. A check added in a minor release is a warning (CFG-2, CFG-3, AUD-1, ADR 0085).
 - Loader warnings for what loads and cannot work: a paging declaration whose `page_arg` equals its `page_size_arg`, or whose `page_size` is larger than the operation's `response.max_items`; a step or report source that sets a page argument itself (the platform sets both while it reads the pages); a role that lists a process or a report without granting an operation it calls; a report `where` over an input that is not required; a `wait_until` whose arguments refer to the record it waits for; a package of processes and reports that declares `mandate.code` (PRC-3, PRC-5, PRC-12, RPT-1, RPT-2, EXT-4).
 

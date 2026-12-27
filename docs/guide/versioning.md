@@ -1,7 +1,7 @@
 # Versioning
 
 This page says what you can rely on when you upgrade, and how breaking changes are announced.
-The product follows [semantic versioning](https://semver.org). The current release is 1.5.0.
+The product follows [semantic versioning](https://semver.org). The current release is 1.5.0; the next is 1.6.0.
 
 ## What is versioned
 
@@ -9,9 +9,9 @@ Five things carry a version, and three of them are public interfaces with a writ
 
 | Artifact | Version | Where you see it | Public contract |
 | --- | --- | --- | --- |
-| Product (`api`, `worker`, images) | 1.5.0 | `version` field of `GET /healthz`; image label `org.opencontainers.image.version` | The behaviour this guide describes |
+| Product (`api`, `worker`, images) | 1.6.0 | `version` field of `GET /healthz`; image label `org.opencontainers.image.version` | The behaviour this guide describes |
 | Connector SDK (`@mandate/connector-sdk`) | 1.5.0 | package version; `CONNECTOR_SDK_VERSION` | `packages/connector-sdk/api-report.d.ts`; the preset format in `packages/config/schema/mandate-preset.v1.json` |
-| Extension kit (`@mandate/extension-kit`) | 1.5.0 | package version; `EXTENSION_KIT_VERSION`; `mandate-kit --version` | `packages/extension-kit/api-report.d.ts` |
+| Extension kit (`@mandate/extension-kit`) | 1.6.0 | package version; `EXTENSION_KIT_VERSION`; `mandate-kit --version` | `packages/extension-kit/api-report.d.ts` |
 | Configuration schema | 1.5.0 | `CONFIG_SCHEMA_VERSION`; the `version: 1` line of every YAML file is its major | `packages/config/schema/mandate-config.v1.json` |
 | Presets (`@mandate/magento2-catalog`, `@mandate/gitea-issues`, `@mandate/gitlab-issues`, `@mandate/openproject-work-packages`) | 1.1.0 (`magento2-catalog`), 1.1.0 (`gitea-issues`), 1.0.0 (`gitlab-issues`), 1.0.0 (`openproject-work-packages`) | package version | Each preset's `mandate.sdk` range |
 
@@ -19,7 +19,7 @@ Five things carry a version, and three of them are public interfaces with a writ
 curl -fsS "http://localhost:${MANDATE_API_PORT:-8400}/healthz"
 ```
 
-The answer is `{"ok":true,"version":"1.5.0"}`. The worker answers the same on its health port.
+The answer is `{"ok":true,"version":"1.6.0"}`. The worker answers the same on its health port.
 
 ## The rules
 
