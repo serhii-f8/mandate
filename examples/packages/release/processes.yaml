@@ -1,0 +1,139 @@
+# The processes of the package @mandate-examples/release. A call names its operation through a
+# slot: `code` is the code tracker, `plan` the planning tracker. The installation binds each to a
+# connection whose preset follows the tracker profile; the operations, arguments and fields used
+# here are the profile's only (PKG-4).
+#
+# A milestone (in the planning tracker: a version) is a title where issues name it and an ID
+# where the tracker closes it. Both are inputs, and a requirement ties them (PKG-1).
+version: 1
+processes:
+  # Reads only. A run that completes means: the release could be closed now.
+  - id: release.check
+    title: Check whether a release could be closed
+    description: >-
+      Reads the milestone in the code tracker and the version in the planning tracker and
+      completes only when both are open and neither holds an open issue or item. Writes nothing.
+    input_schema: &release_input
+      type: object
+      additionalProperties: false
+      required: [code_scope, code_milestone, code_milestone_id, plan_scope, plan_version, plan_version_id]
+      properties:
+        code_scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project in the code tracker, in the tracker's own form (Gitea: owner/repo; GitLab: the project ID or path)." }
+        code_milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone in the code tracker, as issues name it.' }
+        code_milestone_id: { type: string, minLength: 1, maxLength: 64, description: 'The ID of the same milestone, as the code tracker closes it.' }
+        plan_scope: { type: string, minLength: 1, maxLength: 200, description: "The project in the planning tracker, in the tracker's own form (OpenProject: the numeric ID of the project that defines the version)." }
+        plan_version: { type: string, minLength: 1, maxLength: 200, description: 'The title of the version in the planning tracker, as items name it.' }
+        plan_version_id: { type: string, minLength: 1, maxLength: 64, description: 'The ID of the same version, as the planning tracker closes it.' }
+    steps:
+      # The milestone by its ID, only when it is still open: one record, or none.
+      - id: code_milestone
+        call: { slot: code, operation: issues.milestones }
+        args: { scope: { input: code_scope }, ids: [{ input: code_milestone_id }], open: true, fields: [id, title] }
+      # A title that matches nothing counts no open issue, so the title must be the one of the
+      # milestone the ID names before the count below says anything.
+      - id: code_open
+        call: { slot: code, operation: issues.search }
+        require:
+          - code: code_milestone_not_open
+            require: [{ equals: [{ from: code_milestone, count: true }, { value: 1 }] }]
+          - code: code_title_is_not_the_milestone
+            require: [{ in: { input: code_milestone }, of: { from: code_milestone, items: title } }]
+        args: { scope: { input: code_scope }, milestone: { input: code_milestone }, open: true, fields: [id] }
+      - id: plan_version
+        call: { slot: plan, operation: issues.milestones }
+        args: { scope: { input: plan_scope }, ids: [{ input: plan_version_id }], open: true, fields: [id, title] }
+      - id: plan_open
+        call: { slot: plan, operation: issues.search }
+        require:
+          - code: plan_version_not_open
+            require: [{ equals: [{ from: plan_version, count: true }, { value: 1 }] }]
+          - code: plan_title_is_not_the_version
+            require: [{ in: { input: plan_version }, of: { from: plan_version, items: title } }]
+        args: { scope: { input: plan_scope }, milestone: { input: plan_version }, open: true, fields: [id] }
+      # A workaround (README, "What this package cannot do"): a requirement is evaluated before
+      # its own step runs, so the two counts need a step after the reads they count. This read
+      # is that step; nothing uses what it returns.
+      - id: could_close
+        call: { slot: code, operation: issues.milestones }
+        require:
+          - code: open_issues
+            require: [{ equals: [{ from: code_open, count: true }, { value: 0 }] }]
+          - code: open_items
+            require: [{ equals: [{ from: plan_open, count: true }, { value: 0 }] }]
+        args: { scope: { input: code_scope }, ids: [{ input: code_milestone_id }], fields: [id] }
+
+  # Writes: two change-sets, the milestone first, the version second.
+  - id: release.close
+    title: Close a release
+    description: >-
+      Closes the milestone in the code tracker and then the version in the planning tracker, each
+      as its own change-set, when both are open and neither holds an open issue or item. Before
+      the second write it reads both trackers again.
+    input_schema: *release_input
+    steps:
+      - id: code_milestone
+        call: { slot: code, operation: issues.milestones }
+        args: { scope: { input: code_scope }, ids: [{ input: code_milestone_id }], open: true, fields: [id, title] }
+      - id: code_open
+        call: { slot: code, operation: issues.search }
+        require:
+          - code: code_milestone_not_open
+            require: [{ equals: [{ from: code_milestone, count: true }, { value: 1 }] }]
+          - code: code_title_is_not_the_milestone
+            require: [{ in: { input: code_milestone }, of: { from: code_milestone, items: title } }]
+        args: { scope: { input: code_scope }, milestone: { input: code_milestone }, open: true, fields: [id] }
+      - id: plan_version
+        call: { slot: plan, operation: issues.milestones }
+        args: { scope: { input: plan_scope }, ids: [{ input: plan_version_id }], open: true, fields: [id, title] }
+      - id: plan_open
+        call: { slot: plan, operation: issues.search }
+        require:
+          - code: plan_version_not_open
+            require: [{ equals: [{ from: plan_version, count: true }, { value: 1 }] }]
+          - code: plan_title_is_not_the_version
+            require: [{ in: { input: plan_version }, of: { from: plan_version, items: title } }]
+        args: { scope: { input: plan_scope }, milestone: { input: plan_version }, open: true, fields: [id] }
+      # The first write. It runs only when both hold: nothing is closed for half a release.
+      - id: close_code
+        call: { slot: code, operation: issues.close_milestone }
+        submit: auto
+        require:
+          - code: open_issues
+            require: [{ equals: [{ from: code_open, count: true }, { value: 0 }] }]
+          - code: open_items
+            require: [{ equals: [{ from: plan_open, count: true }, { value: 0 }] }]
+        args: { scope: { input: code_scope }, ids: [{ input: code_milestone_id }], changes: { open: false } }
+      # The approval of the first write may have taken days: what the second write depends on is
+      # read again, after the first write and before the second (PKG-1).
+      # The milestone is closed now, so it is read by its ID whatever its state: a milestone
+      # renamed or removed meanwhile would otherwise count no open issue under its old title.
+      - id: code_milestone_again
+        call: { slot: code, operation: issues.milestones }
+        args: { scope: { input: code_scope }, ids: [{ input: code_milestone_id }], fields: [id, title] }
+      - id: code_open_again
+        call: { slot: code, operation: issues.search }
+        require:
+          - code: code_milestone_renamed
+            require: [{ in: { input: code_milestone }, of: { from: code_milestone_again, items: title } }]
+        args: { scope: { input: code_scope }, milestone: { input: code_milestone }, open: true, fields: [id] }
+      - id: plan_version_again
+        call: { slot: plan, operation: issues.milestones }
+        args: { scope: { input: plan_scope }, ids: [{ input: plan_version_id }], open: true, fields: [id, title] }
+      - id: plan_open_again
+        call: { slot: plan, operation: issues.search }
+        require:
+          - code: plan_version_not_open_anymore
+            require: [{ equals: [{ from: plan_version_again, count: true }, { value: 1 }] }]
+          - code: plan_version_renamed
+            require: [{ in: { input: plan_version }, of: { from: plan_version_again, items: title } }]
+        args: { scope: { input: plan_scope }, milestone: { input: plan_version }, open: true, fields: [id] }
+      # The second write.
+      - id: close_plan
+        call: { slot: plan, operation: issues.close_milestone }
+        submit: auto
+        require:
+          - code: issues_opened_meanwhile
+            require: [{ equals: [{ from: code_open_again, count: true }, { value: 0 }] }]
+          - code: items_opened_meanwhile
+            require: [{ equals: [{ from: plan_open_again, count: true }, { value: 0 }] }]
+        args: { scope: { input: plan_scope }, ids: [{ input: plan_version_id }], changes: { open: false } }

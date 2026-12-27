@@ -1,0 +1,78 @@
+# The report of the package @mandate-examples/release: where a release stands in the code
+# tracker (slot `code`) and in the planning tracker (slot `plan`). Its sources read as the
+# person who opens it. Every number of one tracker comes from one read of that tracker (PKG-5).
+version: 1
+reports:
+  - id: release.status
+    title: Where a release stands
+    description: >-
+      The issues of a milestone in the code tracker and the items of a version in the planning
+      tracker, open and closed, the open ones as tables, and the milestone and the version
+      themselves with their IDs. A title that names nothing shows zeros and an empty last table.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [code_scope, code_milestone, plan_scope, plan_version]
+      properties:
+        code_scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project in the code tracker, in the tracker's own form." }
+        code_milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone in the code tracker.' }
+        plan_scope: { type: string, minLength: 1, maxLength: 200, description: "The project in the planning tracker, in the tracker's own form." }
+        plan_version: { type: string, minLength: 1, maxLength: 200, description: 'The title of the version in the planning tracker.' }
+    sources:
+      - id: code_issues
+        call: { slot: code, operation: issues.search }
+        args: { scope: { input: code_scope }, milestone: { input: code_milestone }, fields: [id, title, open, updated_at] }
+        max_records: 2000
+      - id: plan_items
+        call: { slot: plan, operation: issues.search }
+        args: { scope: { input: plan_scope }, milestone: { input: plan_version }, fields: [id, title, open, updated_at] }
+        max_records: 2000
+      - id: code_milestones
+        call: { slot: code, operation: issues.milestones }
+        args: { scope: { input: code_scope }, fields: [id, title, open, due_on] }
+        max_records: 500
+      - id: plan_versions
+        call: { slot: plan, operation: issues.milestones }
+        args: { scope: { input: plan_scope }, fields: [id, title, open, due_on] }
+        max_records: 500
+    blocks:
+      - stat:
+          title: 'Code tracker: open issues of the milestone'
+          source: code_issues
+          count: true
+          where: [{ equals: [{ record: open }, { value: true }] }]
+      - stat:
+          title: 'Code tracker: closed issues of the milestone'
+          source: code_issues
+          count: true
+          where: [{ equals: [{ record: open }, { value: false }] }]
+      - stat:
+          title: 'Planning tracker: open items of the version'
+          source: plan_items
+          count: true
+          where: [{ equals: [{ record: open }, { value: true }] }]
+      - stat:
+          title: 'Planning tracker: closed items of the version'
+          source: plan_items
+          count: true
+          where: [{ equals: [{ record: open }, { value: false }] }]
+      - table:
+          title: 'Code tracker: the open issues of the milestone'
+          source: code_issues
+          columns: [id, title, updated_at]
+          where: [{ equals: [{ record: open }, { value: true }] }]
+      - table:
+          title: 'Planning tracker: the open items of the version'
+          source: plan_items
+          columns: [id, title, updated_at]
+          where: [{ equals: [{ record: open }, { value: true }] }]
+      - table:
+          title: 'Code tracker: milestones of the repository with the title given (the ID is what the processes take)'
+          source: code_milestones
+          columns: [id, title, open, due_on]
+          where: [{ equals: [{ record: title }, { input: code_milestone }] }]
+      - table:
+          title: 'Planning tracker: versions of the project with the title given (the ID is what the processes take)'
+          source: plan_versions
+          columns: [id, title, open, due_on]
+          where: [{ equals: [{ record: title }, { input: plan_version }] }]

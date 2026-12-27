@@ -48,7 +48,8 @@ without it and put the gap on the list (PKG-7).
    says when it does not.
 8. **Write the guards**: a `require` with a `code` of your own on the first step that must not run
    when the condition fails (PKG-1). Name the code for what is wrong (`open_issues`), not for the
-   step. A process that only reads puts them on its last read. Then ask of each guard what it
+   step. A requirement cannot stand on the read it counts, so a process that only reads ends
+   with one more read that carries them. Then ask of each guard what it
    counts when an input is wrong: a filter that matches nothing counts 0. Tie a name to the record
    its ID names with `{ in: { input: <name> }, of: { from: <read by ID>, items: title } }`.
    Requirements are evaluated before a step's arguments are resolved, and a list is not a value:

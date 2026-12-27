@@ -61,9 +61,10 @@ What the parts mean:
   (`already_deferred` here). The predicates are `present`, `absent`, `equals` and `in`; `in` takes
   a list of literals (`values`) or a field over the items of an earlier list read (`of`). A step's
   requirements are evaluated before its arguments are resolved, so a requirement stops a step that
-  would otherwise be skipped for an empty list. A process that only reads puts its requirements
-  on its last read: a requirement needs a step to stand on, and a run that completes then means
-  that they all held.
+  would otherwise be skipped for an empty list. A requirement needs a step to stand on and is
+  evaluated before that step runs, so it cannot stand on the read it counts: a process that only
+  reads ends with one more read, after the ones its requirements count, and puts them there. A
+  run that completes then means that they all held.
 - **`submit: auto`** asks for approval as the starter when the starter's approval rule requires it.
   When no approval is required the change-set stays prepared for the starter to confirm, so a
   process never executes a write that no person confirmed or approved. The default, `manual`, leaves
