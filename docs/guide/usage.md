@@ -139,6 +139,22 @@ Things to know when you run it:
 - The time limit is counted from the end of the last batch and stored when verification begins. A
   restart of the worker does not move it.
 
+## Follow a process and read a report
+
+A [process](processes.md) is a declared sequence of steps; each write step is an ordinary
+change-set. The page of a run, `/app/processes/<run id>`, shows where it stands and follows it
+while it runs. A change-set that is a step of a run links to it.
+
+![The page of a running process: two steps done, the third waiting for its time](images/process-run.png)
+
+A [report](reports.md) is a read-only view computed when it is opened, as the person who opens it.
+**Reports** in the page header lists the ones a role of yours lists.
+
+![A report on its page: the form of its input, four numbers, bars by label and a table](images/report.png)
+
+Every page names the signed-in user at the end of its header, so it is clear whose decision an
+approval will be.
+
 ## Plans
 
 Some changes need several change-sets that must run in a fixed order: create the records, then link

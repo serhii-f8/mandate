@@ -109,6 +109,8 @@ read. A person with such a role finds the report
   where the client renders widgets and as text everywhere;
 - under **Reports** on the trusted pages (`/app/reports`), with a form for its input.
 
+![A report on its page: the form of its input, four numbers, bars by label and a table](images/report.png)
+
 For anyone else the report does not exist: it is not listed, and calling it answers as an unknown
 tool.
 

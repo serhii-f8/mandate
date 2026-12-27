@@ -67,6 +67,29 @@ write happens after that.
 
 Guide: [Service accounts](service-accounts.md).
 
+## A repeatable procedure
+
+**Situation.** Closing a release or a weekly triage round is the same sequence every time: find the
+records, change them, wait, change the next thing. Done by hand, or by a model that is asked to
+remember the order, a step is skipped sooner or later.
+
+**With the server.** The sequence is declared once as a process. Starting it runs the steps in
+order; every write step is a change-set with its own preview, approval and rollback, and the run's
+page shows where it stands. A process can also start on a schedule, as a service account.
+
+Guide: [Processes](processes.md).
+
+## Numbers without a data copy
+
+**Situation.** A team lead wants the open issues by label, or the products per price band, without
+a reporting database that holds a copy of the tracker or the catalog.
+
+**With the server.** A report is declared over read operations. It is computed when it is opened,
+as the person who opens it: what policy hides from them is not in the report, and nothing it reads
+is stored.
+
+Guide: [Reports](reports.md).
+
 ## One controlled entry point for AI clients
 
 **Situation.** Different teams have started connecting AI clients to business systems, each with

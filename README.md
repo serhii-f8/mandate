@@ -59,6 +59,12 @@ This server keeps the convenience and removes the hoping:
 - Approval rules by record threshold and role, multi-step chains, no self-approval.
 - Rollback to the values recorded before the write.
 
+**Processes and reports**
+- Declared processes: a fixed sequence of read, write and wait steps. Every write step is still its
+  own change-set with its own approval, and a process can start on a schedule.
+- Declared reports: read-only numbers, bars and tables computed on request as the viewer, under the
+  same policy as a tool call. Nothing a report reads is stored.
+
 **Reliable execution**
 - One Temporal workflow per change-set: survives restarts, retries with fencing, writes in batches.
 - Opaque calls are sent at most once.
@@ -66,8 +72,10 @@ This server keeps the convenience and removes the hoping:
 **Connect anything**
 - Attach any REST API from its OpenAPI document, or any MCP server, without code.
 - Pinned MCP tools: when an upstream changes a tool, calls stop until a person reviews it.
-- Curated presets add preview, batching and rollback. Magento 2 catalog and Gitea issues ship in
-  the repository, with a template for your own.
+- Curated presets add preview, batching and rollback. Magento 2 catalog, Gitea issues, GitLab
+  issues and OpenProject work packages ship in the repository, with a template for your own.
+- Extension packages: a preset can be written and tested outside this repository with
+  `@mandate/extension-kit`, pinned to a content hash, and may carry processes and reports.
 
 **Operations and security**
 - Encrypted credential vault, egress limited to declared hosts, rate limits that fail closed.
@@ -82,6 +90,7 @@ This server keeps the convenience and removes the hoping:
 | **Approval queue**<br/>![Approval queue](docs/guide/images/approvals.png) | **What the approver sees**<br/>![Approval view](docs/guide/images/approval.png) |
 | **Decision**<br/>![Decision panel](docs/guide/images/decision.png) | **Result with rollback**<br/>![Result](docs/guide/images/result.png) |
 | **Audit log**<br/>![Audit log](docs/guide/images/audit.png) | **Credential page**<br/>![Credentials](docs/guide/images/credentials.png) |
+| **A process run**<br/>![Process run](docs/guide/images/process-run.png) | **A report**<br/>![Report](docs/guide/images/report.png) |
 
 The same change-set and approval views are delivered as in-chat widgets to clients that support
 MCP Apps. Other clients get text and a link to the page.
@@ -93,6 +102,8 @@ MCP Apps. Other clients get text and a link to the page.
 - **Read access for support staff**: one lookup operation, sensitive fields removed.
 - **An existing MCP server behind approval**: choose its tools, pin them, add roles.
 - **Automation that still needs a person**: a nightly job proposes, a person approves.
+- **A repeatable procedure**: a release or a triage round as a declared process, step by step.
+- **Numbers without a data copy**: a report over the tracker or the catalog, computed when opened.
 - **One controlled entry point**: one endpoint, one login, one audit log for every AI client.
 
 Each is described in [Use cases](docs/guide/use-cases.md).
@@ -127,6 +138,7 @@ Continue with the walkthrough: [connect the Magento sandbox](docs/guide/connecti
 | [Use cases](docs/guide/use-cases.md) | [Roles and approvals](docs/guide/roles-and-approvals.md) | [Operations](docs/guide/operations.md) |
 | [Presets](docs/guide/presets.md) | [Your first bulk update](docs/guide/first-bulk-update.md) | [Backup and restore](docs/guide/backup-and-restore.md) |
 | [MCP upstreams](docs/guide/mcp-upstreams.md) | [Service accounts](docs/guide/service-accounts.md) | [Upgrading](docs/guide/upgrading.md) and [versioning](docs/guide/versioning.md) |
+| [Processes](docs/guide/processes.md) | [Reports](docs/guide/reports.md) | [Extension packages](docs/guide/extension-packages.md) |
 
 The full index is in the [guide](docs/guide/README.md). A complete commented configuration is in
 [examples/](examples/README.md).

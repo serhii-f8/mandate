@@ -124,6 +124,11 @@ belongs to, and the run's page (`/app/processes/<run id>`, linked from the chang
 steps with the change-set of each write. The page is for the starter and for those who may view the
 audit log.
 
+![The page of a running process: two steps done, the third waiting for its time](images/process-run.png)
+
+The mark beside a step says where it stands: done, skipped, the step the run stands at, stopped or
+not reached. While the run is running the page follows it; nothing has to be reloaded.
+
 When the change-set completes, the run goes on to its next step, and ends `completed` after the
 last one. A run that cannot go on ends `stopped` with one code:
 
