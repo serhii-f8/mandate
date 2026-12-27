@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAX_BYTES = 614_400;
-const NAMES = ['changeset', 'approval'];
+const NAMES = ['changeset', 'approval', 'report'];
 const DOCUMENT_REFERENCES = [/<script[^>]*\ssrc=/i, /<link\b/i, /<img\b/i];
 const STYLE_REFERENCES = [/@import/, /url\(/];
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');

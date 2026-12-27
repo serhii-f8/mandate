@@ -637,7 +637,7 @@ describe('APR-8 MCP-2 decide_changeset visibility', () => {
   });
 });
 
-const URIS: Readonly<Record<WidgetKind, string>> = { changeset: 'ui://mandate/changeset.html', approval: 'ui://mandate/approval.html' };
+const URIS: Readonly<Record<WidgetKind, string>> = { changeset: 'ui://mandate/changeset.html', approval: 'ui://mandate/approval.html', report: 'ui://mandate/report.html' };
 
 function catalog(missing?: WidgetKind): WidgetCatalog {
   return { list: () => [], read: () => undefined, uriFor: (k: WidgetKind) => (k === missing ? undefined : URIS[k]) };

@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { isCallToolResult, type CallToolResult } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { fromGetChangeset, fromReviewChangeset, parseApprovalTrigger, parseChangeSetTrigger } from './adapters.js';
+import { fromGetChangeset, fromReviewChangeset, parseApprovalTrigger, parseChangeSetTrigger, parseReportTrigger } from './adapters.js';
 import completed from './fixtures/get-changeset-completed.json' with { type: 'json' };
 import executing from './fixtures/get-changeset-executing.json' with { type: 'json' };
 import pending from './fixtures/get-changeset-pending.json' with { type: 'json' };
@@ -352,5 +352,41 @@ describe('widget adapters', () => {
     expect(fromReviewChangeset(rev)).not.toHaveProperty('files');
     rev.detail.files = [file];
     expect(fromReviewChangeset(rev)?.files).toEqual([file]);
+  });
+});
+
+describe('parseReportTrigger', () => {
+  const REPORT = {
+    id: 'release.status',
+    title: 'Release status',
+    complete: false,
+    blocks: [
+      { kind: 'stat', title: 'Issues', value: 12, complete: true },
+      { kind: 'stat', title: 'Points', value: 30, complete: false, skipped: 2 },
+      { kind: 'bars', title: 'By state', complete: true, bars: [{ label: 'open', value: 8 }], other: 3 },
+      { kind: 'table', title: 'Open', complete: true, columns: ['id'], rows: [['1']], total: 1, shown: 1 },
+    ],
+  };
+  const answer = (structuredContent: Record<string, unknown> | undefined, isError = false): CallToolResult => ({ content: [{ type: 'text', text: 'the text' }], ...(structuredContent === undefined ? {} : { structuredContent }), ...(isError ? { isError: true } : {}) });
+
+  it('RPT-6 a report answer becomes the view model with its page link', () => {
+    expect(parseReportTrigger(answer({ report: REPORT, pageUrl: 'https://mandate.example.test/app/reports/release.status' }))).toEqual({
+      kind: 'view',
+      model: REPORT,
+      pageUrl: 'https://mandate.example.test/app/reports/release.status',
+    });
+  });
+
+  it.each([
+    ['an error answer', answer({ reason: 'policy_denied', source: 'issues' }, true)],
+    ['a block of an unknown kind', answer({ report: { ...REPORT, blocks: [{ kind: 'chart', title: 'X', complete: true }] } })],
+    ['a row that is not text', answer({ report: { ...REPORT, blocks: [{ kind: 'table', title: 'T', complete: true, columns: ['id'], rows: [[{ html: '<b>' }]], total: 1, shown: 1 }] } })],
+    ['no structured content', answer(undefined)],
+  ])('UI-1 %s is shown as its text, never a crash', (_name, result) => {
+    expect(parseReportTrigger(result)).toEqual({ kind: 'text', text: 'the text' });
+  });
+
+  it('UI-1 a page link that is not http(s) is dropped', () => {
+    expect(parseReportTrigger(answer({ report: REPORT, pageUrl: 'javascript:alert(1)' }))).toEqual({ kind: 'view', model: REPORT });
   });
 });

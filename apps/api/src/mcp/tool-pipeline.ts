@@ -169,7 +169,7 @@ export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promi
     ...builtins.map((t) => builtinTool(t, deps.widgets)),
     ...operationTools(deps, req.snapshot.configuration, granted),
     ...callableProcesses(deps, req.snapshot.configuration, req.caller).map(processTool),
-    ...callableReports(deps, req.snapshot.configuration, req.caller).map(reportTool),
+    ...callableReports(deps, req.snapshot.configuration, req.caller).map((definition) => reportTool(definition, deps.widgets.uriFor('report'))),
   ];
   try {
     await deps.audit.append({

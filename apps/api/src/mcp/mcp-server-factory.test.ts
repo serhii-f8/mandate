@@ -64,6 +64,7 @@ const unusedExecutor: ChangeSetExecutor = {
 
 const CHANGESET_HTML = '<!doctype html><title>changeset widget</title>';
 const APPROVAL_HTML = '<!doctype html><title>approval widget</title>';
+const REPORT_HTML = '<!doctype html><title>report</title>';
 let widgetDir: string;
 let twoBundles: WidgetBundles;
 
@@ -71,6 +72,7 @@ beforeAll(async () => {
   widgetDir = await mkdtemp(join(tmpdir(), 'mandate-factory-widgets-'));
   await writeFile(join(widgetDir, 'changeset.html'), CHANGESET_HTML);
   await writeFile(join(widgetDir, 'approval.html'), APPROVAL_HTML);
+  await writeFile(join(widgetDir, 'report.html'), REPORT_HTML);
   twoBundles = await WidgetBundles.load(widgetDir, (message) => {
     throw new Error(message);
   });
@@ -192,6 +194,7 @@ describe('MCP-5 UI resources', () => {
   const UI_META = { ui: { csp: {}, prefersBorder: true } };
   const CHANGESET = { uri: 'ui://mandate/changeset.html', name: 'changeset', title: 'Change-set', mimeType: 'text/html;profile=mcp-app', _meta: UI_META };
   const APPROVAL = { uri: 'ui://mandate/approval.html', name: 'approval', title: 'Approval', mimeType: 'text/html;profile=mcp-app', _meta: UI_META };
+  const REPORT = { uri: 'ui://mandate/report.html', name: 'report', title: 'Report', mimeType: 'text/html;profile=mcp-app', _meta: UI_META };
 
   it('MCP-5 server/discover declares the resources capability next to tools and the Tasks extension', async () => {
     const { json } = await handler().call(modernRequest('server/discover'));
@@ -201,13 +204,14 @@ describe('MCP-5 UI resources', () => {
     expect(result.capabilities.extensions?.[TASKS]).toEqual({});
   });
 
-  it('MCP-5 UI-6 resources/list names both bundles with the MCP Apps MIME type and an empty CSP', async () => {
+  it('MCP-5 UI-6 resources/list names every bundle with the MCP Apps MIME type and an empty CSP', async () => {
     const { json } = await handler().call(modernRequest('resources/list'));
     expect(json.error).toBeUndefined();
     const { resources } = json.result as { resources: unknown[] };
-    expect(resources).toHaveLength(2);
+    expect(resources).toHaveLength(3);
     expect(resources[0]).toEqual(CHANGESET);
     expect(resources[1]).toEqual(APPROVAL);
+    expect(resources[2]).toEqual(REPORT);
   });
 
   it('MCP-5 resources/read returns the bundle text with the same _meta', async () => {
@@ -215,6 +219,7 @@ describe('MCP-5 UI resources', () => {
     for (const [entry, html] of [
       [CHANGESET, CHANGESET_HTML],
       [APPROVAL, APPROVAL_HTML],
+      [REPORT, REPORT_HTML],
     ] as const) {
       const { json } = await h.call(modernRequest('resources/read', { uri: entry.uri }));
       expect(json.error).toBeUndefined();
@@ -253,7 +258,7 @@ describe('MCP-5 UI resources', () => {
     const read = await h.call(modernRequest('resources/read', { uri: CHANGESET.uri }));
     await h.call(modernRequest('resources/read', { uri: 'ui://mandate/nope.html' }));
     await h.call(modernRequest('resources/templates/list'));
-    expect((listed.json.result as { resources: unknown[] }).resources).toHaveLength(2);
+    expect((listed.json.result as { resources: unknown[] }).resources).toHaveLength(3);
     expect((read.json.result as { contents: unknown[] }).contents).toHaveLength(1);
     expect(h.audit.events).toEqual([]);
   });

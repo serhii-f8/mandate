@@ -15,13 +15,15 @@ afterEach(async () => {
 });
 
 describe('MCP-5 widget bundles', () => {
-  it('MCP-5 both files present: listed in order, read by exact URI, linked by kind', async () => {
+  it('MCP-5 all files present: listed in order, read by exact URI, linked by kind', async () => {
     await writeFile(join(dir, 'changeset.html'), '<html>cs</html>');
     await writeFile(join(dir, 'approval.html'), '<html>ap</html>');
+    await writeFile(join(dir, 'report.html'), '<html>rp</html>');
     const warn = vi.fn();
     const b = await WidgetBundles.load(dir, warn);
-    expect(b.list().map((r) => r.uri)).toEqual(['ui://mandate/changeset.html', 'ui://mandate/approval.html']);
+    expect(b.list().map((r) => r.uri)).toEqual(['ui://mandate/changeset.html', 'ui://mandate/approval.html', 'ui://mandate/report.html']);
     expect(b.read('ui://mandate/approval.html')?.html).toBe('<html>ap</html>');
+    expect(b.uriFor('report')).toBe('ui://mandate/report.html');
     expect(b.uriFor('changeset')).toBe('ui://mandate/changeset.html');
     expect(warn).not.toHaveBeenCalled();
   });
@@ -44,6 +46,7 @@ describe('MCP-5 widget bundles', () => {
 describe('MCP-6 a missing bundle falls back to text', () => {
   it('MCP-6 a missing approval.html is absent and warned once', async () => {
     await writeFile(join(dir, 'changeset.html'), 'x');
+    await writeFile(join(dir, 'report.html'), 'x');
     const warn = vi.fn();
     const b = await WidgetBundles.load(dir, warn);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -52,23 +55,24 @@ describe('MCP-6 a missing bundle falls back to text', () => {
       { file: join(dir, 'approval.html') },
     );
     expect(b.uriFor('approval')).toBeUndefined();
-    expect(b.list().map((r) => r.kind)).toEqual(['changeset']);
+    expect(b.list().map((r) => r.kind)).toEqual(['changeset', 'report']);
   });
 
   it('MCP-6 an empty file counts as missing', async () => {
     await writeFile(join(dir, 'changeset.html'), '');
     await writeFile(join(dir, 'approval.html'), 'x');
+    await writeFile(join(dir, 'report.html'), 'x');
     const warn = vi.fn();
     const b = await WidgetBundles.load(dir, warn);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(b.uriFor('changeset')).toBeUndefined();
-    expect(b.list().map((r) => r.kind)).toEqual(['approval']);
+    expect(b.list().map((r) => r.kind)).toEqual(['approval', 'report']);
   });
 
-  it('MCP-6 a missing directory warns for both and lists nothing', async () => {
+  it('MCP-6 a missing directory warns for each bundle and lists nothing', async () => {
     const warn = vi.fn();
     const b = await WidgetBundles.load(join(dir, 'nope'), warn);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(3);
     expect(b.list()).toEqual([]);
     expect(WidgetBundles.empty().list()).toEqual([]);
   });

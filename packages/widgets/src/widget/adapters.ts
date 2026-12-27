@@ -6,9 +6,10 @@
  * link, never a crash (Review Focus 1).
  */
 import type { CallToolResult } from '@modelcontextprotocol/client';
+import type { ReportViewModel } from '../views/ReportView.js';
 import type { ApprovalStateModel, ApprovalViewModel, ChangeSetViewModel, ItemFilter, ItemRowModel, ItemsPageModel, PlanModel,
   RunModel, StatsModel } from '../model.js';
-import { changeSetAnswerSchema, isPageUrl, reviewAnswerSchema, uuidSchema, type ChangeSetAnswer, type ItemAnswer, type ReviewAnswer } from './schemas.js';
+import { changeSetAnswerSchema, isPageUrl, reportAnswerSchema, reviewAnswerSchema, uuidSchema, type ChangeSetAnswer, type ItemAnswer, type ReviewAnswer } from './schemas.js';
 
 export type ChangeSetTrigger =
   | { kind: 'view'; model: ChangeSetViewModel }
@@ -274,6 +275,18 @@ export function parseApprovalTrigger(result: CallToolResult): ApprovalTrigger {
   if (result.isError !== true) {
     const model = fromReviewChangeset(structured);
     if (model !== undefined) return { kind: 'view', model };
+  }
+  return { kind: 'text', text: textOf(result), ...pageUrlOf(structured) };
+}
+
+export type ReportTrigger = { kind: 'view'; model: ReportViewModel; pageUrl?: string } | { kind: 'text'; text: string; pageUrl?: string };
+
+/** RPT-6: the answer of a report tool as the report view; an error or anything else as its text. */
+export function parseReportTrigger(result: CallToolResult): ReportTrigger {
+  const structured = isRecord(result.structuredContent) ? result.structuredContent : undefined;
+  if (result.isError !== true) {
+    const parsed = reportAnswerSchema.safeParse(structured);
+    if (parsed.success) return { kind: 'view', model: parsed.data.report, ...(parsed.data.pageUrl === undefined ? {} : { pageUrl: parsed.data.pageUrl }) };
   }
   return { kind: 'text', text: textOf(result), ...pageUrlOf(structured) };
 }

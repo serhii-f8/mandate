@@ -20,3 +20,4 @@ export * from "./views/ResultView.js";
 export * from "./views/ChangeSetView.js";
 export * from "./views/ApprovalView.js";
 export * from "./views/AuditSearchView.js";
+export * from "./views/ReportView.js";

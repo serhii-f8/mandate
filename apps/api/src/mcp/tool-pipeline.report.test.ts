@@ -82,7 +82,7 @@ function plain(answer: ToolAnswer): CallToolResult {
 }
 const text = (result: CallToolResult): string => result.content.map((c) => (c as { text?: string }).text ?? '').join('');
 
-function setup(options: { service?: boolean; outcome?: RunReportOutcome } = {}) {
+function setup(options: { service?: boolean; outcome?: RunReportOutcome; widgets?: PipelineDeps['widgets'] } = {}) {
   const audit = new InMemoryAuditLog();
   const runs: RunReportInput[] = [];
   const hits: string[] = [];
@@ -97,7 +97,7 @@ function setup(options: { service?: boolean; outcome?: RunReportOutcome } = {}) 
     now: () => 0,
     rateCounter,
     wallClock: () => new Date('2026-12-27T12:00:30.000Z'),
-    widgets: WidgetBundles.empty(),
+    widgets: options.widgets ?? WidgetBundles.empty(),
     publicUrl: new URL('https://mandate.example.test'),
     ...(options.service === false
       ? {}
@@ -126,6 +126,14 @@ describe('MCP-2 RPT-2 reports in the tool list', () => {
       annotations: { readOnlyHint: true },
     });
     expect((await listTools(t.deps, t.req(bob))).map((tool) => tool.name)).not.toContain(REPORT);
+  });
+
+  it('RPT-6 MCP-5 MCP-6 the report tool links the report widget when its bundle is present, and nothing when it is not', async () => {
+    const uri = 'ui://mandate/report.html';
+    const widgets: PipelineDeps['widgets'] = { list: () => [], read: () => undefined, uriFor: (kind) => (kind === 'report' ? uri : undefined) };
+    const linked = (await listTools(setup({ widgets }).deps, setup().req(alice))).find((tool) => tool.name === REPORT);
+    expect(linked?._meta).toEqual({ ui: { resourceUri: uri }, 'ui/resourceUri': uri });
+    expect((await listTools(setup().deps, setup().req(alice))).find((tool) => tool.name === REPORT)?._meta).toBeUndefined();
   });
 
   it('RPT-6 without the report service no report is listed or callable (fail closed)', async () => {

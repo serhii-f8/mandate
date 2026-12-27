@@ -19,7 +19,7 @@
   "scripts": {
     "build": "pnpm run build:lib && pnpm run build:widgets",
     "build:lib": "tsc -p tsconfig.build.json",
-    "build:widgets": "WIDGET=changeset vite build -c vite.widget.config.ts && WIDGET=approval vite build -c vite.widget.config.ts && node scripts/check-bundles.mjs",
+    "build:widgets": "WIDGET=changeset vite build -c vite.widget.config.ts && WIDGET=approval vite build -c vite.widget.config.ts && WIDGET=report vite build -c vite.widget.config.ts && node scripts/check-bundles.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run --project unit --passWithNoTests"

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type WidgetKind = 'changeset' | 'approval';
+export type WidgetKind = 'changeset' | 'approval' | 'report';
 
 /** MCP Apps resource MIME type (ext-apps `RESOURCE_MIME_TYPE`); written here so `api` needs no ext-apps dependency. */
 export const UI_MIME_TYPE = 'text/html;profile=mcp-app';
@@ -12,9 +12,10 @@ export const UI_MIME_TYPE = 'text/html;profile=mcp-app';
 export const WIDGET_RESOURCES: Readonly<Record<WidgetKind, { uri: string; file: string; name: string; title: string }>> = {
   changeset: { uri: 'ui://mandate/changeset.html', file: 'changeset.html', name: 'changeset', title: 'Change-set' },
   approval: { uri: 'ui://mandate/approval.html', file: 'approval.html', name: 'approval', title: 'Approval' },
+  report: { uri: 'ui://mandate/report.html', file: 'report.html', name: 'report', title: 'Report' },
 };
 
-const KINDS: readonly WidgetKind[] = ['changeset', 'approval'];
+const KINDS: readonly WidgetKind[] = ['changeset', 'approval', 'report'];
 
 export interface WidgetResource {
   kind: WidgetKind;
@@ -25,7 +26,7 @@ export interface WidgetResource {
 }
 
 export interface WidgetCatalog {
-  /** Present bundles, in the order changeset, approval. */
+  /** Present bundles, in the order changeset, approval, report. */
   list(): readonly WidgetResource[];
   /** Exact URI match. */
   read(uri: string): WidgetResource | undefined;

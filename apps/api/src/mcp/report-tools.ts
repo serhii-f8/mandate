@@ -20,9 +20,10 @@ export function listedReports(configuration: Pick<LoadedConfiguration, 'reports'
   return [...configuration.reports.values()].filter((definition) => listed.has(definition.id));
 }
 
-/** A report as a tool: its ID is its name. It only reads. */
-export function reportTool(definition: ReportDefinition): Tool {
+/** A report as a tool: its ID is its name. It only reads. Linked to the report widget when its bundle is present (MCP-5, MCP-6). */
+export function reportTool(definition: ReportDefinition, widgetUri?: string): Tool {
   return {
+    ...(widgetUri === undefined ? {} : { _meta: { ui: { resourceUri: widgetUri }, 'ui/resourceUri': widgetUri } }),
     name: definition.id,
     title: definition.title,
     description: definition.description === undefined ? definition.title : `${definition.title}. ${definition.description}`,

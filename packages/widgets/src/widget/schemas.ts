@@ -194,3 +194,14 @@ export const reviewAnswerSchema = z.object({
 export type ChangeSetAnswer = z.infer<typeof changeSetAnswerSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 export type ItemAnswer = z.infer<typeof itemSchema>;
+
+/** RPT-6: the answer of a report tool. Every label and cell is text; anything else is not a report. */
+const reportBlockSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('stat'), title: z.string(), value: z.number(), complete: z.boolean(), skipped: z.number().optional() }),
+  z.object({ kind: z.literal('bars'), title: z.string(), bars: z.array(z.object({ label: z.string(), value: z.number() })), other: z.number().optional(), complete: z.boolean() }),
+  z.object({ kind: z.literal('table'), title: z.string(), columns: z.array(z.string()), rows: z.array(z.array(z.string())), total: z.number(), shown: z.number(), complete: z.boolean() }),
+]);
+export const reportAnswerSchema = z.object({
+  report: z.object({ id: z.string(), title: z.string(), complete: z.boolean(), blocks: z.array(reportBlockSchema) }),
+  pageUrl: pageUrlSchema.optional(),
+});

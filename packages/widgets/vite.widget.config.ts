@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-const WIDGETS = ['changeset', 'approval'] as const;
+const WIDGETS = ['changeset', 'approval', 'report'] as const;
 const widget = WIDGETS.find((w) => w === process.env.WIDGET);
 if (widget === undefined) throw new Error(`WIDGET must be one of ${WIDGETS.join(', ')}`);
 // Always a production bundle, also when the caller runs under NODE_ENV=test (a Vitest child): Vite

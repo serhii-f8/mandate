@@ -61,15 +61,16 @@ afterAll(async () => {
 });
 
 describe('MCP-5 UI resources over HTTP', () => {
-  it('MCP-5 a real client lists and reads both resources', async () => {
+  it('MCP-5 a real client lists and reads every resource', async () => {
     const client = await connectClient({ era: 'modern', baseUrls: [api.url], token: alice });
     try {
       const { resources } = await client.listResources();
       expect(resources).toEqual([
         { uri: 'ui://mandate/changeset.html', name: 'changeset', title: 'Change-set', mimeType: MIME, _meta: UI_META },
         { uri: 'ui://mandate/approval.html', name: 'approval', title: 'Approval', mimeType: MIME, _meta: UI_META },
+        { uri: 'ui://mandate/report.html', name: 'report', title: 'Report', mimeType: MIME, _meta: UI_META },
       ]);
-      for (const file of ['changeset.html', 'approval.html']) {
+      for (const file of ['changeset.html', 'approval.html', 'report.html']) {
         const uri = `ui://mandate/${file}`;
         const { contents } = await client.readResource({ uri });
         expect(contents).toEqual([{ uri, mimeType: MIME, text: await readFile(join(WIDGET_DIR, file), 'utf8'), _meta: UI_META }]);
@@ -83,7 +84,7 @@ describe('MCP-5 UI resources over HTTP', () => {
     const client = await connectClient({ era: 'legacy', baseUrls: [api.url], token: alice });
     try {
       const { resources } = await client.listResources();
-      expect(resources.map((r) => r.uri)).toEqual(['ui://mandate/changeset.html', 'ui://mandate/approval.html']);
+      expect(resources.map((r) => r.uri)).toEqual(['ui://mandate/changeset.html', 'ui://mandate/approval.html', 'ui://mandate/report.html']);
       const { contents } = await client.readResource({ uri: 'ui://mandate/changeset.html' });
       expect(contents).toEqual([{ uri: 'ui://mandate/changeset.html', mimeType: MIME, text: await readFile(join(WIDGET_DIR, 'changeset.html'), 'utf8'), _meta: UI_META }]);
     } finally {
