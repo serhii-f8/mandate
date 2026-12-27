@@ -89,16 +89,16 @@ describe('OPS-5 OPS-6 Gitea label writer', () => {
 
   it('OPS-5 label resolution pages until a short page', async () => {
     const page1 = Array.from({ length: 50 }, (_, i) => label(i + 1, `label-${String(i + 1).padStart(2, '0')}`));
-    const exchanges = [labelsPage(1, page1), labelsPage(2, [label(51, 'page-two')]), put(30, [51, 3], 200, [label(3, 'label-03'), label(51, 'page-two')])];
+    const exchanges = [labelsPage(1, page1), labelsPage(2, [label(51, 'page-two')]), put(30, [3, 51], 200, [label(3, 'label-03'), label(51, 'page-two')])];
     const r = replay(exchanges);
-    expect(await setLabels(r.ctx, [rec(30, ['page-two', 'label-03'])], ARGS)).toEqual(['ok']);
+    expect(await setLabels(r.ctx, [rec(30, ['label-03', 'page-two'])], ARGS)).toEqual(['ok']);
     expect(r.pending()).toBe(0);
   });
 
   it('OPS-5 a 2xx answer that differs from the request is ok so core verifies it', async () => {
     // The write landed (maybe partially): `failed` would record it as refused and skip core's verify read.
-    const r = replay([labelsPage(1, SEEDED), put(30, [3, 1], 200, [label(3, 'feature')])]);
-    expect(await setLabels(r.ctx, [rec(30, ['feature', 'bug'])], ARGS)).toEqual(['ok']);
+    const r = replay([labelsPage(1, SEEDED), put(30, [1, 3], 200, [label(3, 'feature')])]);
+    expect(await setLabels(r.ctx, [rec(30, ['bug', 'feature'])], ARGS)).toEqual(['ok']);
     expect(r.pending()).toBe(0);
   });
 
@@ -108,10 +108,11 @@ describe('OPS-5 OPS-6 Gitea label writer', () => {
     expect(r.pending()).toBe(0);
   });
 
-  it('OPS-5 a reordered label set writes and verifies as ok', async () => {
-    // Writer outcome only (F8): core's order-sensitive verify read may still mark the item drift.
-    const r = replay([labelsPage(1, SEEDED), put(3, [4, 1], 200, [label(1, 'bug'), label(4, 'triage')])]);
-    expect(await setLabels(r.ctx, [rec(3, ['triage', 'bug'])], ARGS)).toEqual(['ok']);
+  it('PSET-10 labels that are not in the order a read answers them, or that repeat a name, fail the record and nothing is sent', async () => {
+    // Core compares the list by order: the PUT would land, the verify read would answer the sorted
+    // list, the item would end as drift and its rollback would be skipped. Written and not undoable.
+    const r = replay([labelsPage(1, SEEDED), put(8, [1, 4], 200, [label(1, 'bug'), label(4, 'triage')])]);
+    expect(await setLabels(r.ctx, [rec(3, ['triage', 'bug']), rec(5, ['bug', 'bug']), rec(8, ['bug', 'triage'])], ARGS)).toEqual(['failed', 'failed', 'ok']);
     expect(r.pending()).toBe(0);
   });
 

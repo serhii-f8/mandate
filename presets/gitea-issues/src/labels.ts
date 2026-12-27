@@ -76,6 +76,10 @@ export async function setLabels(ctx: CodeContext, records: readonly WriteRecord[
     const id = targetId(record, repo);
     const { labels } = record;
     if (id === undefined || !Array.isArray(labels) || !labels.every((l): l is string => typeof l === 'string')) return undefined;
+    // Core compares the list by order and a read answers it sorted, each name once. Any other
+    // list would be written, end as drift at the verify read and have its rollback skipped: a
+    // change nobody can undo. A rollback record comes from a read and is always in this form.
+    if (labels.some((name, i) => i > 0 && !((labels[i - 1] ?? '') < name))) return undefined;
     return { id, labels };
   };
 

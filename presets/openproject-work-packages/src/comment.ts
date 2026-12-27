@@ -40,8 +40,9 @@ export async function comment(ctx: CodeContext, args: unknown): Promise<CodeCall
     if (current?.scope !== a.scope) return REFUSED;
   }
   const res = await ctx.http.send({ method: 'POST', path: `${path}/activities`, body: { comment: { raw: a.body } } });
-  // A 2xx the client could not read has still stored the comment.
-  if (res.ok || res.code === 'invalid_response') return { ok: true };
+  if (res.ok) return { ok: true };
+  // A 2xx the client could not read (`invalid_response`: not JSON, as a proxy's page is) is open
+  // like a timeout: an opaque call has no read after it that would say whether it was stored.
   // A timeout, a transport error or a 5xx leaves the outcome open.
   return refused(res) ? REFUSED : UNKNOWN;
 }

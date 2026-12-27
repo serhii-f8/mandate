@@ -180,9 +180,9 @@ Gitea's `PUT …/labels` silently drops unknown names and IDs, so the writer res
   carry the labels read before execution while the arguments still describe the forward change.
   The PUT replaces the whole label set, so sending a record again after a retried batch is
   harmless.
-- **Give labels sorted.** Core compares the label list by order: `[triage, bug]` on an issue
-  with `[bug, triage]` shows as a change, writes, and the item ends `drift` (the verify read
-  answers the sorted list). Sorted labels avoid this.
+- **Labels are given sorted, each once.** A read answers label names sorted by code point, and
+  core compares the list by order. `[triage, bug]` would be written, end as `drift` at the verify
+  read and could not be rolled back, so the writer fails such a record and sends nothing.
 
 ### `issues.close_milestone`
 

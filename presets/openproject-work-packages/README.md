@@ -255,7 +255,8 @@ written for 1.0.0 has to be looked at for the first point:
 
 - **`issues.comment`** is opaque. A comment that was added stays: the preset does not edit or
   delete comments, and OpenProject 17.9.12 has no call that deletes one. The call is sent once. If
-  its outcome is unknown (a timeout after sending), the comment may or may not exist: look at the
+  its outcome is unknown (a timeout after sending, or an answer that is not JSON, as a proxy's
+  page would be; 1.0.0 reported the latter as added), the comment may or may not exist: look at the
   work package before sending again, because a second call adds a second comment.
 - **`issues.update_fields`** can be rolled back (`replay_previous_state`): the rollback writes the
   title, the status and the version that were read before the change. It restores those three

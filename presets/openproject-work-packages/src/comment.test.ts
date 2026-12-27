@@ -34,12 +34,13 @@ describe('OPS-5 OpenProject comment call', () => {
     }
   });
 
-  it('EXE-4 a refusal is definite, an open outcome is not, and a 2xx the client cannot read has stored the comment', async () => {
+  it('EXE-4 a refusal is definite, an open outcome is not, and a 2xx the client cannot read is open too', async () => {
     for (const status of [400, 403, 404, 422, 429]) expect(await comment(replay([post(status)]).ctx, ARGS), String(status)).toEqual({ ok: false, definite: true });
     for (const c of ['mapping', 'busy', 'egress_denied'] as const) expect(await comment(replay([code(c)]).ctx, ARGS), c).toEqual({ ok: false, definite: true });
     for (const status of [408, 500, 503]) expect(await comment(replay([post(status)]).ctx, ARGS), String(status)).toEqual({ ok: false, definite: false });
     for (const c of ['timeout', 'network'] as const) expect(await comment(replay([code(c)]).ctx, ARGS), c).toEqual({ ok: false, definite: false });
-    expect(await comment(replay([code('invalid_response')]).ctx, ARGS)).toEqual({ ok: true });
+    // Not JSON, as a proxy's login page is: nothing says the comment was stored, and no read follows an opaque call.
+    expect(await comment(replay([code('invalid_response')]).ctx, ARGS)).toEqual({ ok: false, definite: false });
   });
 
   it('OPS-5 a bad argument is refused before any request', async () => {
