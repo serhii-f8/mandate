@@ -2,18 +2,22 @@
 // Copyright 2026 The Mandate Authors
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { createApi } from '../api.js';
+import { PROCESSES_PATH } from '../routes.js';
 
-/** Container of `/app`: links the pages; Audit only when the session says `viewAudit` (UI-2). The api enforces it regardless (SEC-1). */
+/** Container of `/app`: links the pages; Audit only when the session says `viewAudit` (UI-2), Processes only when it says `processes` (UI-10). The api enforces it regardless (SEC-1). */
 export function IndexPage(): ReactElement {
   const api = useMemo(() => createApi(), []);
   const [viewAudit, setViewAudit] = useState(false);
+  const [processes, setProcesses] = useState(false);
   // The files page is offered unless the api answered 403: no role of the user has an operation that takes a file (CS-10).
   const [showFiles, setShowFiles] = useState(false);
   useEffect(() => {
     let live = true;
     api.session().then(
       (s) => {
-        if (live) setViewAudit(s.viewAudit);
+        if (!live) return;
+        setViewAudit(s.viewAudit);
+        setProcesses(s.processes === true);
       },
       () => undefined,
     );
@@ -41,6 +45,12 @@ export function IndexPage(): ReactElement {
           <a href="/app/approvals">Approvals</a>
           <p>Change-sets waiting for your decision.</p>
         </li>
+        {processes ? (
+          <li>
+            <a href={PROCESSES_PATH}>Processes</a>
+            <p>Runs of your processes: where each stands, and why one stopped.</p>
+          </li>
+        ) : null}
         <li>
           <a href="/app/reports">Reports</a>
           <p>Read-only views of your systems, computed when you open them.</p>

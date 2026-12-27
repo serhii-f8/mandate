@@ -34,9 +34,25 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
 /** PRC-11, PRC-12: a wait step waits for something other than a change-set. */
 const WAIT_TEXT: Readonly<Record<string, string>> = { time: 'Waiting for the set time', condition: 'Waiting for its condition' };
 
-function stepText(step: { status: string; wait?: string }): string {
+type Step = ProcessRunDetail['steps'][number];
+
+function stepText(step: Pick<Step, 'status' | 'wait'>): string {
   if (step.status === 'waiting' && step.wait !== undefined) return WAIT_TEXT[step.wait] ?? 'Waiting';
   return STEP_TEXT[step.status] ?? step.status;
+}
+
+/** "45 seconds", "2 minutes", "3 hours": the pause between two looks, in the largest unit that is whole. */
+function pause(seconds: number): string {
+  const [n, unit] = seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
+  return `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/** PRC-14: while a step waits for a time or a condition, until when; otherwise the status in words. */
+function StepStatus({ step }: { step: Step }): ReactElement {
+  if (step.status !== 'waiting' || step.wait === undefined || step.until === undefined) return <>{stepText(step)}</>;
+  const until = <time dateTime={step.until}>{formatDateTime(step.until)}</time>;
+  if (step.wait === 'time') return <>Waiting until {until}</>;
+  return step.every === undefined ? <>Waiting for its condition, gives up {until}</> : <>Checks every {pause(step.every)}, gives up {until}</>;
 }
 
 const RUN_TEXT: Readonly<Record<string, string>> = { running: 'Running', completed: 'Completed', cancelled: 'Cancelled' };
@@ -116,6 +132,12 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
             by the trigger <code>{run.trigger}</code>
           </span>
         )}
+        {run.progressedAt === undefined ? null : (
+          <span>
+            {' '}
+            · last moved <time dateTime={run.progressedAt}>{formatDateTime(run.progressedAt)}</time>
+          </span>
+        )}
       </p>
       <div className="run-sheet">
         <div className="run-state" data-status={run.status}>
@@ -134,7 +156,9 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
               <li key={step.id} data-state={state} {...(state === 'current' ? { 'aria-current': 'step' as const } : {})}>
                 <span className="run-step-number">{String(i + 1)}</span>
                 <div className="run-step">
-                  <strong>{step.id}</strong> {step.operation === '' ? null : <code>{step.operation}</code>} <span className="run-step-status">{stepText(step)}</span>
+                  <strong>{step.id}</strong> {step.operation === '' ? null : <code>{step.operation}</code>} <span className="run-step-status">
+                    <StepStatus step={step} />
+                  </span>
                   {step.code === undefined ? null : (
                     <>
                       {' '}

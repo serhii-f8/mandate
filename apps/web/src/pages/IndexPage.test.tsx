@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const session = (viewAudit: boolean) => ({ subject: 's', roles: [], csrfToken: 't', authTime: '2030-01-01T00:00:00.000Z', fresh: true, expiresAt: '2030-01-01T08:00:00.000Z', viewAudit });
+const session = (viewAudit: boolean, processes = false) => ({ subject: 's', roles: [], csrfToken: 't', authTime: '2030-01-01T00:00:00.000Z', fresh: true, expiresAt: '2030-01-01T08:00:00.000Z', viewAudit, processes });
 
 describe('IndexPage', () => {
   it('UI-2 the home page links the audit page only for viewAudit', async () => {
@@ -18,6 +18,18 @@ describe('IndexPage', () => {
       render(<IndexPage />);
       await waitFor(() => { expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy(); });
       await waitFor(() => { expect(screen.queryByRole('link', { name: 'Audit' }) !== null).toBe(viewAudit); });
+      cleanup();
+    }
+  });
+});
+
+describe('IndexPage processes link', () => {
+  it('UI-10 the home page links the processes page only for a session the api says has one', async () => {
+    for (const processes of [true, false]) {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(session(false, processes)), { status: 200 }))));
+      render(<IndexPage />);
+      await waitFor(() => { expect(screen.getByRole('link', { name: 'Approvals' })).toBeTruthy(); });
+      await waitFor(() => { expect(screen.queryByRole('link', { name: 'Processes' }) !== null).toBe(processes); });
       cleanup();
     }
   });

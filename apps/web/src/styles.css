@@ -692,3 +692,77 @@ body {
     margin-left: 0;
   }
 }
+
+/*
+ * UI-11: the runs one may see. The filter is a row of links, marked as the masthead marks a page;
+ * a row carries the colour of its status on its leading edge, as the head of a run's own page does.
+ */
+.run-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: -4px 0 18px;
+}
+.mandate .run-filter a {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 2px solid transparent;
+}
+.mandate .run-filter a:hover {
+  color: var(--color-text-primary);
+}
+.mandate .run-filter a[aria-current='page'] {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  border-bottom-color: var(--seal);
+}
+.page-processes table.runs td:first-child {
+  border-left: 4px solid var(--color-text-secondary);
+}
+.page-processes table.runs tr[data-status='running'] td:first-child {
+  border-left-color: var(--waiting);
+}
+.page-processes table.runs tr[data-status='completed'] td:first-child {
+  border-left-color: var(--seal);
+}
+.page-processes table.runs tr[data-status='stopped'] td:first-child {
+  border-left-color: var(--color-text-danger);
+}
+.page-processes table.runs tr[data-status='stopped'] .run-row-status {
+  color: var(--color-text-danger);
+}
+.page-processes .startable {
+  max-width: 44rem;
+  margin-top: 44px;
+}
+.page-processes .startable h2 {
+  margin: 0 0 6px;
+}
+.page-processes .startable > p {
+  margin: 0 0 16px;
+  color: var(--color-text-secondary);
+}
+.page-processes .startable .destinations strong {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+.page-processes .startable .destinations code {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+/* Five pages and the name of who is signed in do not fit one line of a phone. */
+.masthead nav {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.page-processes table.runs + p {
+  margin: 16px 0 0;
+}
+/* On a narrow screen the table scrolls sideways; the two columns of words keep a width that reads. */
+.page-processes table.runs td:first-child {
+  min-width: 9rem;
+}
+.page-processes table.runs .run-row-status {
+  min-width: 15rem;
+}

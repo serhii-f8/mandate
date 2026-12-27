@@ -164,3 +164,39 @@ describe('UI-8 the page of a process run', () => {
     expect(screen.queryByText(/by the trigger/)).toBeNull();
   });
 });
+
+describe('PRC-14 UI-8 what a waiting step waits for, and when the run last moved', () => {
+  it('PRC-14 a step that waits for a time says until when; one that waits for a condition says how often it looks and when it gives up', async () => {
+    const until = '2030-01-01T10:20:00.000Z';
+    stub(200, {
+      ...run,
+      progressedAt: '2030-01-01T09:00:00.000Z',
+      steps: [
+        { id: 'settle', operation: '', status: 'waiting', wait: 'time', until },
+        { id: 'green', operation: 'ci.builds.get', status: 'waiting', wait: 'condition', until, every: 120 },
+        { id: 'slow', operation: 'ci.builds.get', status: 'waiting', wait: 'condition', until, every: 45 },
+        { id: 'later', operation: 'ci.builds.get', status: 'pending', wait: 'condition' },
+      ],
+    });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    const [time, condition, seconds, later] = screen.getAllByRole('listitem');
+    // A wait for a time has no operation to name.
+    expect(time?.textContent).toMatch(/^1settle {2}Waiting until /);
+    expect(condition?.textContent).toMatch(/^2green ci\.builds\.get Checks every 2 minutes, gives up /);
+    expect(seconds?.textContent).toMatch(/^3slow ci\.builds\.get Checks every 45 seconds, gives up /);
+    expect(later?.textContent).toBe('4later ci.builds.get Not reached');
+    // The deadlines are times a machine can read too.
+    expect([...document.querySelectorAll('.run-steps time')].map((t) => t.getAttribute('datetime'))).toEqual([until, until, until]);
+    expect(document.querySelector('.run-meta')?.textContent).toMatch(/last moved /);
+    expect([...document.querySelectorAll('.run-meta time')].map((t) => t.getAttribute('datetime'))).toEqual(['2030-01-01T00:00:00.000Z', '2030-01-01T09:00:00.000Z']);
+  });
+
+  it('PRC-14 a waiting step without a deadline, as an older api answers, reads as before', async () => {
+    stub(200, { ...run, steps: [{ id: 'settle', operation: '', status: 'waiting', wait: 'time' }] });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1settle  Waiting for the set time']);
+    expect(document.querySelector('.run-meta')?.textContent).not.toMatch(/last moved/);
+  });
+});

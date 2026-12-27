@@ -8,6 +8,7 @@ import { ChangeSetPage } from './pages/ChangeSetPage.js';
 import { FilesPage } from './pages/FilesPage.js';
 import { CredentialsPage } from './pages/CredentialsPage.js';
 import { IndexPage } from './pages/IndexPage.js';
+import { ProcessesPage } from './pages/ProcessesPage.js';
 import { ProcessRunPage } from './pages/ProcessRunPage.js';
 import { ReportPage } from './pages/ReportPage.js';
 import { ReportsPage } from './pages/ReportsPage.js';
@@ -37,6 +38,8 @@ function Page({ r }: { r: Route }): ReactElement {
       return <FilesPage />;
     case 'changeset':
       return <ChangeSetPage id={r.id} />;
+    case 'processes':
+      return <ProcessesPage />;
     case 'process':
       return <ProcessRunPage id={r.id} />;
     case 'reports':

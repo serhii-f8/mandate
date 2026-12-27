@@ -16,6 +16,8 @@ export interface Session {
   expiresAt: string;
   /** The role may open the audit page; the api enforces it again on every request (SEC-1). */
   viewAudit: boolean;
+  /** UI-10: the frame links the processes page. Absent from an api older than the page. */
+  processes?: boolean;
 }
 
 export interface CredentialListEntry extends CredentialRow {
@@ -36,7 +38,7 @@ export class NotFound extends Error {
   }
 }
 
-/** Thrown when the api answers 400 to an audit query: the filter values are malformed. */
+/** Thrown when the api answers 400 to a query (audit, process runs): the filter values are malformed. */
 export class BadQuery extends Error {
   constructor() {
     super('bad query');
@@ -51,9 +53,40 @@ export interface ProcessRunDetail {
   status: string;
   stopCode?: string;
   startedAt: string;
+  /** PRC-14: when the run last moved. */
+  progressedAt?: string;
   /** TRG-2: the trigger that started the run. */
   trigger?: string;
-  steps: { id: string; operation: string; status: string; wait?: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
+  /** PRC-14: `until` and `every` (seconds) only while the step waits for a time or a condition. */
+  steps: { id: string; operation: string; status: string; wait?: string; until?: string; every?: number; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
+}
+
+/** UI-11: a run as the list shows it. `starter` only for a viewer of the audit log. */
+export interface ProcessRunRow {
+  id: string;
+  processId: string;
+  title: string;
+  status: string;
+  stopCode?: string;
+  startedAt: string;
+  progressedAt: string;
+  trigger?: string;
+  mine: boolean;
+  starter?: string;
+}
+
+export interface ProcessRunList {
+  runs: ProcessRunRow[];
+  nextCursor?: string;
+}
+
+/** UI-11: a process the session may start, as the page describes it. */
+export interface StartableProcess {
+  id: string;
+  title: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+  triggers: { id: string; schedule: string; timeZone: string }[];
 }
 
 /** UI-9: a report as the list and its page describe it. */
@@ -252,6 +285,18 @@ export function createApi(fetcher: typeof fetch = (input, init) => fetch(input, 
     approvals: (after?: string): Promise<ApprovalQueue> =>
       get('approvals', `/api/v1/approvals${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`),
     processRun: (id: string): Promise<ProcessRunDetail> => get('process run', `/api/v1/process-runs/${encodeURIComponent(id)}`),
+    /** UI-11: one page of the runs the session may see. A 400 means the api refused the filter or the cursor. */
+    async processRuns(query: { status?: string; cursor?: string } = {}): Promise<ProcessRunList> {
+      const params = new URLSearchParams();
+      if (query.status !== undefined) params.set('status', query.status);
+      if (query.cursor !== undefined) params.set('cursor', query.cursor);
+      const text = params.toString();
+      const response = await fetcher(`/api/v1/process-runs${text === '' ? '' : `?${text}`}`, { credentials: 'same-origin' });
+      if (response.status === 400) throw new BadQuery();
+      if (!response.ok && response.status !== 401) throw new Error(`process runs: HTTP ${String(response.status)}`);
+      return (await json(response)) as ProcessRunList;
+    },
+    processes: async (): Promise<StartableProcess[]> => (await get<{ processes: StartableProcess[] }>('processes', '/api/v1/processes')).processes,
     reports: async (): Promise<ReportDescription[]> => (await get<{ reports: ReportDescription[] }>('reports', '/api/v1/reports')).reports,
     report: (id: string): Promise<ReportDescription> => get('report', `/api/v1/reports/${encodeURIComponent(id)}`),
     /** The input goes in the body, never in the address (SEC-3). */

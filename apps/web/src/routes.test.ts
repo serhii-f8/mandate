@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { changesetPath, processRunPath, reportPath, route } from './routes.js';
+import { changesetPath, PROCESSES_PATH, processRunPath, reportPath, route } from './routes.js';
 
 const ID = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
 
@@ -25,8 +25,13 @@ describe('UI-2 routes', () => {
     expect(route(`/app/processes/${ID}`)).toEqual({ kind: 'process', id: ID });
     expect(route(`/app/processes/${ID}/`)).toEqual({ kind: 'process', id: ID });
     expect(route('/app/processes/x')).toEqual({ kind: 'not_found' });
-    expect(route('/app/processes')).toEqual({ kind: 'not_found' });
     expect(processRunPath(ID)).toBe(`/app/processes/${ID}`);
+  });
+
+  it('UI-11 the list of process runs has its page', () => {
+    expect(route('/app/processes')).toEqual({ kind: 'processes' });
+    expect(route('/app/processes/')).toEqual({ kind: 'processes' });
+    expect(PROCESSES_PATH).toBe('/app/processes');
   });
 
   it('UI-9 the report list and a report have their pages; a malformed report ID is not found', () => {

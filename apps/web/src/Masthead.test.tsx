@@ -42,6 +42,22 @@ describe('UI-10 the frame of every trusted page', () => {
     }
   });
 
+  it('UI-10 links the processes page only for a session the api says has one, and marks it on the list and on a run', async () => {
+    for (const processes of [true, false]) {
+      stubSession(200, { username: 'alice', processes });
+      render(<Masthead current="process" />);
+      await screen.findByText('alice');
+      expect(screen.queryByRole('link', { name: 'Processes' }) !== null).toBe(processes);
+      if (processes) expect(screen.getByRole('link', { name: 'Processes' }).getAttribute('aria-current')).toBe('page');
+      cleanup();
+    }
+    stubSession(200, { username: 'alice', processes: true });
+    render(<Masthead current="processes" />);
+    await screen.findByText('alice');
+    const link = screen.getByRole('link', { name: 'Processes' });
+    expect([link.getAttribute('href'), link.getAttribute('aria-current')]).toEqual(['/app/processes', 'page']);
+  });
+
   it('UI-10 without a session it names nobody and still links the pages; the page itself starts the login', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { assign });
