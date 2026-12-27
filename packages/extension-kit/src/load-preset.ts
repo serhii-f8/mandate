@@ -6,8 +6,10 @@
  * connection. The result is described by this package's own types, so the loader and the adapter
  * stay internal.
  */
-import { readFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { rmSync } from 'node:fs';
+import { mkdtemp, readFile, realpath, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { createOpenApiAdapter } from '@mandate/adapters';
 import { loadConfigurationSources, resolvePreset } from '@mandate/config';
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
@@ -76,6 +78,32 @@ export type LoadPresetResult = { readonly ok: true; readonly preset: KitPreset }
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+const linked = new Map<string, string>();
+let cleanupRegistered = false;
+
+/**
+ * A preset directory that holds the one package and nothing else. The loader finds a package by
+ * its name among the directories it is given, so the package's own parent would also offer every
+ * sibling of the same name (a copy, a second worktree). The directory is a link, kept until the
+ * process ends: what was loaded from it may still be read.
+ */
+export async function presetDirectoryOf(packageDir: string): Promise<string> {
+  const real = await realpath(packageDir);
+  const known = linked.get(real);
+  if (known !== undefined) return known;
+  const root = await mkdtemp(join(tmpdir(), 'mandate-kit-'));
+  // A junction on Windows, where a directory link needs no privilege; ignored elsewhere.
+  await symlink(real, join(root, 'package'), 'junction');
+  linked.set(real, root);
+  if (!cleanupRegistered) {
+    cleanupRegistered = true;
+    process.once('exit', () => {
+      for (const dir of linked.values()) rmSync(dir, { recursive: true, force: true });
+    });
+  }
+  return root;
+}
+
 export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResult> {
   const presetDir = resolve(input.presetDir);
   let name: unknown;
@@ -98,7 +126,9 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
   // The slots of the processes and reports the package carries (EXT-4) are all bound to the one
   // connection, so they load against the package's own operations. A package that does not
   // resolve is reported by the load below.
-  const resolved = await resolvePreset({ id: 'kit', package: name, version }, [dirname(presetDir)]);
+  const presetDirs = [await presetDirectoryOf(presetDir)];
+  // Only looked at here: the load below is what runs the package's code.
+  const resolved = await resolvePreset({ id: 'kit', package: name, version }, presetDirs, undefined, { skipCode: true });
   const slots = resolved.ok ? resolved.preset.content.slots : [];
   const text = presetConnectionYaml({
     presetId: 'kit',
@@ -110,8 +140,7 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
     ...(slots.length === 0 ? {} : { bind: Object.fromEntries(slots.map((slot) => [slot, connectionId])) }),
     ...(input.extraYaml === undefined ? {} : { extra: input.extraYaml }),
   });
-  // The package is found by name in the directory that holds it, as in a preset directory.
-  const result = await loadConfigurationSources([{ file: 'config.yaml', text }], { resolver: adapter.resolver, presetDirs: [dirname(presetDir)] });
+  const result = await loadConfigurationSources([{ file: 'config.yaml', text }], { resolver: adapter.resolver, presetDirs });
   if (!result.ok) {
     return {
       ok: false,

@@ -58,6 +58,7 @@ export type LoadPresetResult = {
     readonly ok: false;
     readonly issues: readonly KitIssue[];
 };
+export declare function presetDirectoryOf(packageDir: string): Promise<string>;
 export declare function loadPreset(input: LoadPresetInput): Promise<LoadPresetResult>;
 
 // file: extension-kit/src/version.d.ts

@@ -230,7 +230,8 @@ async function presetInspect(args: readonly string[], out: (line: string) => voi
     out(PRESETS_NOT_SET);
     return 1;
   }
-  const result = await resolvePreset({ id: 'inspect', package: parsed.name, ...(parsed.version === undefined ? {} : { version: parsed.version }) }, presetDirs);
+  // Looking at a package must not run it: the code module is not imported.
+  const result = await resolvePreset({ id: 'inspect', package: parsed.name, ...(parsed.version === undefined ? {} : { version: parsed.version }) }, presetDirs, undefined, { skipCode: true });
   if (!result.ok) {
     for (const issue of result.issues) {
       // The entry is not in a file: say it in the command's own words.
@@ -243,7 +244,7 @@ async function presetInspect(args: readonly string[], out: (line: string) => voi
   const preset = result.preset;
   out(`package: ${preset.package}`);
   out(`version: ${preset.version}`);
-  out(`integrity: ${preset.integrity ?? 'cannot be computed (the package ships a symbolic link or too much)'}`);
+  out(`integrity: ${preset.integrity ?? `cannot be pinned (${preset.unpinnable ?? 'the package cannot be hashed'})`}`);
   out(preset.hasCode ? 'code: yes (installing this package installs code that runs in the server)' : 'code: no (declarative)');
   out(`sdk: ${preset.sdk ?? 'not declared'}`);
   out(`operations: ${String(preset.operations.length)}`);

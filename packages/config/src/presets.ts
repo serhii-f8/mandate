@@ -10,8 +10,8 @@
  * the declared defaults before `presetDocumentSchema` applies, and again per binding with the
  * connection's `preset_params` (`bindPresetParams`).
  */
-import { lstat, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CONNECTOR_SDK_VERSION } from '@mandate/connector-sdk';
 import semver from 'semver';
 import { z } from 'zod';
@@ -59,8 +59,10 @@ export interface LoadedPreset {
   readonly specFile?: string;
   /** EXT-4: the files of processes and reports the package carries, the IDs in them and the slots they use. */
   readonly content: { readonly files: readonly PackagedFile[] } & PackagedSummary;
-  /** EXT-2: the content hash of the installed package; absent when it cannot be hashed. */
+  /** EXT-2: the content hash of the installed package; absent when the package cannot be pinned. */
   readonly integrity?: string;
+  /** EXT-2: why the package cannot be pinned: it cannot be hashed, or the hash leaves out something the platform loads. */
+  readonly unpinnable?: string;
   /** The package runs code of its own (`mandate.code`): installing it is installing code. */
   readonly hasCode: boolean;
   /** `mandate.sdk` of the package; absent for a package without `mandate`. */
@@ -107,6 +109,8 @@ export async function readSpecFile(path: string): Promise<{ ok: true; text: stri
 export interface ResolvePresetOptions {
   /** How the code module is imported; native `import()` when absent (see `LoadOptions.importModule`). */
   readonly importModule?: ImportModule;
+  /** EXT-3: look at the package without running it. The code module is not imported; `hasCode` says whether there is one. */
+  readonly skipCode?: boolean;
 }
 
 export async function resolvePreset(
@@ -145,6 +149,25 @@ export async function resolvePreset(
 
   const realDir = await realpath(found.dir);
 
+  // EXT-2: the hash of what the package ships, before anything else of it is read. A package that
+  // cannot be pinned still loads unpinned, as it did before pins existed; a pinned one must match,
+  // and its pin must cover every file the platform loads from it.
+  const hashed = await packageIntegrity(found.dir, found.packageJson);
+  let unpinnable: string | undefined = hashed.ok ? undefined : `the package cannot be pinned: ${hashed.message}`;
+  const refused = (message: string): PresetResult => ({ ok: false, issues: [entryIssue('integrity', `preset_integrity_mismatch: ${message}`)] });
+  if (entry.integrity !== undefined) {
+    if (!hashed.ok) return refused(unpinnable ?? '');
+    if (hashed.integrity !== entry.integrity) return refused(`expected ${entry.integrity}; the installed package ${entry.package} ${found.version} is ${hashed.integrity}`);
+  }
+  /** Records a loaded file the hash leaves out; for a pinned package that is a refusal. */
+  const covered = (path: string): PresetResult | undefined => {
+    const rel = relative(found.dir, resolve(found.dir, path)).split(sep).join('/');
+    if (!hashed.ok || hashed.paths.has(rel)) return undefined;
+    unpinnable ??= `the pin does not cover ${rel}, which the platform loads; the package must list it in "files"`;
+    return entry.integrity === undefined ? undefined : refused(unpinnable);
+  };
+  const pinOf = (): { integrity?: string; unpinnable?: string } => (unpinnable !== undefined ? { unpinnable } : hashed.ok ? { integrity: hashed.integrity } : {});
+
   // EXT-4: the files of processes and reports the package carries.
   const packaged: PackagedFile[] = [];
   const packagedTexts: { file: string; text: string }[] = [];
@@ -153,6 +176,8 @@ export async function resolvePreset(
     if (path === undefined) continue;
     const read = await readPackagedFile(entry.package, found.dir, realDir, path);
     if (!read.ok) return read.inside ? { ok: false, issues: [{ file: read.file, path: '', message: 'cannot be read' }] } : packageIssue(kind, 'must be a path inside the preset');
+    const uncovered = covered(path);
+    if (uncovered !== undefined) return uncovered;
     const parsedFile = parseYamlSource(read.file, read.text);
     if (parsedFile.document === undefined) return { ok: false, issues: [...parsedFile.issues] };
     const secretPaths = findSecretKeys(parsedFile.document.value);
@@ -169,19 +194,6 @@ export async function resolvePreset(
   const presetFile = resolve(found.dir, presetPath);
   if (isAbsolute(presetPath) || !isInside(found.dir, presetFile)) return packageIssue('preset', 'must be a path inside the preset');
   const file = `${entry.package}/${relative(found.dir, presetFile).split(sep).join('/')}`;
-
-  // EXT-2: the hash of what the package ships. A package that cannot be hashed still loads
-  // unpinned, as it did before pins existed; a pinned one must match.
-  const hashed = await packageIntegrity(found.dir, found.packageJson);
-  if (entry.integrity !== undefined) {
-    if (!hashed.ok) return { ok: false, issues: [entryIssue('integrity', `the package cannot be pinned: ${hashed.message}`)] };
-    if (hashed.integrity !== entry.integrity) {
-      return {
-        ok: false,
-        issues: [entryIssue('integrity', `preset_integrity_mismatch: expected ${entry.integrity}; the installed package ${entry.package} ${found.version} is ${hashed.integrity}`)],
-      };
-    }
-  }
 
   // EXT-4: a package of processes or reports only has no preset file and brings no operations.
   if (packaged.length > 0 && mandate?.presetDeclared !== true && !(await exists(presetFile))) {
@@ -202,13 +214,15 @@ export async function resolvePreset(
         params: {},
         rawOperations: [],
         files: [{ file: packageFile, text: found.packageJson }, ...packagedTexts],
-        ...(hashed.ok ? { integrity: hashed.integrity } : {}),
+        ...pinOf(),
         hasCode: false,
         content,
       },
     };
   }
 
+  const presetUncovered = covered(presetPath);
+  if (presetUncovered !== undefined) return presetUncovered;
   let text: string;
   try {
     const realPreset = await realpath(presetFile);
@@ -246,12 +260,28 @@ export async function resolvePreset(
     if (spec.ok) {
       specFile = spec.file;
       files.push({ file: `${entry.package}/${doc.spec}`, text: spec.text });
+      const specUncovered = covered(doc.spec);
+      if (specUncovered !== undefined) return specUncovered;
     } else at(['spec'], spec.message);
   }
   if (issues.length > 0) return { ok: false, issues };
 
-  let code: LoadedPresetCode | undefined;
+  // EXT-2: the code. Every file of its directory must be under the pin, and so must what it can
+  // import: a `node_modules` directory of the package is never hashed, so a pinned package with
+  // code may not have one.
   if (mandate?.code !== undefined) {
+    for (const rel of await filesBelow(found.dir, dirname(mandate.code))) {
+      const codeUncovered = covered(rel);
+      if (codeUncovered !== undefined) return codeUncovered;
+    }
+    if (hashed.ok && hashed.nodeModules) {
+      unpinnable ??= 'the package holds code and a node_modules directory, which a pin does not cover; ship the code with its dependencies bundled';
+      if (entry.integrity !== undefined) return refused(unpinnable);
+    }
+  }
+
+  let code: LoadedPresetCode | undefined;
+  if (mandate?.code !== undefined && options.skipCode !== true) {
     const loaded = await loadPresetCode({
       packageName: entry.package,
       dir: found.dir,
@@ -281,8 +311,8 @@ export async function resolvePreset(
       ...(raw?.test === undefined ? {} : { rawTest: raw.test }),
       files,
       ...(code === undefined ? {} : { code }),
-      ...(hashed.ok ? { integrity: hashed.integrity } : {}),
-      hasCode: code !== undefined,
+      ...pinOf(),
+      hasCode: mandate?.code !== undefined,
       content,
     },
   };
@@ -450,4 +480,25 @@ async function readPresetSpec(dir: string, realDir: string, path: string): Promi
 function isInside(dir: string, path: string): boolean {
   const rel = relative(dir, path);
   return !isAbsolute(rel) && rel.split(sep)[0] !== '..';
+}
+
+/** The files below a directory of the package, as POSIX paths relative to the package; `node_modules` is left out. A directory that cannot be read has none: the code loader reports it. */
+async function filesBelow(packageDir: string, dir: string): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (rel: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(join(packageDir, ...rel.split('/')), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      if (entry.name === 'node_modules') continue;
+      const path = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) await walk(path);
+      else out.push(path);
+    }
+  };
+  await walk(dir.split(sep).join('/').replace(/^\.\//, ''));
+  return out;
 }

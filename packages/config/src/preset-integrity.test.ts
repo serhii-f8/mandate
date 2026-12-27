@@ -91,4 +91,27 @@ describe('EXT-2 the content hash of a package', () => {
   it('EXT-2 an entry of files that does not exist is skipped, as a package manager does', async () => {
     expect(await hash(await pkg(['dist', 'preset.yaml', 'README.md']))).not.toBe('');
   });
+
+  it('EXT-2 an entry of files reached through a linked directory is refused: nothing outside the package is read or hashed', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'mandate-integrity-outside-'));
+    dirs.push(outside);
+    await writeFile(join(outside, 'file.txt'), 'host file\n');
+    const dir = await pkg(['preset.yaml', 'link/file.txt']);
+    await symlink(outside, join(dir, 'link'));
+    expect(await refusal(dir)).toBe('link/file.txt is reached through a symbolic link');
+    const inside = await pkg(['preset.yaml', 'alias/index.js']);
+    await symlink(join(inside, 'dist'), join(inside, 'alias'));
+    expect(await refusal(inside)).toBe('alias/index.js is reached through a symbolic link');
+  });
+
+  it('EXT-2 names the files it covers and whether the package holds node_modules', async () => {
+    const dir = await pkg();
+    const result = await packageIntegrity(dir, await readFile(join(dir, 'package.json'), 'utf8'));
+    if (!result.ok) throw new Error(result.message);
+    expect([...result.paths].sort()).toEqual(['dist/index.js', 'dist/lib/a.js', 'package.json', 'preset.yaml']);
+    expect(result.nodeModules).toBe(true);
+    await rm(join(dir, 'node_modules'), { recursive: true });
+    const clean = await packageIntegrity(dir, await readFile(join(dir, 'package.json'), 'utf8'));
+    expect(clean.ok && clean.nodeModules).toBe(false);
+  });
 });

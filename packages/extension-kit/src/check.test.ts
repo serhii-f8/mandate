@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkPackage } from './check.js';
+import { checkPackage, unshippedFiles } from './check.js';
 import { initPackage } from './init.js';
 
 const TEMPLATE = fileURLToPath(new URL('../../../examples/preset-template', import.meta.url));
@@ -114,6 +114,14 @@ describe('EXT-5 mandate-kit check', () => {
       'FAIL load: @mandate-examples/issue-triage/reports.yaml roles: a packaged reports file holds `version` and `reports` only',
     ]);
     expect(broken.ran).toEqual([]);
+  });
+
+  it('EXT-2 EXT-5 files must ship the directory of the code, not only its entry file: a pin covers every file the code can import', async () => {
+    const dir = await copyOfTemplate();
+    await edit(dir, 'package.json', (text) => text.replace('"preset": "preset.yaml",', '"preset": "preset.yaml", "code": "dist/index.js",').replace('"spec",', '"spec", "dist/index.js",'));
+    const { lines } = await check(dir);
+    expect(lines.filter((l) => l.startsWith('FAIL files'))).toEqual(['FAIL files: package.json "files" does not ship dist']);
+    expect(unshippedFiles({ files: ['dist'] }, ['dist'])).toEqual([]);
   });
 
   it('EXT-5 a directory without a package is not checked', async () => {

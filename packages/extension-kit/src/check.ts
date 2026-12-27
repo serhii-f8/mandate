@@ -7,11 +7,11 @@
  * everything its manifest names.
  */
 import { readFile } from 'node:fs/promises';
-import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { join, normalize, sep } from 'node:path';
 import { bindPackagedContent, packageIntegrity, pathToString, resolvePreset } from '@mandate/config';
 import { parse } from 'yaml';
 import { schemaFindings } from '../../../tooling/extension-kit/check-lib.mjs';
-import { loadPreset } from './load-preset.js';
+import { loadPreset, presetDirectoryOf } from './load-preset.js';
 
 export interface CheckDeps {
   readonly out: (line: string) => void;
@@ -101,7 +101,10 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
   report('contract', contract ? [] : [`${CONTRACT_TEST} is missing (PSET-9)`]);
 
   const spec = isRecord(preset) && typeof preset.spec === 'string' ? preset.spec : undefined;
-  const named = [...(contentOnly ? [] : [presetFile]), ...(spec === undefined ? [] : [spec]), ...['code', 'processes', 'reports'].flatMap((key) => text(key) ?? [])];
+  const named = [...(contentOnly ? [] : [presetFile]), ...(spec === undefined ? [] : [spec]), ...['processes', 'reports'].flatMap((key) => text(key) ?? []),
+    // The whole directory of the code: a pin must cover every file the module can import from it (EXT-2).
+    ...(text('code') === undefined ? [] : [posix(text('code') ?? '').split('/').slice(0, -1).join('/')]),
+  ];
   report('files', isRecord(pkg) ? unshippedFiles(pkg, named) : []);
 
   // A content-only package binds to no connection: its files are read and checked when an installation binds its slots.
@@ -113,7 +116,7 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
     // slot standing for a connection. What an operation accepts is checked where the package is installed.
     const name = isRecord(pkg) && typeof pkg.name === 'string' ? pkg.name : '';
     const version = isRecord(pkg) && typeof pkg.version === 'string' ? pkg.version : '';
-    const resolved = await resolvePreset({ id: 'kit', package: name, version }, [dirname(resolve(dir))]);
+    const resolved = await resolvePreset({ id: 'kit', package: name, version }, [await presetDirectoryOf(dir)], undefined, { skipCode: true });
     const issues = resolved.ok ? [] : resolved.issues.map(located);
     if (resolved.ok) {
       bindPackagedContent({

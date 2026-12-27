@@ -7,13 +7,23 @@
  * pin stands for the package, not for the part of it this platform happens to use.
  */
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 
 export const MAX_PACKAGE_FILES = 5000;
 export const MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
 
-export type PackageIntegrity = { readonly ok: true; readonly integrity: string; readonly files: number } | { readonly ok: false; readonly message: string };
+export type PackageIntegrity =
+  | {
+      readonly ok: true;
+      readonly integrity: string;
+      readonly files: number;
+      /** The POSIX relative paths the hash covers, `package.json` included. */
+      readonly paths: ReadonlySet<string>;
+      /** The package holds a `node_modules` directory, at its root or in a shipped directory; the hash never covers it. */
+      readonly nodeModules: boolean;
+    }
+  | { readonly ok: false; readonly message: string };
 
 /** `sha256-` and 32 bytes in base64, the form of a lockfile's integrity value. */
 export const INTEGRITY = /^sha256-[A-Za-z0-9+/]{43}=$/;
@@ -32,8 +42,10 @@ class Refusal extends Error {}
 export async function packageIntegrity(dir: string, packageJson: string): Promise<PackageIntegrity> {
   try {
     const roots = shippedRoots(packageJson);
+    const realDir = await realpath(dir);
     const files: { rel: string; path: string }[] = [];
     let bytes = 0;
+    let nodeModules = false;
     const add = async (path: string, rel: string, top: boolean): Promise<void> => {
       let info;
       try {
@@ -44,8 +56,11 @@ export async function packageIntegrity(dir: string, packageJson: string): Promis
         throw error;
       }
       if (info.isSymbolicLink()) throw new Refusal(`${rel} is a symbolic link`);
+      // An entry of `files` may lead through a linked directory: its last part is no link, the way to it is.
+      if (top && (await realpath(path)) !== join(realDir, ...rel.split('/'))) throw new Refusal(`${rel} is reached through a symbolic link`);
       if (info.isDirectory()) {
         for (const name of (await readdir(path)).sort(byCodePoint)) {
+          if (name === 'node_modules') nodeModules = true;
           if (name === 'node_modules' || (roots === undefined && name.startsWith('.'))) continue;
           await add(join(path, name), `${rel}/${name}`, false);
         }
@@ -55,8 +70,10 @@ export async function packageIntegrity(dir: string, packageJson: string): Promis
         if (files.length > MAX_PACKAGE_FILES || bytes > MAX_PACKAGE_BYTES) throw new Refusal('the package ships more than 5000 files or 64 MiB');
       }
     };
+    const top = await readdir(dir);
+    if (top.includes('node_modules')) nodeModules = true;
     if (roots === undefined) {
-      for (const name of (await readdir(dir)).sort(byCodePoint)) {
+      for (const name of top.sort(byCodePoint)) {
         if (name === 'node_modules' || name.startsWith('.')) continue;
         await add(join(dir, name), name, true);
       }
@@ -72,7 +89,7 @@ export async function packageIntegrity(dir: string, packageJson: string): Promis
       const content: Buffer = rel === 'package.json' ? Buffer.from(packageJson, 'utf8') : await readFile(path);
       hash.update(rel).update('\0').update(String(content.length)).update('\0').update(content);
     }
-    return { ok: true, integrity: `sha256-${hash.digest('base64')}`, files: shipped.size };
+    return { ok: true, integrity: `sha256-${hash.digest('base64')}`, files: shipped.size, paths: new Set(shipped.keys()), nodeModules };
   } catch (error) {
     return { ok: false, message: error instanceof Refusal ? error.message : 'the package cannot be read' };
   }

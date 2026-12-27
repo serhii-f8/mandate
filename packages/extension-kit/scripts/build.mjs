@@ -32,6 +32,15 @@ const shared = {
 const library = await build({ ...shared, entryPoints: ['src/index.ts'], outfile: 'dist/index.js' });
 const command = await build({ ...shared, entryPoints: ['src/cli.ts'], outfile: 'dist/cli.js' });
 
+// What of this repository goes into the bundle is a decision, not an accident: the lint rule on
+// package boundaries does not see relative imports, and esbuild would bundle whatever a helper
+// starts to import. Anything outside this list fails the build.
+const ALLOWED = [/^src\//, /^\.\.\/(config|adapters|core|connector-sdk)\//, /^\.\.\/testing\/src\/(preset-contract|fake-upstream)\.ts$/, /^\.\.\/\.\.\/tooling\/extension-kit\/check-lib\.mjs$/];
+const own = [...Object.keys(library.metafile.inputs), ...Object.keys(command.metafile.inputs)].filter((input) => !input.includes('node_modules/'));
+if (own.length === 0) throw new Error('the bundle names no file of this repository: the check above checks nothing');
+const strangers = [...new Set(own.filter((input) => !ALLOWED.some((allowed) => allowed.test(input))))];
+if (strangers.length > 0) throw new Error(`the bundle would hold files it must not: ${strangers.join(', ')}`);
+
 // The bundles carry third-party code; its licences require their notices to travel with it.
 // Every package a bundle took a file from is listed with the licence text it ships.
 const packages = new Map();

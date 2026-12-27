@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,13 +89,33 @@ describe('EXT-2 mandate preset inspect', () => {
     expect(lines.slice(0, 5)).toEqual([
       'package: @mandate/gitea-issues',
       expect.stringMatching(/^version: \d+\.\d+\.\d+$/),
-      expect.stringMatching(/^integrity: sha256-[A-Za-z0-9+/]{43}=$/),
+      // In a checkout the preset has node_modules, which a pin cannot cover for a package with code; packed, it has a hash.
+      expect.stringMatching(/^integrity: (sha256-[A-Za-z0-9+/]{43}=|cannot be pinned \(the package holds code and a node_modules directory, .*\))$/),
       'code: yes (installing this package installs code that runs in the server)',
       expect.stringMatching(/^sdk: /),
     ]);
     expect(lines).toContain('  issues.search (read)');
     expect(lines).toContain('  issues.set_labels (write)');
     expect(lines.slice(-2)).toEqual(['processes: 0', 'reports: 0']);
+  });
+
+  it('EXT-3 looking at a package does not run its code', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mandate-cli-inspect-'));
+    try {
+      const marker = join(root, 'ran');
+      const pkg = join(root, 'presets', 'coded');
+      await mkdir(join(pkg, 'code'), { recursive: true });
+      await writeFile(join(pkg, 'package.json'), JSON.stringify({ name: '@acme/coded', version: '1.0.0', mandate: { sdk: '^1.0.0', code: 'code/index.js' } }));
+      await writeFile(join(pkg, 'preset.yaml'), 'version: 1\nadapter: mcp\n');
+      await writeFile(join(pkg, 'code', 'index.js'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\nexport default { operations: {} };\n`);
+      const { code, lines } = await run(['preset', 'inspect', '@acme/coded', '--preset-dir', join(root, 'presets')]);
+      expect(code).toBe(0);
+      expect(lines).toContain('code: yes (installing this package installs code that runs in the server)');
+      expect(lines.find((l) => l.startsWith('integrity: '))).toMatch(/^integrity: sha256-/);
+      expect(await readFile(marker, 'utf8').catch(() => 'not run')).toBe('not run');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('EXT-2 a declarative package says so; the hash it prints pins it', async () => {

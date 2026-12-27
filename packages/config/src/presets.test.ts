@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { packageIntegrity } from './preset-integrity.js';
 import { resolvePreset } from './presets.js';
 
 const PRESET = fileURLToPath(new URL('../test/fixtures/preset-dir/fake-preset', import.meta.url));
@@ -222,6 +223,90 @@ describe('CONN-8 preset lookup in preset directories', () => {
     const unpinned = await resolvePreset(ENTRY, [join(dir, '..')]);
     expect(unpinned.ok && unpinned.preset.integrity).toBeUndefined();
     const pinned = await resolvePreset({ ...ENTRY, integrity: `sha256-${'A'.repeat(43)}=` }, [join(dir, '..')]);
-    expect(pinned.ok ? [] : pinned.issues.map((i) => `${i.path}: ${i.message}`)).toEqual(['presets.fake.integrity: the package cannot be pinned: link is a symbolic link']);
+    expect(pinned.ok ? [] : pinned.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
+      'presets.fake.integrity: preset_integrity_mismatch: the package cannot be pinned: link is a symbolic link',
+    ]);
+  });
+});
+
+describe('EXT-2 a pin covers everything the platform reads and runs', () => {
+  /** The fake preset with a code module that writes a marker file when it is imported. */
+  async function withCode(extra: Record<string, unknown> = {}): Promise<{ dir: string; marker: string }> {
+    const dir = await install(await tempDir(), 'fake', '0.1.0', '@mandate/fake-preset', { mandate: { sdk: '^1.0.0', code: 'code/index.js' }, ...extra });
+    const marker = join(await tempDir(), 'ran');
+    await mkdir(join(dir, 'code'));
+    await writeFile(join(dir, 'code', 'index.js'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\nexport default { operations: {} };\n`);
+    return { dir, marker };
+  }
+  const ran = async (marker: string): Promise<boolean> => readFile(marker, 'utf8').then(() => true, () => false);
+  /** Pinned to the hash the package really has, unless another is given: what is refused is refused for what the pin leaves out. */
+  const refusalOf = async (dir: string, entry?: Record<string, unknown>): Promise<string[]> => {
+    const hashed = await packageIntegrity(dir, await readFile(join(dir, 'package.json'), 'utf8'));
+    if (!hashed.ok) throw new Error(hashed.message);
+    const result = await resolvePreset({ ...ENTRY, integrity: hashed.integrity, ...entry }, [join(dir, '..')]);
+    return result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`);
+  };
+
+  it('EXT-3 a package is looked at without running its code: skipCode says it holds code and imports nothing', async () => {
+    const { dir, marker } = await withCode();
+    const looked = await resolvePreset(ENTRY, [join(dir, '..')], undefined, { skipCode: true });
+    if (!looked.ok) throw new Error(JSON.stringify(looked.issues));
+    expect(looked.preset.hasCode).toBe(true);
+    expect(looked.preset.integrity).toMatch(/^sha256-/);
+    expect(await ran(marker)).toBe(false);
+    await resolvePreset(ENTRY, [join(dir, '..')]);
+    expect(await ran(marker)).toBe(true);
+  });
+
+  it('EXT-2 a pin that does not cover the preset file, the spec, a packaged file or the code is refused before anything runs', async () => {
+    const preset = await install(await tempDir(), 'fake', '0.1.0', '@mandate/fake-preset', { mandate: { sdk: '^1.0.0' }, files: ['spec.json'] });
+    expect(await refusalOf(preset)).toEqual(['presets.fake.integrity: preset_integrity_mismatch: the pin does not cover preset.yaml, which the platform loads; the package must list it in "files"']);
+    const unpinned = await resolvePreset(ENTRY, [join(preset, '..')]);
+    if (!unpinned.ok) throw new Error(JSON.stringify(unpinned.issues));
+    expect(unpinned.preset.integrity).toBeUndefined();
+    expect(unpinned.preset.unpinnable).toBe('the pin does not cover preset.yaml, which the platform loads; the package must list it in "files"');
+
+    const spec = await install(await tempDir(), 'fake', '0.1.0', '@mandate/fake-preset', { mandate: { sdk: '^1.0.0' }, files: ['preset.yaml'] });
+    expect(await refusalOf(spec)).toEqual([expect.stringContaining('the pin does not cover spec.json, which')]);
+
+    const hidden = await install(await tempDir(), 'fake', '0.1.0', '@mandate/fake-preset', { mandate: { sdk: '^1.0.0', preset: '.h/preset.yaml' } });
+    await mkdir(join(hidden, '.h'));
+    await writeFile(join(hidden, '.h', 'preset.yaml'), await readFile(join(hidden, 'preset.yaml'), 'utf8'));
+    expect((await refusalOf(hidden))[0]).toContain('the pin does not cover .h/preset.yaml, which');
+
+    const content = await install(await tempDir(), 'fake', '0.1.0', '@mandate/fake-preset', { mandate: { sdk: '^1.5.0', processes: 'processes.yaml' }, files: ['preset.yaml', 'spec.json'] });
+    await writeFile(join(content, 'processes.yaml'), 'version: 1\nprocesses: []\n');
+    expect(await refusalOf(content)).toEqual([expect.stringContaining('the pin does not cover processes.yaml, which')]);
+
+    const code = await withCode({ files: ['preset.yaml', 'spec.json', 'code/index.js'] });
+    await writeFile(join(code.dir, 'code', 'helper.js'), 'export const a = 1;\n');
+    expect(await refusalOf(code.dir)).toEqual([expect.stringContaining('the pin does not cover code/helper.js, which')]);
+    expect(await ran(code.marker)).toBe(false);
+  });
+
+  it('EXT-2 a pinned package with code and its own node_modules is refused: the pin does not cover what the code imports from there', async () => {
+    const { dir, marker } = await withCode();
+    const clean = await resolvePreset(ENTRY, [join(dir, '..')], undefined, { skipCode: true });
+    if (!clean.ok) throw new Error(JSON.stringify(clean.issues));
+    await mkdir(join(dir, 'node_modules', 'dep'), { recursive: true });
+    await writeFile(join(dir, 'node_modules', 'dep', 'index.js'), 'export {};\n');
+    expect(await refusalOf(dir, { integrity: clean.preset.integrity })).toEqual([
+      'presets.fake.integrity: preset_integrity_mismatch: the package holds code and a node_modules directory, which a pin does not cover; ship the code with its dependencies bundled',
+    ]);
+    expect(await ran(marker)).toBe(false);
+    // Without code nothing is imported from there, and the pin stands.
+    const declarative = await installWithMandate({ sdk: '^1.0.0' });
+    const hashed = await resolvePreset(ENTRY, [join(declarative, '..')]);
+    if (!hashed.ok) throw new Error('fixture');
+    await mkdir(join(declarative, 'node_modules', 'dep'), { recursive: true });
+    expect(await refusalOf(declarative, { integrity: hashed.preset.integrity })).toEqual([]);
+  });
+
+  it('EXT-2 a pinned package with the right hash and everything covered loads and runs its code', async () => {
+    const { dir, marker } = await withCode();
+    const looked = await resolvePreset(ENTRY, [join(dir, '..')], undefined, { skipCode: true });
+    if (!looked.ok) throw new Error(JSON.stringify(looked.issues));
+    await resolvePreset({ ...ENTRY, integrity: looked.preset.integrity ?? '' }, [join(dir, '..')]);
+    expect(await ran(marker)).toBe(true);
   });
 });

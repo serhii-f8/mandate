@@ -1207,6 +1207,34 @@ connections:
     expect(pinned.ok && pinned.configuration.loadedPresets.get('fake')?.pinned).toBe(true);
   });
 
+  it('EXT-3 with the key set an unpinned package is not loaded at all: its code does not run', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mandate-load-unpinned-'));
+    const marker = join(root, 'ran');
+    const pkg = join(root, 'presets', 'coded');
+    await mkdir(join(pkg, 'code'), { recursive: true });
+    for (const file of ['preset.yaml', 'spec.json']) await writeFile(join(pkg, file), await readFile(join(FIXTURES, 'preset-dir', 'fake-preset', file), 'utf8'));
+    await writeFile(join(pkg, 'package.json'), JSON.stringify({ name: '@acme/coded', version: '1.0.0', mandate: { sdk: '^1.0.0', code: 'code/index.js' } }));
+    await writeFile(join(pkg, 'code', 'index.js'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\nexport default { operations: {} };\n`);
+    const text = (extra: string) => `version: 1\n${extra}presets:\n  - { id: coded, package: "@acme/coded" }\nconnections:\n  - { id: shop, adapter: openapi, base_url: https://shop.example.test/api, credential_ref: shop-cred, preset: coded }\n`;
+    const run = async (extra: string) => {
+      const dir = await withConfig(text(extra));
+      try {
+        return await loadConfigurationDirectory(dir, { presetDirs: [join(root, 'presets')] });
+      } finally {
+        await rm(dir, { recursive: true });
+      }
+    };
+    try {
+      const required = await run('presets_require_integrity: true\n');
+      expect(required.ok ? [] : required.issues.map((i) => i.message)).toEqual(['is required: presets_require_integrity is set']);
+      expect(await readFile(marker, 'utf8').catch(() => 'not run')).toBe('not run');
+      await run('');
+      expect(await readFile(marker, 'utf8').catch(() => 'not run')).toBe('ran');
+    } finally {
+      await rm(root, { recursive: true });
+    }
+  });
+
   it('EXT-2 an integrity value that is not sha256 in base64 is refused by the schema', async () => {
     expect(issues(await load(config('', ', integrity: "md5-abc"')))).toEqual([expect.objectContaining({ path: 'presets[0].integrity' })]);
   });

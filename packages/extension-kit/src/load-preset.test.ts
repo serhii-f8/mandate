@@ -68,4 +68,15 @@ describe('EXT-5 loadPreset', () => {
     const missing = await loadPreset({ presetDir: join(dir, 'nowhere'), baseUrl: 'https://notes.example.test' });
     expect(missing.ok ? [] : missing.issues.map((i) => i.message)).toEqual(['no readable package.json with a name and a version']);
   });
+
+  it('EXT-5 loads the directory it is given, not a sibling that holds a package of the same name', async () => {
+    const dir = await copyOfTemplate();
+    const sibling = join(dir, '..', 'a-copy');
+    await cp(dir, sibling, { recursive: true });
+    await writeFile(join(sibling, 'preset.yaml'), (await readFile(join(sibling, 'preset.yaml'), 'utf8')).replace('risk: read', 'risk: sometimes'));
+    const sound = await loadPreset({ presetDir: dir, baseUrl: 'https://notes.example.test' });
+    expect(sound.ok ? [] : sound.issues).toEqual([]);
+    const broken = await loadPreset({ presetDir: sibling, baseUrl: 'https://notes.example.test' });
+    expect(broken.ok).toBe(false);
+  });
 });

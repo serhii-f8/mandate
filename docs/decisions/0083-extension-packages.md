@@ -52,12 +52,23 @@ computed over the installed package directory: `package.json` and every file und
 its `files` list (without `files`: everything except `node_modules` and directories whose name
 starts with a dot), as sorted POSIX paths, each contributing its path, its length and its bytes. A
 symbolic link, a pattern in `files`, a path outside the package, more than 5000 files or more than
-64 MiB cannot be hashed. A pinned package whose hash differs, or that cannot be hashed, is refused
-with `preset_integrity_mismatch`; the configuration does not load, and an applied configuration
-stays as it is. `presets_require_integrity: true` refuses any entry without a pin.
-`mandate preset inspect <package>` prints the hash, whether the package holds code, and what it
-carries; `mandate validate` and the configuration diff show whether each preset is pinned and
-whether it holds code.
+64 MiB cannot be hashed; neither can an entry of `files` that leads through a linked directory. A
+pinned package whose hash differs, or that cannot be hashed, is refused with
+`preset_integrity_mismatch`; the configuration does not load, and an applied configuration stays
+as it is.
+
+`files` is the author's list, and the loader reads what the manifest names, so the two are tied
+together: a pinned package is also refused when the hash leaves out a file the platform loads
+from it: the preset file, the spec, a file of processes or reports, or any file in the directory
+of its code. A package directory may hold `node_modules`, which the hash never covers and from
+which code imports; a pinned package with code and a `node_modules` directory is refused. The
+hash is taken first and the code is imported last, so nothing of a refused package runs.
+
+`presets_require_integrity: true` refuses any entry without a pin, and such a package is not
+read at all. `mandate preset inspect <package>` prints the hash, or why the package cannot be
+pinned, whether it holds code, and what it carries; it does not import the package's code, since
+it is the step before trusting it. `mandate validate` and the configuration diff show whether
+each preset is pinned and whether it holds code.
 
 **Packaged processes and reports (EXT-4).** The `mandate` field may name a file of processes
 (`processes`) and one of reports (`reports`). They have the format of the configuration's keys,
@@ -79,7 +90,10 @@ third-party code it contains.
 
 **Publishing (EXT-6).** `@mandate/connector-sdk` and `@mandate/extension-kit` are the only packages
 that may be published. A workflow started by hand builds, runs the outside-the-repository proof
-and packs; it publishes only when asked to.
+and packs; it publishes only when asked to, from `main`, in a second job behind the deployment
+environment `npm`. The proof installs third-party packages with their install scripts and holds
+no identity; only the publish job may mint the identity npm provenance uses, and it installs
+under the workspace's policy that denies dependency build scripts (ADR 0010).
 
 ## Consequences
 
@@ -88,7 +102,12 @@ and packs; it publishes only when asked to.
 - Pinning is opt-in. Without `presets_require_integrity` an unpinned package loads as before, so
   existing configurations are unaffected.
 - The hash covers what `files` names. A package whose `files` uses patterns cannot be pinned; its
-  author lists directories and files instead.
+  author lists directories and files instead, and lists everything the manifest names.
+- A preset with code that is used from a checkout (a directory with `node_modules`) cannot be
+  pinned there. It can once it is packed and extracted, which is how the image installs presets.
+  Code that needs dependencies of its own ships them bundled.
+- Imports that leave the package directory (the platform's own `node_modules`, Node's built-ins)
+  are not under the pin. They are the platform's, covered by its image.
 - A packaged process or report depends on operation names. It fits any preset that offers those
   names, which is what the tracker profile is for; nothing checks a package against a profile
   before it is bound.
@@ -107,6 +126,12 @@ and packs; it publishes only when asked to.
   prefix; a role is still needed.
 - `apps/api/test/e2e/example-config.e2e.test.ts`: the example package loads pinned beside
   `@mandate/gitea-issues`, and one changed byte is refused.
+- A whole-branch review reproduced, before the fix: `preset inspect` importing a package's code;
+  a pin that held while `preset.yaml` outside `files` changed; a `files` entry through a linked
+  directory hashing a file outside the package; `presets_require_integrity` importing the code
+  of an unpinned package; the kit loading a sibling directory of the same package name. Each has
+  a test now (`presets.test.ts`, `preset-integrity.test.ts`, `load.test.ts`, `cli.test.ts`,
+  `load-preset.test.ts`).
 - `tooling/extension-kit/outside.sh`, in a container: both packages pack without a workspace
   range, install in a directory outside the repository, `mandate-kit init` writes a package whose
   contract test passes there, and `mandate-kit check` accepts it and refuses an open input schema.

@@ -363,6 +363,8 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const resolvedPresets = new Map<string, LoadedPreset>();
   if (options.presetDirs !== undefined) {
     for (const [presetId, entry] of presetById) {
+      // EXT-3: where pins are required, a package without one is not read, and its code is not run.
+      if (requireIntegrity?.value === true && entry.value.integrity === undefined) continue;
       const result = await resolvePreset(entry.value, options.presetDirs, entry, options.importModule === undefined ? {} : { importModule: options.importModule });
       if (result.ok) resolvedPresets.set(presetId, result.preset);
       else issues.push(...result.issues);

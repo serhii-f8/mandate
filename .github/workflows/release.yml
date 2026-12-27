@@ -1,8 +1,15 @@
 # Publishes the two packages an extension outside this repository installs (EXT-6):
 # @mandate/connector-sdk and @mandate/extension-kit. Nothing else of the platform is published.
 #
-# Started by hand only. It is a dry run unless "publish" is ticked: the dry run builds, runs the
-# outside-the-repository proof and packs, and publishes nothing.
+# Started by hand only. Without "publish" it is a dry run: the proof job builds, runs the
+# outside-the-repository proof and packs, and nothing is published. With "publish" the second job
+# runs, from main only, behind the environment `npm` (give it required reviewers and the secret
+# NPM_TOKEN in the repository settings).
+#
+# The two jobs are separate on purpose. The proof installs third-party packages from the registry
+# with their install scripts, so it holds no identity. The publish job, which may mint the
+# repository's identity for npm provenance, installs with the workspace's own policy (dependency
+# build scripts are denied, see pnpm-workspace.yaml) and runs nothing else.
 name: Release extension packages
 
 on:
@@ -17,14 +24,10 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: connector SDK and extension kit
+  proof:
+    name: build, proof outside the repository, dry run
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      # npm provenance: the registry records which workflow run built the package.
-      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,7 +35,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -41,15 +43,36 @@ jobs:
       - name: A preset is written and accepted outside the repository (EXT-5)
         run: bash tooling/extension-kit/outside.sh
       - name: Dry run
-        if: ${{ !inputs.publish }}
         run: |
           pnpm --filter @mandate/connector-sdk publish --dry-run --no-git-checks
           pnpm --filter @mandate/extension-kit publish --dry-run --no-git-checks
+
+  publish:
+    name: publish the connector SDK and the extension kit
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
+    needs: proof
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # npm provenance: the registry records which workflow run built the package.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - name: Publish
-        if: ${{ inputs.publish }}
-        # The SDK first: the kit depends on it at the same version.
+        # The SDK first: the kit depends on it at the same version. Should the second command fail,
+        # start the workflow again once the cause is fixed: the SDK's version is then taken, so
+        # publish the kit alone by hand.
         run: |
-          pnpm --filter @mandate/connector-sdk publish --no-git-checks --provenance
-          pnpm --filter @mandate/extension-kit publish --no-git-checks --provenance
+          pnpm --filter @mandate/connector-sdk publish --provenance
+          pnpm --filter @mandate/extension-kit publish --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -75,9 +75,23 @@ whether it is pinned.
 A package with code (`code: yes`) runs inside the server with the server's access. Pin it, and
 read its code before you do.
 
-The hash covers `package.json` and everything under the entries of its `files` list. A package
-whose `files` holds a pattern (`dist/*.js`), a symbolic link or a path outside the package cannot
-be pinned; neither can one with more than 5000 files or 64 MiB.
+`preset inspect` reads the package and does not run it: the code of a package is imported only
+when a configuration that names the package is loaded. With `presets_require_integrity: true` a
+package without a pin is not read at all.
+
+The hash covers `package.json` and everything under the entries of its `files` list. A pin is
+refused, with `preset_integrity_mismatch`, when it would not stand for what the server loads:
+
+- the content gives another hash;
+- `files` holds a pattern (`dist/*.js`), a symbolic link, a path through a linked directory or a
+  path outside the package, or the package has more than 5000 files or 64 MiB;
+- `files` leaves out something the server loads: the preset file, the spec, a file of processes
+  or reports, or a file in the directory of the code;
+- the package holds code and a `node_modules` directory. The hash never covers `node_modules`,
+  and the code could import from it. Install such a package packed, as the image does
+  ([Pack and install](presets.md#pack-and-install)), with its dependencies bundled into its code.
+
+`preset inspect` says so in its `integrity:` line instead of printing a hash.
 
 ### Bind the slots
 
@@ -132,7 +146,7 @@ the preset standards (`docs/presets.md`, rules `PSET-1` to `PSET-13`). Change it
 | `package` | `name`, `version`, `mandate.sdk` and a `test` script |
 | `schemas` | Every object in an input schema is closed and every array is bounded (PSET-4) |
 | `contract` | `test/contract.unit.test.ts` exists (PSET-9) |
-| `files` | `files` ships everything the manifest and the preset name |
+| `files` | `files` ships everything the manifest and the preset name, and the whole directory of the code: what a pin must cover |
 | `load` | The package loads the way the server loads it |
 | `typecheck`, `lint`, `test` | The package's own scripts, when it has them |
 
@@ -180,8 +194,9 @@ files. `examples/packages/issue-triage` is such a package.
   connection when that connection's preset offers the operation names the package uses.
 - Pinning says the content is what was reviewed. It does not say who wrote it; there are no
   signatures.
-- The kit loads presets for the OpenAPI adapter. A preset for an upstream MCP server loads, and its
-  operations have no recorded HTTP exchange to replay.
+- The kit loads presets for the OpenAPI adapter only. A preset for an upstream MCP server
+  (`adapter: mcp`) is refused at the `load` step of `mandate-kit check`; write and test such a
+  preset in a checkout of the platform.
 - `@mandate/connector-sdk` and `@mandate/extension-kit` are prepared for publication and are not
   published yet. Until they are, pack them from a checkout: `pnpm build`, then `pnpm pack` in
   `packages/connector-sdk` and `packages/extension-kit`.

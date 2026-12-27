@@ -105,15 +105,38 @@ describe('NFR-18 CI checks the public API reports and runs the semver gate', () 
     const code = codeLines('scripts/ci.sh');
     expect(code).toMatch(/\bbash tooling\/extension-kit\/outside\.sh\b/);
     expect(code.indexOf('outside.sh')).toBeGreaterThan(code.indexOf('pnpm build'));
+    interface Job {
+      if?: string;
+      needs?: string;
+      environment?: string;
+      permissions?: Record<string, string>;
+      steps: { run?: string }[];
+    }
     const release = parse(read('.github/workflows/release.yml')) as {
       on: Record<string, { inputs?: Record<string, { default?: unknown }> }>;
-      jobs: Record<string, { steps: { name?: string; if?: string; run?: string }[] }>;
+      permissions?: Record<string, string>;
+      jobs: Record<string, Job>;
     };
     expect(Object.keys(release.on)).toEqual(['workflow_dispatch']);
     expect(release.on.workflow_dispatch?.inputs?.publish?.default).toBe(false);
-    const publishing = (release.jobs.release?.steps ?? []).filter((s) => /\bpublish\b/.test(s.run ?? '') && !(s.run ?? '').includes('--dry-run'));
-    expect(publishing.map((s) => s.if)).toEqual(['${{ inputs.publish }}']);
-    expect(publishing[0]?.run).toMatch(/connector-sdk publish[^\n]*\n[^\n]*extension-kit publish/);
+    expect(release.permissions).toEqual({ contents: 'read' });
+    const publishes = (job: Job | undefined): string[] => (job?.steps ?? []).map((s) => s.run ?? '').filter((run) => /\bpublish\b/.test(run) && !run.includes('--dry-run'));
+    const { proof, publish } = release.jobs;
+    // The proof installs third-party packages with their scripts: it holds no identity and publishes nothing.
+    expect(proof?.permissions?.['id-token']).toBeUndefined();
+    expect(publishes(proof)).toEqual([]);
+    expect((proof?.steps ?? []).some((s) => (s.run ?? '').includes('tooling/extension-kit/outside.sh'))).toBe(true);
+    // Publishing: only when asked, only from main, only after the proof, behind an environment that can require a reviewer.
+    expect(publish?.if).toBe("${{ inputs.publish && github.ref == 'refs/heads/main' }}");
+    expect(publish?.needs).toBe('proof');
+    expect(publish?.environment).toBe('npm');
+    expect(publish?.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+    const commands = publishes(publish);
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatch(/connector-sdk publish[^\n]*\n[^\n]*extension-kit publish/);
+    // The registry's own check of the branch and a clean tree stays on when publishing.
+    expect(commands[0]).not.toContain('--no-git-checks');
+    expect((publish?.steps ?? []).some((s) => (s.run ?? '').includes('outside.sh') || /\bnpm install\b/.test(s.run ?? ''))).toBe(false);
   });
   it('NFR-18 job ci checks out the full history so the merge base resolves', () => {
     const wf = parse(read('.github/workflows/ci.yml')) as { jobs: Record<string, { steps: { uses?: string; with?: Record<string, unknown> }[] }> };
