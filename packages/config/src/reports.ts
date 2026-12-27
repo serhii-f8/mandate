@@ -4,7 +4,7 @@
  * The loader's report pass (RPT-1, RPT-2): what the configuration alone can refuse about a
  * declared report. It runs after the operations and the processes are known.
  */
-import { type ProcessPredicate, type ProcessReference, type ReportBlock, type ReportDefinition, type ReportSource } from '@mandate/core';
+import { ACTIVITY_FIELDS, resolveWindow, usesActivity, windowInstant, type ActivityKind, type ProcessPredicate, type ProcessReference, type ReportBlock, type ReportDefinition, type ReportSource } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
 import { pathToString } from './issues.js';
 import { checkStepArguments, templateReferences } from './processes.js';
@@ -17,7 +17,7 @@ type At = (source: SourceDocument, path: readonly PropertyKey[], message: string
 
 export interface ReportPassInput {
   readonly reports: readonly Located<ReportConfig>[];
-  readonly roles: readonly Located<{ readonly id: string; readonly grants: readonly { readonly operation: string }[]; readonly reports?: readonly string[] | undefined }>[];
+  readonly roles: readonly Located<{ readonly id: string; readonly grants: readonly { readonly operation: string }[]; readonly reports?: readonly string[] | undefined; readonly view_audit?: boolean | undefined }>[];
   /** Every operation by ID, disabled ones included. */
   readonly operations: ReadonlyMap<string, RegisteredOperation>;
   /** How each enabled operation is bound, and the module operation of a code-bound one. */
@@ -88,12 +88,35 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
     const requiredInputs = new Set(Array.isArray(report.input_schema.required) ? (report.input_schema.required as unknown[]).filter((r): r is string => typeof r === 'string') : []);
 
     /** Per source: the operation and the fields it asks for, when it names them as a literal list. */
-    const known = new Map<string, { readonly operation?: RegisteredOperation; readonly fields?: ReadonlySet<string> }>();
+    const known = new Map<string, { readonly operation?: RegisteredOperation; readonly fields?: ReadonlySet<string>; readonly records?: ActivityKind }>();
     const sources: ReportSource[] = [];
     report.sources.forEach((raw, index) => {
       const sPath = [...path, 'sources', index];
       if (known.has(raw.id)) {
         at(source, [...sPath, 'id'], 'duplicate source ID');
+        return;
+      }
+      if ('records' in raw) {
+        // RPT-7: the installation's own record. Nothing upstream is called, so there is no operation to check.
+        sources.push({ id: raw.id, records: raw.records, window: raw.window, maxRecords: raw.max_records });
+        known.set(raw.id, { records: raw.records });
+        let literal = true;
+        for (const side of ['from', 'to'] as const) {
+          const bound = raw.window[side];
+          const bPath = [...sPath, 'window', side];
+          if (typeof bound === 'string') {
+            if (windowInstant(bound, {}) === undefined) {
+              at(source, bPath, 'is not a date (2026-12-01, midnight UTC) or an instant with its zone (2026-12-01T08:00:00+01:00)');
+              literal = false;
+            }
+            continue;
+          }
+          literal = false;
+          if (!inputs.has(bound.input)) at(source, [...bPath, 'input'], 'is not a property of input_schema');
+          // A window is never left open: what it takes must always be given.
+          else if (!requiredInputs.has(bound.input)) at(source, [...bPath, 'input'], 'must be a required property of input_schema');
+        }
+        if (literal && !resolveWindow(raw.window, {}).ok) at(source, [...sPath, 'window'], 'is not a window of at most 366 days from an earlier to a later date');
         return;
       }
       sources.push({ id: raw.id, call: raw.call, args: raw.args, maxRecords: raw.max_records });
@@ -123,7 +146,7 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
 
     const blocks: ReportBlock[] = [];
     report.blocks.forEach((raw, index) => {
-      const [kind, body] = Object.entries(raw)[0] as [string, { title: string; source: string; where: Where; sum?: string; count_by?: string; columns?: string[] }];
+      const [kind, body] = Object.entries(raw)[0] as [string, { title: string; source: string; where: Where; sum?: string; avg?: string; count_by?: string; columns?: string[] }];
       const bPath = [...path, 'blocks', index, kind];
       const target = known.get(body.source);
       if (target === undefined) {
@@ -131,6 +154,11 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
         return;
       }
       const field = (name: string, fPath: readonly PropertyKey[]): void => {
+        if (target.records !== undefined) {
+          // RPT-7: the list is closed; there is no way to a field outside it.
+          if (!ACTIVITY_FIELDS[target.records].includes(name)) at(source, fPath, `field ${name} is not a field of ${target.records} records`);
+          return;
+        }
         const closed = target.operation === undefined ? undefined : closedFieldNames(target.operation.definition);
         if (closed !== undefined && !closed.has(name)) at(source, fPath, `field ${name} is not a field of operation ${target.operation?.definition.id ?? ''}`);
         else if (target.fields !== undefined && !target.fields.has(name)) at(source, fPath, `field ${name} is not requested by source ${body.source}`);
@@ -157,7 +185,8 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
       const base = { title: body.title, source: body.source, where };
       if (kind === 'stat') {
         if (body.sum !== undefined) field(body.sum, [...bPath, 'sum']);
-        blocks.push({ kind: 'stat', ...base, ...(body.sum === undefined ? {} : { sum: body.sum }) });
+        if (body.avg !== undefined) field(body.avg, [...bPath, 'avg']);
+        blocks.push({ kind: 'stat', ...base, ...(body.sum === undefined ? {} : { sum: body.sum }), ...(body.avg === undefined ? {} : { avg: body.avg }) });
       } else if (kind === 'bars' && body.count_by !== undefined) {
         field(body.count_by, [...bPath, 'count_by']);
         blocks.push({ kind: 'bars', ...base, countBy: body.count_by });
@@ -186,9 +215,14 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
       if (!first.has(id) && input.idsIncomplete !== true) at(source, [...path, 'reports', index], 'names a report that is not defined');
       // The rule of reportViewCheck, said at load: the role that lists a report must itself grant what it reads.
       const granted = new Set(role.grants.map((grant) => grant.operation));
-      const calls = new Set((definitions.get(id)?.sources ?? []).map((s) => s.call));
+      const definition = definitions.get(id);
+      const calls = new Set((definition?.sources ?? []).flatMap((s) => ('call' in s ? [s.call] : [])));
       for (const operation of calls) {
         if (!granted.has(operation)) warn(source, [...path, 'reports', index], `the role does not grant ${operation}, which this report reads: its view is refused`);
+      }
+      // RPT-7: the same people who may read the audit log; said at load, enforced at each view.
+      if (definition !== undefined && usesActivity(definition) && role.view_audit !== true) {
+        warn(source, [...path, 'reports', index], 'this report reads the record of change-sets and approvals, which only a role with view_audit may see: it is not shown to this role');
       }
     });
     grants.set(role.id, new Set(role.reports));

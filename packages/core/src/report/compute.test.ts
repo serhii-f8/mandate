@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
 import { computeReport } from './compute.js';
-import type { ReportBlock, ReportDefinition } from './model.js';
+import { ACTIVITY_FIELDS, resolveWindow, usesActivity, type ReportBlock, type ReportDefinition } from './model.js';
 
 const ITEMS = [
   { id: 1, title: 'Crash on save', state: 'open', labels: ['bug', 'p1'], points: 3 },
@@ -121,5 +121,72 @@ describe('RPT-4 a report over part of a source says so', () => {
 
   it('RPT-4 a block whose source was not read fails the computation: nothing is shown as zero', () => {
     expect(() => computeReport(definition([{ kind: 'stat', ...base }]), new Map(), {})).toThrow('source issues was not read');
+  });
+});
+
+describe('RPT-7 computing over the installation\'s own record', () => {
+  const activity = (blocks: ReportBlock[]): ReportDefinition => ({
+    id: 'activity',
+    title: 'Activity',
+    inputSchema: { type: 'object' },
+    sources: [{ id: 'changes', records: 'changesets', window: { from: { input: 'from' }, to: { input: 'to' } }, maxRecords: 50_000 }],
+    blocks,
+  });
+  const CHANGES = [
+    { id: 'a', created_week: '2026-W52', created_day: '2026-12-21', approval_seconds: 60, operation: 'issues.set_labels' },
+    { id: 'b', created_week: '2026-W50', created_day: '2026-12-07', approval_seconds: 120, operation: 'issues.set_labels' },
+    { id: 'c', created_week: '2026-W50', created_day: '2026-12-08', operation: 'issues.comment' },
+    { id: 'd', created_week: '2026-W51', created_day: '2026-12-14', approval_seconds: null, operation: 'issues.set_labels' },
+  ];
+  const over = (blocks: ReportBlock[], items: Record<string, unknown>[] = CHANGES) => computeReport(activity(blocks), new Map([['changes', { items, complete: true }]]), {}).blocks;
+  const b = { title: 'T', source: 'changes', where: [] } as const;
+
+  it('RPT-1 a stat averages a numeric field over the records that have it and says how many it counted', () => {
+    expect(over([{ kind: 'stat', ...b, avg: 'approval_seconds' }])).toEqual([{ kind: 'stat', title: 'T', complete: true, value: 90, counted: 2, skipped: 2 }]);
+    // Nothing to average is said as nothing counted, never as an average of zero that looks like an answer.
+    expect(over([{ kind: 'stat', ...b, avg: 'approval_seconds' }], [{ id: 'c' }])).toEqual([{ kind: 'stat', title: 'T', complete: true, value: 0, counted: 0, skipped: 1 }]);
+  });
+
+  it('RPT-7 bars over a day or a week of the record are in the order of time, not of size; other bars keep the order of size', () => {
+    expect(over([{ kind: 'bars', ...b, countBy: 'created_week' }])[0]).toMatchObject({ bars: [{ label: '2026-W50', value: 2 }, { label: '2026-W51', value: 1 }, { label: '2026-W52', value: 1 }] });
+    expect(over([{ kind: 'bars', ...b, countBy: 'operation' }])[0]).toMatchObject({ bars: [{ label: 'issues.set_labels', value: 3 }, { label: 'issues.comment', value: 1 }] });
+    // An upstream field that happens to have the name is not a time of the record.
+    const upstream = run([{ kind: 'bars', title: 'T', source: 'issues', where: [], countBy: 'created_week' }], [{ created_week: 'b' }, { created_week: 'a' }, { created_week: 'a' }]);
+    expect(upstream.blocks[0]).toMatchObject({ bars: [{ label: 'a', value: 2 }, { label: 'b', value: 1 }] });
+  });
+
+  it('RPT-7 the field lists are closed and hold no item data; a report over them is one that uses activity', () => {
+    expect(ACTIVITY_FIELDS.changesets).toEqual(['id', 'operation', 'connection', 'requester', 'client_id', 'action', 'status', 'error_code', 'items', 'items_written', 'items_failed', 'process', 'created_at', 'created_day', 'created_week', 'submitted_at', 'decided_at', 'approval_seconds', 'execution_started_at', 'rolled_back']);
+    expect(ACTIVITY_FIELDS.approvals).toEqual(['changeset_id', 'operation', 'round', 'step', 'role', 'approver', 'decision', 'channel', 'items', 'ts', 'day', 'week']);
+    expect(usesActivity(activity([]))).toBe(true);
+    expect(usesActivity(definition([]))).toBe(false);
+  });
+});
+
+describe('RPT-7 the window of a source over the record', () => {
+  const window = (from: unknown, to: unknown, input: Record<string, unknown> = {}) => resolveWindow({ from: from as never, to: to as never }, input);
+
+  it('RPT-7 takes dates and instants from literals and inputs; from is inclusive and to exclusive', () => {
+    expect(window('2026-12-01', '2027-01-01')).toEqual({ ok: true, from: new Date('2026-12-01T00:00:00Z'), to: new Date('2027-01-01T00:00:00Z') });
+    expect(window({ input: 'from' }, { input: 'to' }, { from: '2026-12-01T08:00:00+01:00', to: '2026-12-02T00:00:00Z' })).toEqual({ ok: true, from: new Date('2026-12-01T07:00:00Z'), to: new Date('2026-12-02T00:00:00Z') });
+    // Exactly 366 days is the longest.
+    expect(window('2024-01-01', '2025-01-01').ok).toBe(true);
+  });
+
+  it('RPT-7 refuses what is not a date, an inverted or empty window, and one longer than 366 days', () => {
+    for (const [from, to, input] of [
+      ['2026-12-01', '2026-12-01', {}],
+      ['2026-12-02', '2026-12-01', {}],
+      ['2025-01-01', '2026-01-03', {}],
+      ['2026-02-30', '2026-03-01', {}],
+      ['yesterday', '2026-03-01', {}],
+      ['2026-12-01T00:00:00', '2026-12-02', {}],
+      [{ input: 'from' }, '2026-12-02', {}],
+      [{ input: 'from' }, '2026-12-02', { from: 20261201 }],
+      [{ input: 'from' }, '2026-12-02', { from: null }],
+      [{ input: 'from' }, '2026-12-02', { from: '' }],
+    ] as const) {
+      expect(window(from, to, input), JSON.stringify([from, to, input])).toEqual({ ok: false });
+    }
   });
 });

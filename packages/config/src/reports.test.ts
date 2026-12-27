@@ -226,3 +226,69 @@ describe('RPT-2 who may see a report', () => {
     );
   });
 });
+
+describe('RPT-7 a report source over the installation\'s own record', () => {
+  const AUDITORS = ROLES.replace('  - id: onlooker\n    grants: []\n    reports: [release.status]', '  - id: onlooker\n    grants: []\n    view_audit: true\n    reports: [release.status]');
+  const window = '{ from: { input: milestone }, to: 2027-01-01 }';
+  const records = (extra = '', kind = 'changesets', w = window) => `      - { id: changes, records: ${kind}, window: ${w}${extra} }\n`;
+  const blocks = (block: string) => `      - ${block}\n`;
+  const COUNT = blocks('stat: { title: Changes, source: changes, count: true }');
+  const only = (sources: string, b = COUNT) => report(sources, b);
+
+  it('RPT-7 loads with its window and its cap, beside a source over an operation', async () => {
+    const configuration = await loaded(AUDITORS, report(SOURCES + records(), BLOCKS + COUNT + blocks('stat: { title: Time to approval, source: changes, avg: approval_seconds }') + blocks('bars: { title: Per week, source: changes, count_by: created_week }')));
+    const definition = configuration.reports.get('release.status');
+    expect(definition?.sources[1]).toEqual({ id: 'changes', records: 'changesets', window: { from: { input: 'milestone' }, to: '2027-01-01' }, maxRecords: 50_000 });
+    expect(definition?.blocks.at(-2)).toMatchObject({ kind: 'stat', avg: 'approval_seconds' });
+    expect((await loaded(AUDITORS, only(records(', max_records: 100', 'approvals')))).reports.get('release.status')?.sources[0]).toMatchObject({ records: 'approvals', maxRecords: 100 });
+  });
+
+  it('RPT-7 a source is a call or a set of records, never both or neither; the caps differ', async () => {
+    for (const bad of [
+      '      - { id: changes }\n',
+      '      - { id: changes, call: issues.search, records: changesets, window: { from: 2026-01-01, to: 2026-02-01 } }\n',
+      '      - { id: changes, records: changesets }\n',
+      '      - { id: changes, records: audit, window: { from: 2026-01-01, to: 2026-02-01 } }\n',
+      '      - { id: changes, call: issues.search, window: { from: 2026-01-01, to: 2026-02-01 } }\n',
+      '      - { id: changes, records: changesets, window: { from: 2026-01-01, to: 2026-02-01 }, args: { a: 1 } }\n',
+      records(', max_records: 50001'),
+      '      - { id: changes, call: issues.search, args: { fields: [id] }, max_records: 5001 }\n',
+    ]) {
+      expect(await messages(AUDITORS, only(bad)), bad).not.toBe('');
+    }
+    expect(await messages(AUDITORS, only(records(', max_records: 50000')))).toBe('');
+  });
+
+  it('RPT-7 a field outside the closed list is refused wherever a block names one', async () => {
+    const at = (block: string) => messages(AUDITORS, only(records(), blocks(block)));
+    expect(await at('stat: { title: T, source: changes, sum: arguments }')).toBe('reports[0].blocks[0].stat.sum: field arguments is not a field of changesets records');
+    expect(await at('stat: { title: T, source: changes, avg: approver }')).toBe('reports[0].blocks[0].stat.avg: field approver is not a field of changesets records');
+    expect(await at('bars: { title: T, source: changes, count_by: comment }')).toBe('reports[0].blocks[0].bars.count_by: field comment is not a field of changesets records');
+    expect(await at('table: { title: T, source: changes, columns: [id, items_json] }')).toBe('reports[0].blocks[0].table.columns[1]: field items_json is not a field of changesets records');
+    expect(await at('stat: { title: T, source: changes, count: true, where: [{ equals: [{ record: target }, { value: x }] }] }')).toBe('reports[0].blocks[0].stat.where[0].equals[0].record: field target is not a field of changesets records');
+    expect(await messages(AUDITORS, only(records('', 'approvals'), blocks('table: { title: T, source: changes, columns: [approver, decision, requester] }')))).toBe(
+      'reports[0].blocks[0].table.columns[2]: field requester is not a field of approvals records',
+    );
+  });
+
+  it('RPT-7 a window names required inputs or dates; a literal window that is empty, inverted, too long or no date is refused', async () => {
+    const at = (w: string) => messages(AUDITORS, only(records('', 'changesets', w)));
+    expect(await at('{ from: 2026-01-01, to: 2027-01-02 }')).toBe('');
+    expect(await at('{ from: 2026-01-01, to: 2027-01-03 }')).toBe('reports[0].sources[0].window: is not a window of at most 366 days from an earlier to a later date');
+    expect(await at('{ from: 2026-02-01, to: 2026-01-01 }')).toContain('is not a window of at most 366 days');
+    expect(await at('{ from: tomorrow, to: 2026-01-01 }')).toContain('reports[0].sources[0].window.from');
+    expect(await at('{ from: { input: since }, to: 2026-01-01 }')).toBe('reports[0].sources[0].window.from.input: is not a property of input_schema');
+    expect(await at('{ from: { input: state }, to: 2026-01-01 }')).toBe('reports[0].sources[0].window.from.input: must be a required property of input_schema');
+    expect(await at('{ from: 2026-01-01 }')).not.toBe('');
+  });
+
+  it('RPT-7 CFG-2 ADR 0085 a role that lists such a report without view_audit loads with a warning: the report is not shown to it', async () => {
+    const result = await load(ROLES, only(records()));
+    expect(result.ok && result.warnings.map((w) => `${w.path}: ${w.message}`)).toEqual([
+      'roles[0].reports[0]: this report reads the record of change-sets and approvals, which only a role with view_audit may see: it is not shown to this role',
+      'roles[1].reports[0]: this report reads the record of change-sets and approvals, which only a role with view_audit may see: it is not shown to this role',
+    ]);
+    const quiet = await load(AUDITORS.replace('      - { operation: issues.search }\n    reports: [release.status]', '      - { operation: issues.search }\n    view_audit: true\n    reports: [release.status]'), only(records()));
+    expect(quiet.ok && quiet.warnings).toEqual([]);
+  });
+});

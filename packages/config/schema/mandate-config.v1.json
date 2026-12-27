@@ -5111,6 +5111,298 @@
                             "sum"
                           ],
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "avg": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                              "type": "string"
+                            },
+                            "title": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "where": {
+                              "default": [],
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "present": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "record": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "record"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "present"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "absent": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "record": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "record"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "absent"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "equals": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "record": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "record"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "input": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "input"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "anyOf": [
+                                              {
+                                                "anyOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "record": {
+                                                        "maxLength": 128,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "record"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "input": {
+                                                        "maxLength": 128,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "input"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "value": {
+                                                    "anyOf": [
+                                                      {
+                                                        "anyOf": [
+                                                          {
+                                                            "maxLength": 4000,
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "type": "number"
+                                                          },
+                                                          {
+                                                            "type": "boolean"
+                                                          }
+                                                        ]
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          }
+                                        ],
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "equals"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "in": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "record": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "record"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 4000,
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "boolean"
+                                            }
+                                          ]
+                                        },
+                                        "maxItems": 100,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "in",
+                                      "values"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "maxItems": 20,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "source",
+                            "avg"
+                          ],
+                          "type": "object"
                         }
                       ]
                     }
@@ -5752,41 +6044,129 @@
           },
           "sources": {
             "items": {
-              "additionalProperties": false,
-              "properties": {
-                "args": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/__schema0"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "args": {
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "default": {},
+                      "propertyNames": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "call": {
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                      "type": "string"
+                    },
+                    "id": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                      "type": "string"
+                    },
+                    "max_records": {
+                      "default": 5000,
+                      "maximum": 5000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
                   },
-                  "default": {},
-                  "propertyNames": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
+                  "required": [
+                    "id",
+                    "call"
+                  ],
                   "type": "object"
                 },
-                "call": {
-                  "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
-                  "type": "string"
-                },
-                "id": {
-                  "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                  "type": "string"
-                },
-                "max_records": {
-                  "default": 5000,
-                  "maximum": 5000,
-                  "minimum": 1,
-                  "type": "integer"
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                      "type": "string"
+                    },
+                    "max_records": {
+                      "default": 50000,
+                      "maximum": 50000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "records": {
+                      "enum": [
+                        "changesets",
+                        "approvals"
+                      ],
+                      "type": "string"
+                    },
+                    "window": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": {
+                          "anyOf": [
+                            {
+                              "maxLength": 40,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "input": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "input"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "to": {
+                          "anyOf": [
+                            {
+                              "maxLength": 40,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "input": {
+                                  "maxLength": 128,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "input"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "records",
+                    "window"
+                  ],
+                  "type": "object"
                 }
-              },
-              "required": [
-                "id",
-                "call"
-              ],
-              "type": "object"
+              ]
             },
             "maxItems": 5,
             "minItems": 1,

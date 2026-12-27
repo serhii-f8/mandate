@@ -269,4 +269,23 @@ export * from './notification/index.js';
 export * from './files/index.js';
 export * from './process/index.js';
 export { computeReport, reportWhereInputs, MAX_REPORT_TEXT, type ReportBlockResult, type ReportResult, type ReportSourceData } from './report/compute.js';
-export { MAX_REPORT_BARS, MAX_REPORT_RECORDS, MAX_REPORT_ROWS, type ReportBlock, type ReportDefinition, type ReportSource } from './report/model.js';
+export {
+  ACTIVITY_FIELDS,
+  ACTIVITY_TIME_FIELDS,
+  MAX_ACTIVITY_RECORDS,
+  MAX_ACTIVITY_WINDOW_DAYS,
+  MAX_REPORT_BARS,
+  MAX_REPORT_RECORDS,
+  MAX_REPORT_ROWS,
+  resolveWindow,
+  usesActivity,
+  windowInstant,
+  type ActivityKind,
+  type ActivityRecords,
+  type ReportBlock,
+  type ReportCallSource,
+  type ReportDefinition,
+  type ReportRecordsSource,
+  type ReportSource,
+  type WindowBound,
+} from './report/model.js';

@@ -82,7 +82,7 @@ role_mapping:
     if (!result.ok) throw new Error(`the example package has issues: ${JSON.stringify(result.issues)}`);
     const { configuration } = result;
     expect(configuration.processes.get('triage.defer')?.steps.map((s) => s.call)).toEqual(['issues.search', 'issues.search', 'issues.set_labels']);
-    expect(configuration.reports.get('issues.overview')?.sources.map((s) => s.call)).toEqual(['issues.search', 'issues.search']);
+    expect(configuration.reports.get('issues.overview')?.sources.map((s) => ('call' in s ? s.call : s.records))).toEqual(['issues.search', 'issues.search']);
     expect(configuration.loadedPresets.get('triage')).toMatchObject({ package: '@mandate-examples/issue-triage', pinned: true, code: false });
   });
 

@@ -5,9 +5,12 @@
  * the path of a tool call with the viewer's identity, so a report shows nothing its viewer could
  * not read with the tool. All sources are authorized before anything is read, and any refusal or
  * failed read answers the whole report: a report is never shown in part. Nothing read is stored.
+ *
+ * A source over the installation's own record (RPT-7) is no operation call: it is read through
+ * `ActivityRecords`, for a viewer who may view the audit log and for nobody else.
  */
 import type { LoadedConfiguration } from '@mandate/config';
-import { computeReport, reportWhereInputs, resolveArgs, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSource, type ReportSourceData, type UpstreamReader } from '@mandate/core';
+import { computeReport, reportWhereInputs, resolveArgs, resolveWindow, rolesOf, type ActivityRecords, type ReportCallSource, type ReportRecordsSource, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSourceData, type UpstreamReader } from '@mandate/core';
 import { repeatedPage } from '../repeated-page.js';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
@@ -17,6 +20,8 @@ export interface RunReportDeps {
   readonly audit: AuditLog;
   readonly rateCounter: RateCounter;
   readonly readerFor: (configuration: LoadedConfiguration, correlationId: string) => UpstreamReader;
+  /** RPT-7: reads change-sets and approval decisions. Without it a report over them is `unavailable`. */
+  readonly activity?: ActivityRecords;
   readonly newId: () => string;
   readonly now: () => Date;
 }
@@ -51,7 +56,7 @@ export const MAX_REPORT_SOURCE_PAGES = 100;
  */
 async function readSource(
   reader: UpstreamReader,
-  source: ReportSource,
+  source: ReportCallSource,
   args: Readonly<Record<string, unknown>>,
   paging: ReturnType<LoadedConfiguration['paging']['get']>,
 ): Promise<ReportSourceData | { readonly failed: string }> {
@@ -142,10 +147,29 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
   // RPT-5 (after the limit, so refused views are counted too): a comparison with an input that was not given holds for no record, and a zero would look like an answer.
   if (reportWhereInputs(definition).some((name) => input.input[name] === undefined)) return { ok: false, code: 'invalid_arguments' };
 
+  // RPT-7: who did what is for those who may view the audit log. Callers answer such a report as
+  // unknown before they come here; this is the same rule where the record is read.
+  const record = definition.sources.find((source): source is ReportRecordsSource => 'records' in source);
+  if (record !== undefined) {
+    const viewer = rolesOf(caller, configuration.policy).some((role) => configuration.auditViewers.has(role));
+    if (!viewer) return { ok: false, code: 'policy_denied', source: record.id, reason: 'audit_view_required' };
+    if (deps.activity === undefined) return { ok: false, code: 'unavailable' };
+  }
+
   // 1. Every source is authorized before anything is read.
-  const calls: { readonly source: ReportSource; readonly args: Readonly<Record<string, unknown>> }[] = [];
+  type Planned =
+    | { readonly source: ReportCallSource; readonly args: Readonly<Record<string, unknown>> }
+    | { readonly source: ReportRecordsSource; readonly window: { readonly from: Date; readonly to: Date } };
+  const calls: Planned[] = [];
   for (const source of definition.sources) {
     const failure = (rest: Record<string, unknown>): Failure => ({ ok: false, source: source.id, ...rest }) as Failure;
+    if ('records' in source) {
+      // No operation is called, so no decision is written and no call is counted (POL-4).
+      const window = resolveWindow(source.window, input.input);
+      if (!window.ok) return failure({ code: 'invalid_arguments' });
+      calls.push({ source, window: { from: window.from, to: window.to } });
+      continue;
+    }
     const operation = configuration.policy.operations.find((o) => o.id === source.call);
     if (operation?.risk !== 'read') return failure({ code: 'read_failed', reason: 'operation_missing' });
     const resolved = resolveArgs(source.args, { input: input.input, results: new Map() });
@@ -178,7 +202,14 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
   // 2. Read.
   const reader = deps.readerFor(configuration, correlationId);
   const data = new Map<string, ReportSourceData>();
-  for (const { source, args } of calls) {
+  for (const planned of calls) {
+    if ('window' in planned) {
+      // Present: checked above, before anything was decided.
+      if (deps.activity === undefined) return { ok: false, code: 'unavailable' };
+      data.set(planned.source.id, await deps.activity.read(planned.source.records, planned.window, planned.source.maxRecords));
+      continue;
+    }
+    const { source, args } = planned;
     const read = await readSource(reader, source, args, configuration.paging.get(source.call));
     if ('failed' in read) return { ok: false, code: 'read_failed', source: source.id, reason: read.failed };
     data.set(source.id, read);

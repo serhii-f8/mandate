@@ -22,7 +22,7 @@ export function reportViewCheck(
 ): ReportViewCheck {
   const definition = configuration.reports.get(reportId);
   if (definition === undefined) return { effect: 'deny', reason: 'unknown_report' };
-  const calls = [...new Set(definition.sources.map((source) => source.call))];
+  const calls = [...new Set(definition.sources.flatMap((source) => ('call' in source ? [source.call] : [])))];
   let lacking: { readonly role: string; readonly missing: readonly string[] } | undefined;
   for (const role of rolesOf(caller, configuration.policy)) {
     if (configuration.reportGrants.get(role)?.has(reportId) !== true) continue;

@@ -7,7 +7,7 @@
  */
 import { failedRequirement } from '../process/references.js';
 import type { ProcessPredicate, ProcessReference } from '../process/model.js';
-import { MAX_REPORT_BARS, MAX_REPORT_ROWS, type ReportBlock, type ReportDefinition } from './model.js';
+import { ACTIVITY_TIME_FIELDS, MAX_REPORT_BARS, MAX_REPORT_ROWS, type ReportBlock, type ReportDefinition } from './model.js';
 
 /** What one source read. `complete` is false when it stopped at its record limit. */
 export interface ReportSourceData {
@@ -17,8 +17,8 @@ export interface ReportSourceData {
 
 /** `read` (RPT-4): on a block that is not complete, the number of records its source read. */
 export type ReportBlockResult =
-  /** `skipped`: records whose field was not a number, left out of a sum. */
-  | { readonly kind: 'stat'; readonly title: string; readonly value: number; readonly complete: boolean; readonly skipped?: number; readonly read?: number }
+  /** `skipped`: records whose field was not a number, left out of a sum or an average. `counted`: on an average, the records it is over. */
+  | { readonly kind: 'stat'; readonly title: string; readonly value: number; readonly complete: boolean; readonly skipped?: number; readonly counted?: number; readonly read?: number }
   /** `other`: the records under the values that are not among the shown bars. */
   | { readonly kind: 'bars'; readonly title: string; readonly bars: readonly { readonly label: string; readonly value: number }[]; readonly other?: number; readonly complete: boolean; readonly read?: number }
   | { readonly kind: 'table'; readonly title: string; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[]; readonly total: number; readonly shown: number; readonly complete: boolean; readonly read?: number };
@@ -76,7 +76,7 @@ function matching(block: ReportBlock, data: ReportSourceData, input: Readonly<Re
   });
 }
 
-function bars(items: readonly Readonly<Record<string, unknown>>[], field: string): { bars: { label: string; value: number }[]; other?: number } {
+function bars(items: readonly Readonly<Record<string, unknown>>[], field: string, byTime: boolean): { bars: { label: string; value: number }[]; other?: number } {
   const counts = new Map<string, number>();
   for (const item of items) {
     const value = item[field];
@@ -84,9 +84,12 @@ function bars(items: readonly Readonly<Record<string, unknown>>[], field: string
     const labels = Array.isArray(value) && value.length > 0 ? new Set(value.map((element) => text(element, NONE))) : [text(value, NONE)];
     for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  const sorted = [...counts].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
-  const shown = sorted.slice(0, MAX_REPORT_BARS);
-  const other = sorted.slice(MAX_REPORT_BARS).reduce((sum, bar) => sum + bar.value, 0);
+  const byLabel = (a: { label: string }, b: { label: string }): number => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0);
+  const all = [...counts].map(([label, value]) => ({ label, value }));
+  // RPT-7: days and weeks read in the order of time; when there are too many, the latest are shown.
+  const sorted = byTime ? all.sort(byLabel) : all.sort((a, b) => b.value - a.value || byLabel(a, b));
+  const shown = byTime ? sorted.slice(-MAX_REPORT_BARS) : sorted.slice(0, MAX_REPORT_BARS);
+  const other = (byTime ? sorted.slice(0, -MAX_REPORT_BARS) : sorted.slice(MAX_REPORT_BARS)).reduce((sum, bar) => sum + bar.value, 0);
   return { bars: shown, ...(other === 0 ? {} : { other }) };
 }
 
@@ -117,16 +120,22 @@ export function computeReport(definition: ReportDefinition, sources: ReadonlyMap
     if (data === undefined) throw new Error(`source ${block.source} was not read`);
     const items = matching(block, data, input);
     const head = { title: block.title, complete: data.complete, ...(data.complete ? {} : { read: data.items.length }) };
-    if (block.kind === 'bars') return { kind: 'bars', ...head, ...bars(items, block.countBy) };
+    if (block.kind === 'bars') {
+      const ownRecord = definition.sources.some((source) => source.id === block.source && 'records' in source);
+      return { kind: 'bars', ...head, ...bars(items, block.countBy, ownRecord && ACTIVITY_TIME_FIELDS.has(block.countBy)) };
+    }
     if (block.kind === 'table') {
       const rows = items.slice(0, MAX_REPORT_ROWS).map((item) => block.columns.map((column) => text(item[column], '')));
       return { kind: 'table', ...head, columns: block.columns, rows, total: items.length, shown: rows.length };
     }
-    if (block.sum === undefined) return { kind: 'stat', ...head, value: items.length };
-    const sum = block.sum;
-    const numbers = items.map((item) => item[sum]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    const field = block.sum ?? block.avg;
+    if (field === undefined) return { kind: 'stat', ...head, value: items.length };
+    const numbers = items.map((item) => item[field]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
     const skipped = items.length - numbers.length;
-    return { kind: 'stat', ...head, value: numbers.reduce((total, value) => total + value, 0), ...(skipped === 0 ? {} : { skipped }) };
+    const total = numbers.reduce((sum, value) => sum + value, 0);
+    if (block.avg === undefined) return { kind: 'stat', ...head, value: total, ...(skipped === 0 ? {} : { skipped }) };
+    // An average over nothing is no number: `counted: 0` says so, and the value is not shown.
+    return { kind: 'stat', ...head, value: numbers.length === 0 ? 0 : total / numbers.length, counted: numbers.length, ...(skipped === 0 ? {} : { skipped }) };
   });
   return { id: definition.id, title: definition.title, complete: blocks.every((block) => block.complete), blocks };
 }
