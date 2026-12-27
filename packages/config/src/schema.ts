@@ -161,7 +161,16 @@ const serviceAccount = z.strictObject({
   rate_limit_per_minute: rateLimit.optional(),
 });
 
-const preset = z.strictObject({ id, package: z.string().min(1).max(214), version: z.string().min(1).max(64).optional() });
+const preset = z.strictObject({
+  id,
+  package: z.string().min(1).max(214),
+  version: z.string().min(1).max(64).optional(),
+  /** EXT-2: the content hash of the package this installation reviewed; another package is refused. */
+  integrity: z
+    .string()
+    .regex(/^sha256-[A-Za-z0-9+/]{43}=$/, { message: 'must be sha256- and 32 bytes in base64, as `mandate preset inspect` prints it' })
+    .optional(),
+});
 
 /** A lower-case host name or IPv4 address, without port (CONN-5). */
 const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -201,6 +210,8 @@ export const configDocumentSchema = z.strictObject({
   audit: z.strictObject({ retention_days: z.number().int().min(1).max(36500).optional() }).optional(),
   /** OPS-8: at most one document may set it; absent keys take DEFAULT_FILE_SETTINGS. */
   files: fileSettingsSchema.optional(),
+  /** EXT-3: at most one document may set it; true refuses a preset entry without `integrity`. */
+  presets_require_integrity: z.boolean().optional(),
   /** SEC-10: at most one document may set it; absent keys take DEFAULT_RATE_LIMITS. */
   rate_limits: z
     .strictObject({

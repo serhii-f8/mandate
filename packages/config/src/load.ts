@@ -74,6 +74,12 @@ export interface LoadedPresetSummary {
   readonly filesDigest: string;
   /** Hex SHA-256 of the preset's code tree, when it has code (CFG-4). */
   readonly codeDigest?: string;
+  /** EXT-2: the content hash of the installed package; absent when it cannot be hashed. */
+  readonly integrity?: string;
+  /** EXT-2: the configuration names that hash, so another package is refused. */
+  readonly pinned: boolean;
+  /** The package runs code of its own. */
+  readonly code: boolean;
 }
 
 export interface LoadedConfiguration {
@@ -336,6 +342,19 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const roleById = indexById(roles);
   const presetById = indexById(presets);
   const notificationById = indexById(notifications);
+
+  // EXT-3: an installation may refuse every preset that is not pinned to a content hash.
+  let requireIntegrity: Located<boolean> | undefined;
+  for (const { doc, source } of documents) {
+    if (doc.presets_require_integrity === undefined) continue;
+    if (requireIntegrity === undefined) requireIntegrity = { value: doc.presets_require_integrity, source, path: ['presets_require_integrity'] };
+    else at(source, ['presets_require_integrity'], `may be set in one document only; first set in ${requireIntegrity.source.file}`);
+  }
+  if (requireIntegrity?.value === true) {
+    for (const entry of presetById.values()) {
+      if (entry.value.integrity === undefined) at(entry.source, [...entry.path, 'integrity'], 'is required: presets_require_integrity is set');
+    }
+  }
 
   // Presets (CONN-8 first cut): resolve every declared preset, bind each to at most one connection.
   // Without preset directories (the static CLI) presets are not loaded, and the result says so.
@@ -817,6 +836,9 @@ export async function loadConfigurationSources(sources: readonly { file: string;
       adapter: preset.adapter,
       filesDigest: filesDigest.digest('hex'),
       ...(preset.code === undefined ? {} : { codeDigest: preset.code.digest }),
+      ...(preset.integrity === undefined ? {} : { integrity: preset.integrity }),
+      pinned: presetById.get(presetId)?.value.integrity !== undefined,
+      code: preset.hasCode,
     });
   }
   for (const { file, text } of specTexts) hash.update(`spec:${file}`).update('\0').update(text).update('\0');

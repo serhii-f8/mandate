@@ -188,7 +188,7 @@ describe('CFG-3 configuration diff', () => {
     const packageJson = join(presets, 'fake-preset', 'package.json');
     await writeFile(packageJson, (await readFile(packageJson, 'utf8')).replace('"version": "0.1.0"', '"version": "0.1.1"'));
     const after = await loadWithPresets();
-    expect(formatDiff(diffConfigurations(before, after))).toEqual(['~ preset fake: files, version', hashLine(before, after)]);
+    expect(formatDiff(diffConfigurations(before, after))).toEqual(['~ preset fake: files, integrity, version', hashLine(before, after)]);
     const kinds = diffConfigurations(undefined, after).changes.map((c) => c.kind);
     expect(kinds.indexOf('preset')).toBeGreaterThan(kinds.lastIndexOf('notification'));
     expect(kinds.indexOf('preset')).toBeLessThan(kinds.indexOf('setting'));

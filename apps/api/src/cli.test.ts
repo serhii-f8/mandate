@@ -82,6 +82,43 @@ async function run(argv: string[], env: Record<string, string> = {}, stored = tr
   return { code, lines, audit, storeInputs };
 }
 
+describe('EXT-2 mandate preset inspect', () => {
+  it('EXT-2 prints the version, the content hash to pin, whether the package has code, and its operations', async () => {
+    const { code, lines } = await run(['preset', 'inspect', '@mandate/gitea-issues', '--preset-dir', REPO_PRESETS]);
+    expect(code).toBe(0);
+    expect(lines.slice(0, 5)).toEqual([
+      'package: @mandate/gitea-issues',
+      expect.stringMatching(/^version: \d+\.\d+\.\d+$/),
+      expect.stringMatching(/^integrity: sha256-[A-Za-z0-9+/]{43}=$/),
+      'code: yes (installing this package installs code that runs in the server)',
+      expect.stringMatching(/^sdk: /),
+    ]);
+    expect(lines).toContain('  issues.search (read)');
+    expect(lines).toContain('  issues.set_labels (write)');
+  });
+
+  it('EXT-2 a declarative package says so; the hash it prints pins it', async () => {
+    const { code, lines } = await run(['preset', 'inspect', '@mandate/magento2-catalog', '--preset-dir', REPO_PRESETS]);
+    expect(code).toBe(0);
+    expect(lines).toContain('code: no (declarative)');
+    const integrity = lines.find((l) => l.startsWith('integrity: '))?.slice('integrity: '.length) ?? '';
+    const loaded = await loadConfigurationDirectory(DEV_CONFIG, { presetDirs: [REPO_PRESETS] });
+    expect(loaded.ok && [...loaded.configuration.loadedPresets.values()].map((p) => p.integrity)).toContain(integrity);
+  });
+
+  it('EXT-2 a package that is not installed, a version nothing matches and wrong arguments are refused', async () => {
+    expect(await run(['preset', 'inspect', '@acme/none', '--preset-dir', REPO_PRESETS])).toMatchObject({ code: 1, lines: ['@acme/none is not installed in the preset directories'] });
+    expect((await run(['preset', 'inspect', '@mandate/gitea-issues', '--version', '^99.0.0', '--preset-dir', REPO_PRESETS])).code).toBe(1);
+    expect((await run(['preset', 'inspect'])).code).toBe(2);
+    expect((await run(['preset', 'inspect', '@mandate/gitea-issues'])).lines).toEqual(['preset directories not set: pass --preset-dir or set MANDATE_PRESET_DIRS']);
+  });
+
+  it('EXT-2 validate names every preset with its version, whether it has code and whether it is pinned', async () => {
+    const { lines } = await run(['validate', DEV_CONFIG, '--preset-dir', REPO_PRESETS]);
+    expect(lines.filter((l) => l.startsWith('preset '))).toEqual([expect.stringMatching(/^preset [a-z0-9_-]+: @mandate\/magento2-catalog \d+\.\d+\.\d+, declarative, not pinned \(sha256-[A-Za-z0-9+/]{43}=\)$/)]);
+  });
+});
+
 describe('CFG-3 mandate validate and test-connection', () => {
   it('CFG-3 validate of the development configuration exits 0', async () => {
     const { code, lines } = await run(['validate', DEV_CONFIG, '--preset-dir', REPO_PRESETS]);

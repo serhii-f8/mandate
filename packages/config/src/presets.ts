@@ -17,6 +17,7 @@ import semver from 'semver';
 import { z } from 'zod';
 import { pathToString, type ConfigIssue } from './issues.js';
 import { loadPresetCode, type ImportModule, type LoadedPresetCode } from './preset-code.js';
+import { packageIntegrity } from './preset-integrity.js';
 import { declaredSdkRange, parseMandateField, selectPackage } from './preset-package.js';
 import { isParamNode, PRESET_PARAM_NAME, presetParamsSchema, resolveParamValues, substituteParams, type ParamIssue, type PresetParamDecl, type PresetParamValue } from './preset-params.js';
 import { OPERATION_ID, PARSE_PARAMS, presetOperationSchema, schemaIssues, type PresetConfig, type PresetOperationConfig } from './schema.js';
@@ -54,6 +55,10 @@ export interface LoadedPreset {
   readonly source: SourceDocument;
   /** Absolute path of the vendored spec; an mcp preset has none. */
   readonly specFile?: string;
+  /** EXT-2: the content hash of the installed package; absent when it cannot be hashed. */
+  readonly integrity?: string;
+  /** The package runs code of its own (`mandate.code`): installing it is installing code. */
+  readonly hasCode: boolean;
   /** `mandate.sdk` of the package; absent for a package without `mandate`. */
   readonly sdk?: string;
   readonly auth?: AuthConfig;
@@ -106,7 +111,7 @@ export async function resolvePreset(
   declared?: PresetEntryLocation,
   options: ResolvePresetOptions = {},
 ): Promise<PresetResult> {
-  const entryIssue = (key: 'package' | 'version', message: string): ConfigIssue => {
+  const entryIssue = (key: 'package' | 'version' | 'integrity', message: string): ConfigIssue => {
     if (declared === undefined) return { file: '.', path: pathToString(['presets', entry.id, key]), message };
     const path = [...declared.path, key];
     return { file: declared.source.file, path: pathToString(path), ...(declared.source.locate(path) ?? {}), message };
@@ -195,6 +200,19 @@ export async function resolvePreset(
     code = loaded.code;
   }
 
+  // EXT-2: the hash of what the package ships. A package that cannot be hashed still loads
+  // unpinned, as it did before pins existed; a pinned one must match.
+  const hashed = await packageIntegrity(found.dir, found.packageJson);
+  if (entry.integrity !== undefined) {
+    if (!hashed.ok) return { ok: false, issues: [entryIssue('integrity', `the package cannot be pinned: ${hashed.message}`)] };
+    if (hashed.integrity !== entry.integrity) {
+      return {
+        ok: false,
+        issues: [entryIssue('integrity', `preset_integrity_mismatch: expected ${entry.integrity}; the installed package ${entry.package} ${found.version} is ${hashed.integrity}`)],
+      };
+    }
+  }
+
   return {
     ok: true,
     preset: {
@@ -214,6 +232,8 @@ export async function resolvePreset(
       ...(raw?.test === undefined ? {} : { rawTest: raw.test }),
       files,
       ...(code === undefined ? {} : { code }),
+      ...(hashed.ok ? { integrity: hashed.integrity } : {}),
+      hasCode: code !== undefined,
     },
   };
 }

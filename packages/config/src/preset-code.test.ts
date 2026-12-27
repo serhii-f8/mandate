@@ -168,7 +168,7 @@ describe('OPS-5 CONN-8 preset code modules', () => {
     expect(digestOf(c)).not.toBe(digestOf(a));
     expect(c.hash).not.toBe(a.hash);
     // CFG-3: `config diff` sees the code change as a change of the preset's files.
-    expect(formatDiff(diffConfigurations(a, c))[0]).toBe('~ preset fixture: files');
+    expect(formatDiff(diffConfigurations(a, c))[0]).toBe('~ preset fixture: files, integrity');
   });
 
   it('OPS-5 a code path at the package root or outside the package is refused', async () => {

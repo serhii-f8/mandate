@@ -103,7 +103,15 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
   for (const [clientId, account] of configuration.serviceAccounts) put('service_account', clientId, account);
   for (const notification of configuration.notifications) put('notification', notification.id, notification);
   // CONN-8: `files` is the digest of the preset's hash inputs, computed by the loader.
-  for (const [id, preset] of configuration.loadedPresets) put('preset', id, { package: preset.package, version: preset.version, files: preset.filesDigest });
+  for (const [id, preset] of configuration.loadedPresets) put('preset', id, {
+      package: preset.package,
+      version: preset.version,
+      files: preset.filesDigest,
+      // EXT-2: what was installed, whether the configuration pins it, and whether it runs code.
+      ...(preset.integrity === undefined ? {} : { integrity: preset.integrity }),
+      pinned: preset.pinned,
+      code: preset.code,
+    });
   for (const disabled of configuration.disabled) put('disabled', disabled.key, disabled);
   put('setting', 'changesets', configuration.changesets);
   put('setting', 'audit', configuration.audit);

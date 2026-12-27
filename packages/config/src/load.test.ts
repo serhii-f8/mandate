@@ -688,7 +688,7 @@ roles:
     const digest = createHash('sha256');
     for (const { file, text } of resolved.preset.files) digest.update(`preset:${file}`).update('\0').update(text).update('\0');
     expect([...result.configuration.loadedPresets]).toEqual([
-      ['fake', { package: '@mandate/fake-preset', version: '0.1.0', adapter: 'openapi', filesDigest: digest.digest('hex') }],
+      ['fake', { package: '@mandate/fake-preset', version: '0.1.0', adapter: 'openapi', filesDigest: digest.digest('hex'), integrity: resolved.preset.integrity, pinned: false, code: false }],
     ]);
     expect(resolved.preset.files[0]?.text).toBe(await readFile(join(FIXTURES, 'preset-dir', 'fake-preset', 'package.json'), 'utf8'));
     const skipped = await loadConfigurationDirectory(join(FIXTURES, 'with-preset'));
@@ -1165,3 +1165,50 @@ describe('SEC-10 rate_limits in the loaded configuration', () => {
     expect(result.configuration.serviceAccounts.get('sa-b')).not.toHaveProperty('rateLimitPerMinute');
   });
 });
+
+describe('EXT-3 presets_require_integrity', () => {
+  const PRESET_DIRS = [join(FIXTURES, 'preset-dir')];
+  async function withConfig(text: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'mandate-load-integrity-'));
+    await writeFile(join(dir, 'config.yaml'), text);
+    return dir;
+  }
+  const config = (extra: string, entry = '') => `version: 1
+${extra}presets:
+  - { id: fake, package: "@mandate/fake-preset"${entry} }
+connections:
+  - { id: shop, adapter: openapi, base_url: https://shop.example.test/api, credential_ref: shop-cred, preset: fake }
+`;
+  const load = async (text: string) => {
+    const dir = await withConfig(text);
+    try {
+      return await loadConfigurationDirectory(dir, { presetDirs: PRESET_DIRS });
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  };
+
+  it('EXT-3 without the key an unpinned preset loads, and the loaded preset names its hash and that it has no code', async () => {
+    const result = await load(config(''));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.configuration.loadedPresets.get('fake')).toMatchObject({ code: false, pinned: false });
+    expect(result.configuration.loadedPresets.get('fake')?.integrity).toMatch(/^sha256-/);
+  });
+
+  it('EXT-3 with the key set an entry without integrity is refused; a pinned one loads', async () => {
+    expect(issues(await load(config('presets_require_integrity: true\n')))).toEqual([
+      expect.objectContaining({ file: 'config.yaml', path: 'presets[0].integrity', message: 'is required: presets_require_integrity is set' }),
+    ]);
+    const unpinned = await load(config(''));
+    if (!unpinned.ok) throw new Error('fixture');
+    const integrity = unpinned.configuration.loadedPresets.get('fake')?.integrity ?? '';
+    const pinned = await load(config('presets_require_integrity: true\n', `, integrity: "${integrity}"`));
+    expect(pinned.ok ? [] : pinned.issues).toEqual([]);
+    expect(pinned.ok && pinned.configuration.loadedPresets.get('fake')?.pinned).toBe(true);
+  });
+
+  it('EXT-2 an integrity value that is not sha256 in base64 is refused by the schema', async () => {
+    expect(issues(await load(config('', ', integrity: "md5-abc"')))).toEqual([expect.objectContaining({ path: 'presets[0].integrity' })]);
+  });
+});
+

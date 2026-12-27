@@ -190,4 +190,38 @@ describe('CONN-8 preset lookup in preset directories', () => {
     expect(result.preset.sdk).toBeUndefined();
     expect(result.preset.source.file).toBe('@mandate/fake-preset/preset.yaml');
   });
+
+  it('EXT-2 a preset pinned to the hash of the installed package loads; another hash refuses it', async () => {
+    const root = join(await installWithMandate({ sdk: '^1.0.0' }), '..');
+    const unpinned = await resolvePreset(ENTRY, [root]);
+    if (!unpinned.ok) throw new Error(JSON.stringify(unpinned.issues));
+    expect(unpinned.preset.integrity).toMatch(/^sha256-/);
+    expect(unpinned.preset.hasCode).toBe(false);
+    const pinned = await resolvePreset({ ...ENTRY, integrity: unpinned.preset.integrity ?? '' }, [root]);
+    expect(pinned.ok).toBe(true);
+    const other = `sha256-${'A'.repeat(43)}=`;
+    expect(await resolvePreset({ ...ENTRY, integrity: other }, [root])).toEqual({
+      ok: false,
+      issues: [{ file: '.', path: 'presets.fake.integrity', message: `preset_integrity_mismatch: expected ${other}; the installed package @mandate/fake-preset 0.1.0 is ${unpinned.preset.integrity ?? ''}` }],
+    });
+  });
+
+  it('EXT-2 a pinned package changed by one byte in a file the loader does not read is refused', async () => {
+    const dir = await installWithMandate({ sdk: '^1.0.0' });
+    await writeFile(join(dir, 'README.md'), 'one\n');
+    const before = await resolvePreset(ENTRY, [join(dir, '..')]);
+    if (!before.ok) throw new Error('fixture');
+    await writeFile(join(dir, 'README.md'), 'two\n');
+    const after = await resolvePreset({ ...ENTRY, integrity: before.preset.integrity ?? '' }, [join(dir, '..')]);
+    expect(after.ok ? '' : after.issues[0]?.message).toMatch(/^preset_integrity_mismatch: /);
+  });
+
+  it('EXT-2 a package whose hash cannot be computed loads unpinned and is refused when pinned', async () => {
+    const dir = await installWithMandate({ sdk: '^1.0.0' });
+    await symlink('/etc/hostname', join(dir, 'link'));
+    const unpinned = await resolvePreset(ENTRY, [join(dir, '..')]);
+    expect(unpinned.ok && unpinned.preset.integrity).toBeUndefined();
+    const pinned = await resolvePreset({ ...ENTRY, integrity: `sha256-${'A'.repeat(43)}=` }, [join(dir, '..')]);
+    expect(pinned.ok ? [] : pinned.issues.map((i) => `${i.path}: ${i.message}`)).toEqual(['presets.fake.integrity: the package cannot be pinned: link is a symbolic link']);
+  });
 });

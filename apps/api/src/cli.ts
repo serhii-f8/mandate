@@ -32,6 +32,7 @@ import {
   formatDiff,
   formatIssue,
   loadConfigurationDirectory,
+  resolvePreset,
   loadConfigurationFiles,
   revisionFilesOf,
   revisionSummary,
@@ -62,6 +63,7 @@ import { ConnectionTestService } from './upstream/connection-test.js';
 
 const USAGE = [
   'usage: mandate validate <dir> [--preset-dir <dir>]...',
+  '       mandate preset inspect <package> [--version <range>] [--preset-dir <dir>]...',
   '       mandate test-connection <connection>',
   '       mandate credentials rotate',
   '       mandate audit verify [--archive <file>]',
@@ -194,6 +196,58 @@ async function validate(args: readonly string[], out: (line: string) => void, de
   if (configuration === undefined) return 1;
   const { policy, connections } = configuration;
   out(`Configuration valid: ${String(connections.length)} connections, ${String(policy.operations.length)} operations, ${String(policy.roles.length)} roles`);
+  // EXT-2: what was installed, so a package with code and a package nobody pinned are seen.
+  for (const [id, preset] of configuration.loadedPresets) {
+    out(`preset ${id}: ${preset.package} ${preset.version}, ${preset.code ? 'code' : 'declarative'}, ${preset.pinned ? 'pinned' : 'not pinned'}${preset.integrity === undefined ? '' : ` (${preset.integrity})`}`);
+  }
+  return 0;
+}
+
+function parseInspectArgs(args: readonly string[]): { name: string; version?: string; presetDirs: string[] } | undefined {
+  const [name, ...rest] = args;
+  if (name === undefined || name === '' || name.startsWith('--')) return undefined;
+  const presetDirs: string[] = [];
+  let version: string | undefined;
+  for (let i = 0; i < rest.length; i += 2) {
+    const value = rest[i + 1];
+    if (value === undefined || value === '') return undefined;
+    if (rest[i] === '--preset-dir') presetDirs.push(value);
+    else if (rest[i] === '--version' && version === undefined) version = value;
+    else return undefined;
+  }
+  return { name, presetDirs, ...(version === undefined ? {} : { version }) };
+}
+
+/** EXT-2: what a person reviews before pinning a package: its version, its content hash, whether it has code, what it brings. */
+async function presetInspect(args: readonly string[], out: (line: string) => void, deps: CliDeps): Promise<number> {
+  const parsed = parseInspectArgs(args);
+  if (parsed === undefined) {
+    out(USAGE);
+    return 2;
+  }
+  const presetDirs = presetDirsOf(parsed.presetDirs, deps.env, deps);
+  if (presetDirs === undefined) {
+    out(PRESETS_NOT_SET);
+    return 1;
+  }
+  const result = await resolvePreset({ id: 'inspect', package: parsed.name, ...(parsed.version === undefined ? {} : { version: parsed.version }) }, presetDirs);
+  if (!result.ok) {
+    for (const issue of result.issues) {
+      // The entry is not in a file: say it in the command's own words.
+      if (issue.file === '.' && issue.path === 'presets.inspect.package') out(`${parsed.name} is not installed in the preset directories`);
+      else if (issue.file === '.' && issue.path === 'presets.inspect.version') out(`${parsed.name}: --version ${issue.message}`);
+      else out(formatIssue(issue));
+    }
+    return 1;
+  }
+  const preset = result.preset;
+  out(`package: ${preset.package}`);
+  out(`version: ${preset.version}`);
+  out(`integrity: ${preset.integrity ?? 'cannot be computed (the package ships a symbolic link or too much)'}`);
+  out(preset.hasCode ? 'code: yes (installing this package installs code that runs in the server)' : 'code: no (declarative)');
+  out(`sdk: ${preset.sdk ?? 'not declared'}`);
+  out(`operations: ${String(preset.operations.length)}`);
+  for (const operation of [...preset.operations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out(`  ${operation.id} (${operation.risk})`);
   return 0;
 }
 
@@ -661,6 +715,7 @@ export async function runApiCli(argv: readonly string[], out: (line: string) => 
   const [command, ...rest] = argv;
   try {
     if (command === 'validate') return await validate(rest, out, deps);
+    if (command === 'preset' && rest[0] === 'inspect') return await presetInspect(rest.slice(1), out, deps);
     if (command === 'test-connection') return await testConnection(rest, out, deps);
     if (command === 'credentials' && rest[0] === 'rotate') return await rotate(rest.slice(1), out, deps);
     if (command === 'audit') return await audit(rest, out, deps);

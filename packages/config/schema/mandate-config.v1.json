@@ -2724,6 +2724,10 @@
             "pattern": "^[a-z][a-z0-9_-]{0,62}$",
             "type": "string"
           },
+          "integrity": {
+            "pattern": "^sha256-[A-Za-z0-9+/]{43}=$",
+            "type": "string"
+          },
           "package": {
             "maxLength": 214,
             "minLength": 1,
@@ -2742,6 +2746,9 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "presets_require_integrity": {
+      "type": "boolean"
     },
     "process_runs": {
       "additionalProperties": false,
