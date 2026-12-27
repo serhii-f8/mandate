@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { processAuditEvent, type ProcessRunRepository } from '@mandate/core';
+import { processAuditEvent, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
 
 const HOUR_MS = 3_600_000;
 
@@ -12,6 +12,8 @@ export interface ExpireRunsDeps {
   readonly signalRun: (runId: string) => Promise<void>;
   readonly newId: () => string;
   readonly now: () => Date;
+  /** NTF-1: who is told that a run ended (`runResultTargets` under the active configuration). Absent: nobody. */
+  readonly notifyTargets?: (run: ProcessRun) => readonly string[];
 }
 
 /**
@@ -26,6 +28,7 @@ export async function expireIdleRuns(deps: ExpireRunsDeps, limit: number): Promi
   for (const id of await deps.runs.expired(before, limit)) {
     const run = await deps.runs.get(id);
     if (run === undefined) continue;
+    const notify = deps.notifyTargets?.(run) ?? [];
     const ended = await deps.runs.end(
       id,
       'stopped',
@@ -38,8 +41,10 @@ export async function expireIdleRuns(deps: ExpireRunsDeps, limit: number): Promi
         runId: run.id,
         processId: run.processId,
         correlationId: run.correlationId,
-        details: { status: 'stopped', stop_code: 'expired' },
+        details: { status: 'stopped', stop_code: 'expired', notified: notify.length },
       }),
+      undefined,
+      notify,
     );
     if (!ended) continue;
     stopped += 1;

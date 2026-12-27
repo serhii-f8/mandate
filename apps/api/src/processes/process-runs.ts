@@ -38,6 +38,8 @@ export interface ProcessRunsDeps {
   readonly onStartFailure?: (runId: string, error: unknown) => void;
   /** TRG-2: whether a role of the caller lists the process, under the active configuration. Absent: nobody but the starter sees a run. */
   readonly listsProcess?: (caller: Pick<Caller, 'subject' | 'groups'>, processId: string) => boolean;
+  /** NTF-1: who is told that a run ended (`runResultTargets` under the active configuration). Absent: nobody. */
+  readonly notifyTargets?: (run: ProcessRun) => readonly string[];
   /** PRC-13: the processes a role of the caller lists, under the active configuration. Absent: a list holds the caller's own runs only. */
   readonly listedProcessIds?: (caller: Pick<Caller, 'subject' | 'groups'>) => readonly string[];
 }
@@ -116,6 +118,8 @@ export class ProcessRuns {
     const row = rows.find((r) => r.status !== 'completed' && r.status !== 'read_done' && r.status !== 'skipped_empty');
     const step = row === undefined ? undefined : run.definition.steps[row.position];
     if (row?.status !== 'waiting' || row.result?.kind !== 'wait' || step === undefined || (step.wait === undefined && step.poll === undefined)) return;
+    // NTF-1: told here as any other end is, since no look of the worker will end this run.
+    const notify = this.deps.notifyTargets?.(run) ?? [];
     await this.deps.runs.end(
       run.id,
       'cancelled',
@@ -128,9 +132,10 @@ export class ProcessRuns {
         runId: run.id,
         processId: run.processId,
         correlationId: run.correlationId,
-        details: { status: 'cancelled', step: row.stepId },
+        details: { status: 'cancelled', step: row.stepId, notified: notify.length },
       }),
       { stepId: row.stepId, from: ['waiting'], change: { status: 'stopped', code: 'cancelled' } },
+      notify,
     );
   }
 

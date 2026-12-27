@@ -45,6 +45,34 @@ async function setup(idle: number[]) {
   return { audit, runs, all, deps, signalled };
 }
 
+describe('NTF-1 a run the sweep stops tells its channels', () => {
+  it('NTF-1 the channels the sweep is given for the run are told that it stopped, and the audit row counts them', async () => {
+    const t = await setup([200, 300]);
+    const [first, second] = t.all;
+    const asked: string[] = [];
+    const deps = {
+      ...t.deps,
+      notifyTargets: (ended: ProcessRun): readonly string[] => {
+        asked.push(ended.id);
+        return ended.id === first?.id ? ['ops-mail', 'release-chat'] : [];
+      },
+    };
+    expect(await expireIdleRuns(deps, 100)).toBe(2);
+    expect((await t.runs.outbox.listForRun(first?.id ?? '')).map((row) => `${row.kind} ${row.target}`)).toEqual(['run_stopped ops-mail', 'run_stopped release-chat']);
+    expect(await t.runs.outbox.listForRun(second?.id ?? '')).toEqual([]);
+    expect(asked.sort()).toEqual([first?.id, second?.id].sort());
+    const details = t.audit.events.filter((e) => e.action === 'process.ended').map((e) => [e.correlationId, e.details.notified]);
+    expect(details.sort()).toEqual([['corr-1', 2], ['corr-2', 0]]);
+  });
+
+  it('NTF-1 without the function nobody is told', async () => {
+    const t = await setup([200]);
+    await expireIdleRuns(t.deps, 100);
+    expect(t.runs.outbox.all()).toEqual([]);
+    expect(t.audit.events.find((e) => e.action === 'process.ended')?.details).toMatchObject({ notified: 0 });
+  });
+});
+
 describe('PRC-7 runs without progress are stopped by a sweep, whatever became of their workflow', () => {
   it('PRC-7 a running run idle for longer than process_runs.expire_after_hours stops expired; a fresher one is left', async () => {
     const t = await setup([169, 167]);

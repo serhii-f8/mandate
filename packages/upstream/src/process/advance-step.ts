@@ -18,6 +18,7 @@ import {
   referencedFields,
   resolveArgs,
   rolesOf,
+  runResultTargets,
   stepOutcomeOf,
   stepReferences,
   type AuditEventInput,
@@ -175,19 +176,28 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     return { kind: 'ended', status: run.status, ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }) };
   };
 
+  /**
+   * NTF-1: who is told that the run ended, under the configuration that is current now. The
+   * audit row of the end carries how many, so a run that told nobody says so.
+   */
+  const targetsOf = (run: ProcessRun): readonly string[] => runResultTargets(deps.configuration(), run);
+
   const end = async (run: ProcessRun, status: Exclude<RunStatus, 'running'>, stopCode?: StopCode): Promise<StepAdvance> => {
-    const ended = await runs.end(run.id, status, stopCode, event(run, 'process.ended', { status, ...(stopCode === undefined ? {} : { stop_code: stopCode }) }));
+    const notify = targetsOf(run);
+    const ended = await runs.end(run.id, status, stopCode, event(run, 'process.ended', { status, ...(stopCode === undefined ? {} : { stop_code: stopCode }), notified: notify.length }), undefined, notify);
     return ended ? { kind: 'ended', status, ...(stopCode === undefined ? {} : { stopCode }) } : asEnded(run.id);
   };
 
   /** Stops the run at a step: the step and the run change in one transaction (PRC-7). `code` is a fixed code or a requirement's code, never a value. */
   const stop = async (run: ProcessRun, row: RunStep, stopCode: StopCode, code: string, changesetId?: string): Promise<StepAdvance> => {
+    const notify = targetsOf(run);
     const ended = await runs.end(
       run.id,
       'stopped',
       stopCode,
-      event(run, 'process.ended', { status: 'stopped', stop_code: stopCode, step: row.stepId, code }, changesetId),
+      event(run, 'process.ended', { status: 'stopped', stop_code: stopCode, step: row.stepId, code, notified: notify.length }, changesetId),
       { stepId: row.stepId, from: [row.status], change: { status: 'stopped', code } },
+      notify,
     );
     return ended ? { kind: 'ended', status: 'stopped', stopCode } : asEnded(run.id);
   };

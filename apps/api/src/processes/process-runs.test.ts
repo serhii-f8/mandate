@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import type { AuditEventInput, Caller, ProcessDefinition, ProcessStep } from '@mandate/core';
+import type { AuditEventInput, Caller, ProcessDefinition, ProcessRun, ProcessStep } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository } from '@mandate/testing';
 import { ProcessRuns } from './process-runs.js';
 
@@ -13,7 +13,7 @@ const MARKER = 'zz-input-value';
 const step = (id: string, call: string): ProcessStep => ({ id, call, args: {}, require: [], submit: 'manual' });
 const DEFINITION: ProcessDefinition = { id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps: [step('found', 'issues.search'), step('rename', 'catalog.update')] };
 
-function setup(options: { failStart?: boolean; failSignal?: boolean; lists?: (caller: Pick<Caller, 'subject' | 'groups'>) => boolean } = {}) {
+function setup(options: { failStart?: boolean; failSignal?: boolean; lists?: (caller: Pick<Caller, 'subject' | 'groups'>) => boolean; notifyTargets?: (run: ProcessRun) => readonly string[] } = {}) {
   const audit = new InMemoryAuditLog();
   const runs = new InMemoryProcessRunRepository(audit);
   const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
@@ -37,6 +37,7 @@ function setup(options: { failStart?: boolean; failSignal?: boolean; lists?: (ca
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     now: () => NOW,
     onStartFailure: (runId) => failures.push(runId),
+    ...(options.notifyTargets === undefined ? {} : { notifyTargets: options.notifyTargets }),
     // One fact, as the app wires it: the caller's roles list the process, or they do not.
     ...(options.lists === undefined ? {} : { listsProcess: options.lists, listedProcessIds: (caller) => (options.lists?.(caller) === true ? [DEFINITION.id] : []) }),
   });
@@ -237,8 +238,8 @@ describe('PRC-13 the list of runs a caller may see', () => {
 describe('PRC-11 PRC-7 cancelling a run that waits at a wait step', () => {
   const WAITING: ProcessDefinition = { id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps: [{ id: 'settle', wait: { seconds: 2_592_000 }, args: {}, require: [], submit: 'manual' }, step('found', 'issues.search')] };
 
-  async function waiting() {
-    const t = setup();
+  async function waiting(options: Parameters<typeof setup>[0] = {}) {
+    const t = setup(options);
     const started = await t.service.start({ definition: WAITING, caller: alice, correlationId: 'corr-1', input: {}, configHash: 'cfg' });
     if (!started.ok) throw new Error('not started');
     const runId = started.view.runId;
@@ -252,6 +253,30 @@ describe('PRC-11 PRC-7 cancelling a run that waits at a wait step', () => {
     expect(await t.runs.get(t.runId)).toMatchObject({ status: 'cancelled' });
     expect(t.rows('process.ended')).toMatchObject([{ actor: 'alice-id', subject: 'release.close', correlationId: 'corr-1', details: { run_id: t.runId, status: 'cancelled' } }]);
     expect(t.signalled).toEqual([t.runId]);
+  });
+
+  it('NTF-1 the cancel that ends a waiting run tells the run\'s channels, and the audit row counts them', async () => {
+    const asked: string[] = [];
+    const t = await waiting({
+      notifyTargets: (run) => {
+        asked.push(`${run.id} ${run.starter.subject} ${run.processId}`);
+        return ['ops-mail'];
+      },
+    });
+    await t.service.cancel(t.runId, alice);
+    expect(asked).toEqual([`${t.runId} alice-id release.close`]);
+    expect((await t.runs.outbox.listForRun(t.runId)).map((row) => `${row.kind} ${row.target}`)).toEqual(['run_stopped ops-mail']);
+    expect(t.rows('process.ended')[0]?.details).toMatchObject({ status: 'cancelled', notified: 1 });
+    // A second cancel finds the run ended and tells nobody again.
+    expect(await t.service.cancel(t.runId, alice)).toBe('not_running');
+    expect(await t.runs.outbox.listForRun(t.runId)).toHaveLength(1);
+  });
+
+  it('NTF-1 a start that fails tells nobody: the caller has the answer in hand', async () => {
+    const t = setup({ failStart: true, notifyTargets: () => ['ops-mail'] });
+    await t.start();
+    expect(t.runs.outbox.all()).toEqual([]);
+    expect(t.rows('process.ended')[0]?.details).not.toHaveProperty('notified');
   });
 
   it('PRC-7 a run that waits on a change-set, or has not reached a wait, is told as before and ends at its next look', async () => {

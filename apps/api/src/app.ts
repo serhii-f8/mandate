@@ -18,6 +18,7 @@ import {
   changesetKind,
   HARD_MAX_FILE_BYTES,
   rolesOf,
+  runResultTargets,
   type AuditLog,
   type ChangeSetExecutor,
   type ChangeSetRepository,
@@ -362,6 +363,15 @@ class AppModule {
               now: () => new Date(),
               onStartFailure: (runId, e) => {
                 logger.warn({ runId, err: e instanceof Error ? e.name : 'unknown' }, 'process workflow start failed');
+              },
+              // NTF-1: who is told that a run ended; without a configuration, nobody.
+              notifyTargets: (run) => {
+                try {
+                  return runResultTargets(holder.current, run);
+                } catch (e) {
+                  if (e instanceof ConfigurationUnavailableError) return [];
+                  throw e;
+                }
               },
               // PRC-13: the same fact for a list, as the IDs.
               listedProcessIds: (caller) => {

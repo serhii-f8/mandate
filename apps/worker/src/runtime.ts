@@ -43,7 +43,7 @@ import {
   type UpstreamCallLog,
 } from '@mandate/upstream';
 import type { McpToolAdapter } from '@mandate/connector-sdk';
-import type { VersionedKeys } from '@mandate/core';
+import { runResultTargets, type VersionedKeys } from '@mandate/core';
 import { heartbeat } from '@temporalio/activity';
 import { Client } from '@temporalio/client';
 import { OpenTelemetryWorkflowClientInterceptor } from '@temporalio/interceptors-opentelemetry';
@@ -395,6 +395,8 @@ export async function startWorkerRuntime(
             signalRun: (runId) => processLinks.signalRun(runId),
             newId: randomUUID,
             now: () => new Date(),
+            // NTF-1: under the configuration that is current when the run is stopped.
+            notifyTargets: (run) => runResultTargets(configuration.current, run),
           },
           RUN_EXPIRY_BATCH,
         ),

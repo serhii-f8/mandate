@@ -6,8 +6,8 @@ import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateC
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
 import { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError } from './advance-step.js';
 
-const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean; expireAfterHours?: number } = {}): string => `version: 1
-${options.expireAfterHours === undefined ? '' : `process_runs: { expire_after_hours: ${String(options.expireAfterHours)} }\n`}connections:
+const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean; expireAfterHours?: number; results?: readonly string[] } = {}): string => `version: 1
+${options.results === undefined ? '' : `notifications:\n${options.results.map((id) => `  - { id: ${id}, kind: email, to: [${id}@example.test] }\n`).join('')}`}${options.expireAfterHours === undefined ? '' : `process_runs: { expire_after_hours: ${String(options.expireAfterHours)} }\n`}connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
   - id: issues.search
@@ -68,7 +68,7 @@ processes:
 roles:
   - id: releaser
     processes: [release.close]
-    ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
+${options.results === undefined ? '' : `    notify: { results: [${options.results.join(', ')}] }\n`}    ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
     grants:
       - { operation: issues.search, scope: { state: [open, closed] } }
 ${options.withoutMilestoneGrant === true ? '' : '      - { operation: issues.milestone }\n'}      - { operation: catalog.update_content, scope: { brand: [acme] } }
@@ -714,6 +714,67 @@ describe('PRC-7 the life of a run', () => {
       { run_id: RUN, step: 'rename', status: 'waiting', submitted: true },
       { run_id: RUN, step: 'rename', status: 'completed', written: 3 },
     ]);
+  });
+});
+
+describe('NTF-1 a run that ends tells the results channels of the starter\'s role', () => {
+  const told = async (t: Awaited<ReturnType<typeof setup>>): Promise<string[]> => (await t.runs.outbox.listForRun(RUN)).map((row) => `${row.kind} ${row.target}`);
+  const endedDetails = (t: Awaited<ReturnType<typeof setup>>): unknown => t.rows('process.ended').map((e) => e.details);
+
+  it('NTF-1 a run stopped at a step tells each channel once, and the audit row of the end counts them', async () => {
+    const guarded = { ...UPDATE, require: [{ code: 'issues_still_open', require: [{ equals: [{ from: 'found', count: true }, { value: 0 }] as const }] }] };
+    const t = await setup({ configuration: await config({ results: ['ops-mail', 'release-chat'] }), steps: [SEARCH, guarded] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    expect(await told(t)).toEqual([]);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'requirement_failed' });
+    expect(await told(t)).toEqual(['run_stopped ops-mail', 'run_stopped release-chat']);
+    expect(endedDetails(t)).toEqual([{ run_id: RUN, status: 'stopped', stop_code: 'requirement_failed', step: 'rename', code: 'issues_still_open', notified: 2 }]);
+    // Asking again ends nothing and tells nobody again.
+    await t.activities.advanceStep(RUN, 1, CS);
+    expect(await told(t)).toHaveLength(2);
+  });
+
+  it('NTF-1 a run that completes tells that it completed', async () => {
+    const t = await setup({ configuration: await config({ results: ['ops-mail'] }), steps: [SEARCH] });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'completed' });
+    expect(await told(t)).toEqual(['run_completed ops-mail']);
+    expect(endedDetails(t)).toEqual([{ run_id: RUN, status: 'completed', notified: 1 }]);
+  });
+
+  it('NTF-1 a cancelled run and an expired one are told as stopped', async () => {
+    const cancelled = await setup({ configuration: await config({ results: ['ops-mail'] }) });
+    await cancelled.runs.requestCancel(RUN);
+    expect(await cancelled.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'cancelled' });
+    expect(await told(cancelled)).toEqual(['run_stopped ops-mail']);
+
+    const expired = await setup({ configuration: await config({ results: ['ops-mail'] }), idleHours: 169 });
+    expect(await expired.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'expired' });
+    expect(await told(expired)).toEqual(['run_stopped ops-mail']);
+    expect(endedDetails(expired)).toEqual([{ run_id: RUN, status: 'stopped', stop_code: 'expired', notified: 1 }]);
+  });
+
+  it('NTF-1 the channels are those of the configuration that is current when the run ends; a starter whose role no longer lists the process tells nobody, and the audit row says so', async () => {
+    const t = await setup({ configuration: await config({ results: ['ops-mail'] }), steps: [SEARCH] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    t.state.configuration = { ...t.state.configuration, notify: new Map([['releaser', { approvalRequests: [], results: ['release-chat'] }]]) };
+    await t.activities.advanceStep(RUN, 1, CS);
+    expect(await told(t)).toEqual(['run_completed release-chat']);
+
+    const unlisted = await setup({ configuration: await config({ results: ['ops-mail'] }), steps: [SEARCH] });
+    await unlisted.activities.advanceStep(RUN, 0, CS);
+    unlisted.state.configuration = { ...unlisted.state.configuration, processGrants: new Map() };
+    await unlisted.activities.advanceStep(RUN, 1, CS);
+    expect(await told(unlisted)).toEqual([]);
+    expect(endedDetails(unlisted)).toEqual([{ run_id: RUN, status: 'completed', notified: 0 }]);
+  });
+
+  it('NTF-1 a role without channels tells nobody', async () => {
+    const t = await setup({ steps: [SEARCH] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    await t.activities.advanceStep(RUN, 1, CS);
+    expect(await told(t)).toEqual([]);
+    expect(endedDetails(t)).toEqual([{ run_id: RUN, status: 'completed', notified: 0 }]);
   });
 });
 

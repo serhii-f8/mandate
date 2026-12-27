@@ -228,7 +228,7 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
     // PRC-9: the run's rows share the correlation ID of the start; each step was decided as the starter.
     const rows = await auditRows(databaseUrl, 'correlation_id = $1', [correlationId]);
     expect(rows.filter((r) => r.action === 'process.started').map((r) => [r.actor, r.subject, r.details])).toEqual([['alice-id', PROCESS, { run_id: runId, steps: 3 }]]);
-    expect(rows.filter((r) => r.action === 'process.ended').map((r) => r.details)).toEqual([{ run_id: runId, status: 'completed' }]);
+    expect(rows.filter((r) => r.action === 'process.ended').map((r) => r.details)).toEqual([{ run_id: runId, status: 'completed', notified: 0 }]);
     expect(rows.filter((r) => r.action === 'process.step').map((r) => [r.details.step, r.details.status])).toEqual([
       ['active', 'read_done'],
       ['drafts', 'read_done'],
