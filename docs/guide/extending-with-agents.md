@@ -9,7 +9,7 @@ write it and you can check the result. This page shows how. It assumes you have 
 
 The repository carries three things for this work:
 
-- **Standards.** The binding rules for a preset, `PSET-1` to `PSET-13`, in
+- **Standards.** The binding rules for a preset, `PSET-1` to `PSET-14`, in
   `docs/conventions/presets.md`. They are plain text for people and agents alike.
 - **Skills.** Two procedures for Claude Code in `.claude/skills/`: `write-preset` takes an agent
   from an OpenAPI document to a finished preset, `review-preset` goes through every rule and

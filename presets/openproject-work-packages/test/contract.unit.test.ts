@@ -243,7 +243,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
   it('NFR-19 the Tracker profile section of the README has one row per profile operation, and each row says what preset.yaml offers: conforms, conforms without the names it lacks, or not offered', async () => {
     const profile = rows(section(await readFile(join(REPOSITORY, 'docs', 'conventions', 'tracker-profile.md'), 'utf8'), 'Operations'));
     const table = rows(section(await readFile(join(PRESET_DIR, 'README.md'), 'utf8'), 'Tracker profile'));
-    expect(profile.size).toBe(6);
+    expect(profile.size).toBe(7);
     expect([...table.keys()]).toEqual([...profile.keys()]);
     const operations = new Map(config.policy.operations.map((op) => [op.id, op]));
     const propertiesOf = (schema: unknown): Readonly<Record<string, unknown>> => objectOf(objectOf(schema).properties ?? {});
@@ -285,12 +285,13 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     }
     expect(Object.fromEntries([...table].map(([id, cells]) => [id, cells[0]]))).toEqual(expected);
     expect(expected).toEqual({
-      'issues.search': 'conforms, without: `labels`, `ids`, `url`',
-      'issues.get_many': 'conforms, without: `labels`, `url`',
+      'issues.search': 'conforms, without: `open`, `labels`, `ids`, `url`',
+      'issues.get_many': 'conforms, without: `open`, `labels`, `url`',
       'issues.update_fields': 'conforms',
       'issues.set_labels': 'not offered',
       'issues.comment': 'conforms',
-      'issues.milestones': 'conforms',
+      'issues.milestones': 'conforms, without: `open`, `ids`, `page`, `page_size`',
+      'issues.close_milestone': 'not offered',
     });
     // `scope` may be required on a write that has a manifest, and is optional everywhere else.
     for (const op of config.policy.operations) {

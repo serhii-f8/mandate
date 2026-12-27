@@ -135,12 +135,13 @@ How this preset stands against the [operation profile for tracker presets](../..
 
 | Profile operation | Status |
 | --- | --- |
-| `issues.search` | conforms, without: `labels`, `ids`, `url` |
-| `issues.get_many` | conforms, without: `labels`, `url` |
+| `issues.search` | conforms, without: `open`, `labels`, `ids`, `url` |
+| `issues.get_many` | conforms, without: `open`, `labels`, `url` |
 | `issues.update_fields` | conforms |
 | `issues.set_labels` | not offered |
 | `issues.comment` | conforms |
-| `issues.milestones` | conforms |
+| `issues.milestones` | conforms, without: `open`, `ids`, `page`, `page_size` |
+| `issues.close_milestone` | not offered |
 
 - What the two reads are without: OpenProject has no labels, so there is no `labels` argument and
   no `labels` field. Its API gives no link to the work package's page that the code could return

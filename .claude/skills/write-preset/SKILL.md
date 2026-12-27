@@ -11,7 +11,7 @@ in its own directory, and you change nothing else. The work is accepted when
 
 ## Before you write anything
 
-1. Read `docs/conventions/presets.md` (the binding rules, PSET-1 to PSET-13) and
+1. Read `docs/conventions/presets.md` (the binding rules, PSET-1 to PSET-14) and
    `docs/guide/presets.md`. Look up every configuration key you use in
    `docs/guide/configuration.md`. Do not rely on what you remember of the format.
    When the system is an issue tracker, also read `docs/conventions/tracker-profile.md`: it fixes

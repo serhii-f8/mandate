@@ -102,6 +102,7 @@ Version 1.x predates the profile and does not conform; conforming renames argume
 | `issues.set_labels` | differs: `owner` and `repo`; `numbers` for `ids`, or `with_labels`; the labels are `changes.labels` |
 | `issues.comment` | differs: `owner` and `repo`; `number` for `id`; the text is `comment.body` |
 | `issues.milestones` | not offered |
+| `issues.close_milestone` | not offered |
 
 `state` takes Gitea's values `open` and `closed`.
 

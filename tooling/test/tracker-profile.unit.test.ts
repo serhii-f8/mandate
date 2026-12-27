@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROFILE = 'docs/conventions/tracker-profile.md';
 const read = (path: string): string => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
 
-const OPERATIONS = ['issues.search', 'issues.get_many', 'issues.update_fields', 'issues.set_labels', 'issues.comment', 'issues.milestones'] as const;
+const OPERATIONS = ['issues.search', 'issues.get_many', 'issues.update_fields', 'issues.set_labels', 'issues.comment', 'issues.milestones', 'issues.close_milestone'] as const;
 
 /** The cells of the table rows of `text` whose first cell is a code span, keyed by that span. */
 function rows(text: string): Map<string, string[]> {
@@ -50,7 +50,7 @@ describe('NFR-19 tracker profile', () => {
   const profile = rows(section(read(PROFILE), 'Operations'));
   const presets = codeSpans(section(read(PROFILE), 'Tracker presets'));
 
-  it('NFR-19 the profile names its six operations with risk and arguments', () => {
+  it('NFR-19 the profile names its seven operations with risk and arguments', () => {
     expect([...profile.keys()]).toEqual([...OPERATIONS]);
     for (const [id, cells] of profile) {
       expect(cells[0], id).toMatch(/^(read|write|write_opaque)$/);

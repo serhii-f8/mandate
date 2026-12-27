@@ -29,6 +29,8 @@ describe('EXT-5 the template the kit ships', () => {
     }
     expect(await filesBelow(join(TEMPLATE, 'test/recordings'))).toEqual(await filesBelow(join(EXAMPLE, 'test/recordings')));
     expect(await read(join(TEMPLATE, 'docs/presets.md'))).toBe(await read(join(ROOT, 'docs/conventions/presets.md')));
+    // PSET-14 names the tracker profile, so an author outside the repository gets it too.
+    expect(await read(join(TEMPLATE, 'docs/tracker-profile.md'))).toBe(await read(join(ROOT, 'docs/conventions/tracker-profile.md')));
   });
 
   it('EXT-5 NFR-18 the kit, the SDK and the template agree on their versions, and the kit installs nothing of the platform but the SDK', async () => {

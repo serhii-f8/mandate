@@ -137,7 +137,7 @@ npx mandate-kit check .
 ```
 
 `init` writes a working preset: `preset.yaml`, a vendored spec, recordings, a contract test and
-the preset standards (`docs/presets.md`, rules `PSET-1` to `PSET-13`). Change it into yours.
+the preset standards (`docs/presets.md`, rules `PSET-1` to `PSET-14`). Change it into yours.
 
 `mandate-kit check` accepts the package or names what refuses it:
 

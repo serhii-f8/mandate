@@ -35,6 +35,7 @@ refer to are explained in `docs/guide/presets.md` and `docs/guide/configuration.
 | PSET-11 | `git status`, `git diff main...HEAD --stat` | Anything changed outside the package besides `pnpm-lock.yaml`? |
 | PSET-12 | README | Every operation with its risk, the parameters, what cannot be rolled back? |
 | PSET-13 | `preset.yaml`, README | Does the preset try to define a role or an approval rule? |
+| PSET-14 | README `## Tracker profile`, `test/contract.unit.test.ts` | Does a README that says `conforms` have a contract test that calls `trackerProfileContract` with a record taken from a recording? Is there a case that shows `open` true for an open state and false for a closed one? |
 
 ## Report
 

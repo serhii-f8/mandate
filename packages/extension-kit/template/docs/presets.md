@@ -114,3 +114,12 @@ cannot be rolled back.
 
 A preset defines no role and no approval rule. A sample grant belongs in the README, for the
 person who writes the installation's roles.
+
+### PSET-14 A stated profile is proven
+
+A preset whose README says `conforms` for an operation of the
+[tracker profile](tracker-profile.md) calls `trackerProfileContract` of `@mandate/extension-kit` in
+its contract test, with its loaded operations and one record per read operation taken from a
+recording. A preset that cannot pass says `differs` and how. *That the README and the contract
+test agree is checked by a test in `tooling`; the suite itself runs with the contract test, which
+the command already requires.*

@@ -103,6 +103,7 @@ arguments, which is a 2.0.
 | `issues.set_labels` | not offered |
 | `issues.comment` | differs: `project` for `scope`; `iid` (an integer) for `id`; the text is `note.body` |
 | `issues.milestones` | not offered |
+| `issues.close_milestone` | not offered |
 
 `state` carries GitLab's values: `opened` and `closed` on an issue, and also `all` as the filter of
 `issues.list`. `issues.create` is outside the profile.

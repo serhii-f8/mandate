@@ -25,8 +25,8 @@ describe('NFR-19 preset standards', () => {
   const md = read('docs/conventions/presets.md');
   const ids = [...md.matchAll(/^### (PSET-\d+) /gm)].map((m) => m[1]);
 
-  it('NFR-19 the standards carry rules PSET-1 to PSET-13, each once and in order', () => {
-    expect(ids).toEqual(Array.from({ length: 13 }, (_, i) => `PSET-${i + 1}`));
+  it('NFR-19 the standards carry rules PSET-1 to PSET-14, each once and in order', () => {
+    expect(ids).toEqual(Array.from({ length: 14 }, (_, i) => `PSET-${i + 1}`));
   });
 
   it('NFR-19 every relative link of the standards resolves', () => {
@@ -400,7 +400,7 @@ describe('NFR-19 agent skills', () => {
 
   it('NFR-19 review-preset covers every rule', () => {
     const md = skill('review-preset');
-    expect(rules.size).toBe(13);
+    expect(rules.size).toBe(14);
     for (const id of rules) expect(md, id).toMatch(new RegExp(`${id}\\b`));
   });
 });

@@ -3,8 +3,9 @@
 A convention for presets that bind an issue tracker (ADR 0078). It fixes the operation IDs, the
 argument names and the field names a tracker preset offers, so that a process step or a report can
 be written once against `<prefix>.search` and bound to any tracker. The platform does not
-enforce it: `core` knows nothing about trackers. A test compares what each preset's README says
-about the profile with the preset's own operations.
+enforce it: `core` knows nothing about trackers. A preset that states the profile proves it in its
+contract test, with the suite of the extension kit (ADR 0087, [PSET-14](presets.md)), and a test
+compares what each preset's README says about the profile with the preset's own operations.
 
 The profile is in addition to the [rules for presets](presets.md), which bind every preset.
 
@@ -12,14 +13,16 @@ The profile is in addition to the [rules for presets](presets.md), which bind ev
 
 | Operation | Risk | Arguments | Fields of a record |
 | --- | --- | --- | --- |
-| `issues.search` | read | `q`, `state`, `labels`, `milestone`, `page`, `page_size`, `fields`, `ids` | `id`, `title`, `state`, `labels`, `milestone`, `assignees`, `updated_at`, `url` |
+| `issues.search` | read | `q`, `state`, `open`, `labels`, `milestone`, `page`, `page_size`, `fields`, `ids` | `id`, `title`, `state`, `open`, `labels`, `milestone`, `assignees`, `updated_at`, `url` |
 | `issues.get_many` | read | `ids`, `fields` | as `issues.search`, plus `body` |
 | `issues.update_fields` | write | `ids`, `changes` (`title`, `state`, `milestone`) | |
 | `issues.set_labels` | write | `ids`, `labels` | |
 | `issues.comment` | write_opaque | `id`, `body` | |
-| `issues.milestones` | read | `state`, `fields` | `id`, `title`, `state`, `due_on` |
+| `issues.milestones` | read | `state`, `open`, `ids`, `fields`, `page`, `page_size` | `id`, `title`, `state`, `open`, `due_on` |
+| `issues.close_milestone` | write | `ids` | |
 
-A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.search` (PSET-6).
+A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `issues.search`
+(PSET-6); that of `issues.close_milestone` is `issues.milestones`.
 
 ## Rules
 
@@ -31,8 +34,28 @@ A `write` has a manifest whose `read_before` is `issues.get_many` or `issues.sea
   preset keeps what follows the first segment unique among all its operations.
 
 - **`id`** is what identifies an issue to a person in that tracker within its scope: Gitea's issue
-  number, GitLab's `iid`, a Jira key. It is a string in `ids` and in the `id` argument of
-  `issues.comment`, because target IDs are strings; in a record it has the tracker's own type.
+  number, GitLab's `iid`, a Jira key. It is a string everywhere: in `ids`, in the `id` argument of
+  `issues.comment` and in every record, also where the tracker's own value is a number. The `id`
+  values of a read can then be handed to `ids` as they are, which is how a process step selects
+  what a write changes. The same holds for the `id` of a milestone.
+- **`open`** is a boolean. As an argument of `issues.search` and `issues.milestones` it selects
+  the open ones (`true`) or the closed ones (`false`); left out, both are answered. As a field it
+  is in every record of `issues.search`, `issues.get_many` and `issues.milestones`. The preset
+  maps it to the tracker's states and its README says how. `state` stays beside it, with the
+  tracker's own values. A process or a report written to the profile filters and counts by `open`
+  and never names a state.
+- **Paging.** `issues.search` declares `paging` with `page` and `page_size`
+  ([processes](../guide/processes.md)), and its page is no larger than one answer may hold
+  (`response.max_items`). Every other list read declares `paging` too: the same pair, or `none`
+  when the tracker answers the whole list at once. A read that does not say how it pages cannot
+  feed a process step or a report.
+- **`labels` of `issues.set_labels`** is the complete set of labels the issues have afterwards,
+  not labels to add.
+- **`issues.close_milestone`** sets each milestone in `ids` (1 to 20) to the tracker's closed
+  state. Its manifest shows `state` before and after, verifies after, and rolls back by reopening
+  a milestone that was open before. A preset may leave the operation out.
+- **A write selects by `ids` only.** A selector beyond `ids` on a write (all issues with a label,
+  say) is not a profile argument; a process reads first and hands the `id` values on.
 - **`milestone`** is the milestone's title, as an argument and as a field, or null for none. A
   tracker that allows several milestones on one issue must not show such an issue as having none:
   the README says what the preset does with it. `openproject-work-packages` returns the list of
@@ -75,18 +98,28 @@ operation, in the order above. The second cell is exactly one of:
 ## Tracker presets
 
 The presets this convention applies to: `gitea-issues`, `gitlab-issues`,
-`openproject-work-packages`. The last is the first written to the profile and conforms on every
-operation it offers.
+`openproject-work-packages`. From their 2.0.0 each conforms on every operation it offers and
+proves it with the suite below.
+
+## The suite
+
+`@mandate/extension-kit` exports `trackerProfileContract(input)`, which throws with one line per
+difference, and `trackerProfileFindings(input)`, which returns them. The input is the preset's
+operations (those of `loadPreset`, or `profileOperationsOf(configuration, connection)` for a
+configuration loaded with `@mandate/config`), one record per read operation as the preset answered
+it for a recording, read with `id` and `open` among its fields, and the prefix when the preset is
+bound under one. For every operation with a profile name the suite checks the risk; that each
+argument is one of the profile's for it, or `scope`, with the profile's type; the paging
+declaration and the page against the answer limit; the manifest's `read_before` of a write; and
+that the record's `id` is a string and its `open` a boolean. It does not check what a value means:
+that `open` is true for exactly the open states is a case of the preset's own contract test.
 
 ## Limits
 
 - **The declarative binding cannot rename a field or an argument, or translate a value.** A
   tracker whose names differ from the profile conforms only through code operations. An alias in
   the request and response mappings would remove that limit; it is not built (ADR 0078).
-- **`gitlab-issues` 1.0 does not conform.** It names a project by the argument `project`, an
-  issue by `iid`, and offers `issues.list`, `issues.get` and `issues.set_state`.
-- **`gitea-issues` 1.x does not conform.** It takes `owner` and `repo` on every call and uses
-  `numbers`, `limit` and the field `number`. Bringing it in line renames arguments, which is a
-  breaking change and a 2.0 of that preset.
+- **`gitea-issues` 1.x and `gitlab-issues` 1.0 do not conform.** Their 2.0.0 renames operations
+  and arguments; [upgrading](../guide/upgrading.md) lists each old name with the new one.
 - **A code operation gets no base URL**, so a preset whose tracker gives no web link in its
   answers cannot build `url`.

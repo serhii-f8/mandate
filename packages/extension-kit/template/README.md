@@ -11,7 +11,8 @@ written and tested outside the Mandate repository.
 | `spec/` | The vendored OpenAPI description the operations are checked against |
 | `test/contract.unit.test.ts` | The contract test: the preset loads as the server loads it, and sends the recorded requests |
 | `test/recordings/` | Recorded requests and responses of the upstream, without secrets |
-| `docs/presets.md` | The preset standards (rules `PSET-1` to `PSET-13`) this package is held to |
+| `docs/presets.md` | The preset standards (rules `PSET-1` to `PSET-14`) this package is held to |
+| `docs/tracker-profile.md` | The operation names a preset for an issue tracker offers, if yours is one |
 
 ## Work on it
 
