@@ -76,13 +76,14 @@ export function validCron(cron: string): boolean {
   });
 }
 
+/**
+ * Canonical IANA names in their exact spelling, and `UTC`. The runtime would also take offsets and
+ * other spellings, which the scheduler that fires the trigger does not.
+ */
+const TIME_ZONES: ReadonlySet<string> = new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]);
+
 function knownTimeZone(timezone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
-    return true;
-  } catch {
-    return false;
-  }
+  return TIME_ZONES.has(timezone);
 }
 
 export function toProcessRunSettings(block: { readonly expire_after_hours?: number | undefined } | undefined): ProcessRunSettings {

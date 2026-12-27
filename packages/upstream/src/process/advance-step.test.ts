@@ -6,8 +6,8 @@ import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateC
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
 import { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError } from './advance-step.js';
 
-const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean } = {}): string => `version: 1
-connections:
+const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean; expireAfterHours?: number } = {}): string => `version: 1
+${options.expireAfterHours === undefined ? '' : `process_runs: { expire_after_hours: ${String(options.expireAfterHours)} }\n`}connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
   - id: issues.search
@@ -462,6 +462,24 @@ describe('PRC-6 write steps', () => {
     expect(t.rows('approval.requested')).toHaveLength(0);
   });
 
+  it('TRG-2 PRC-6 a triggered run whose submission is refused because the change-set moved is not stopped as unconfirmed: the next look decides', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }], trigger: 'nightly' });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    // Another attempt submitted it between this look's read and its submission.
+    const real = t.repository.submitForApproval.bind(t.repository);
+    t.repository.submitForApproval = async (input) => {
+      await real(input);
+      return { ok: false, reason: 'not_prepared' };
+    };
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
+    expect((await t.runs.get(RUN))?.status).toBe('running');
+    expect((await t.repository.get(CS))?.status).toBe('pending_approval');
+    // The next look finds it pending and goes on waiting.
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
+    expect((await t.runs.get(RUN))?.status).toBe('running');
+  });
+
   it('TRG-2 PRC-6 a triggered run whose write needs approval submits it as the service account and waits', async () => {
     const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }], trigger: 'nightly' });
     await t.activities.advanceStep(RUN, 1, CS);
@@ -761,6 +779,18 @@ describe('PRC-12 a wait_until step', () => {
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'wait_timeout' });
     expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'condition_not_met' });
     expect(JSON.stringify(t.audit.events)).not.toContain(MARKER);
+  });
+
+  it('PRC-12 PRC-7 a poll interval longer than half the expiry period is cut to it, so a run that waits as declared is never taken for idle', async () => {
+    const clock = { now: NOW };
+    const slow: ProcessStep = { ...GREEN, poll: { everySeconds: 86_400, timeoutSeconds: 2_592_000 } };
+    const t = await setup({ configuration: await config({ expireAfterHours: 12 }), steps: [slow, USE], reader: milestone({ value: 'open' }), clock });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 6 * HOUR });
+    clock.now = later(6 * HOUR);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 6 * HOUR });
+    // The sweep at that moment finds nothing idle for the whole period.
+    expect(await t.runs.expired(later(6 * HOUR - 12 * HOUR), 10)).toEqual([]);
+    expect((await t.runs.get(RUN))?.progressedAt.getTime()).toBe(later(6 * HOUR).getTime());
   });
 
   it('PRC-12 PRC-4 a starter who loses the grant while waiting stops the run policy_denied at the next poll', async () => {

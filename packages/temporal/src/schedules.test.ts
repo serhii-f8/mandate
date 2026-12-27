@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { reconcileSchedules, scheduleFingerprint, scheduleIdOf, TRIGGER_SCHEDULE_PREFIX, type SchedulePort, type TriggerSchedule } from './schedules.js';
 
+const QUEUE = 'mandate-operations';
 const nightly: TriggerSchedule = { triggerId: 'nightly', cron: '0 2 * * *', timezone: 'UTC' };
 const weekly: TriggerSchedule = { triggerId: 'weekly', cron: '0 6 * * 1', timezone: 'Europe/Berlin' };
 
@@ -13,7 +14,7 @@ function fakePort(existing: Record<string, string> = {}, fail: { create?: string
     fingerprint: (id) => Promise.resolve(schedules.get(id)),
     list: () => Promise.resolve([...schedules.keys()]),
     create: (schedule) => {
-      const id = scheduleIdOf(schedule.triggerId);
+      const id = scheduleIdOf(QUEUE, schedule.triggerId);
       calls.push(`create ${id}`);
       if (fail.create === schedule.triggerId) return Promise.reject(new Error('temporal unreachable'));
       schedules.set(id, scheduleFingerprint(schedule));
@@ -29,20 +30,26 @@ function fakePort(existing: Record<string, string> = {}, fail: { create?: string
 }
 
 describe('TRG-3 the schedules follow the triggers of the active configuration', () => {
-  it('TRG-3 a schedule ID is the prefix and the trigger ID', () => {
-    expect(scheduleIdOf('nightly')).toBe('mandate-trigger-nightly');
-    expect(TRIGGER_SCHEDULE_PREFIX).toBe('mandate-trigger-');
+  it('TRG-3 a schedule ID is the prefix, the task queue and the trigger ID', () => {
+    expect(scheduleIdOf(QUEUE, 'nightly')).toBe('mandate-trigger:mandate-operations:nightly');
+    expect(TRIGGER_SCHEDULE_PREFIX).toBe('mandate-trigger:');
+  });
+
+  it('TRG-3 the schedules of another installation in the same namespace (another task queue) are left alone, also when its queue name starts with this one', async () => {
+    const t = fakePort({ 'mandate-trigger:other-queue:gone': 'x', 'mandate-trigger:mandate-operations:b:gone': 'y', 'mandate-trigger:mandate-operations:gone': 'z' });
+    expect(await reconcileSchedules(t.port, QUEUE, [])).toEqual({ created: 0, replaced: 0, deleted: 1 });
+    expect(t.calls).toEqual(['delete mandate-trigger:mandate-operations:gone']);
   });
 
   it('TRG-3 creates the schedule of a trigger that has none', async () => {
     const t = fakePort();
-    expect(await reconcileSchedules(t.port, [nightly, weekly])).toEqual({ created: 2, replaced: 0, deleted: 0 });
-    expect([...t.schedules.keys()].sort()).toEqual(['mandate-trigger-nightly', 'mandate-trigger-weekly']);
+    expect(await reconcileSchedules(t.port, QUEUE, [nightly, weekly])).toEqual({ created: 2, replaced: 0, deleted: 0 });
+    expect([...t.schedules.keys()].sort()).toEqual(['mandate-trigger:mandate-operations:nightly', 'mandate-trigger:mandate-operations:weekly']);
   });
 
   it('TRG-3 leaves a schedule alone whose cron and time zone did not change', async () => {
-    const t = fakePort({ 'mandate-trigger-nightly': scheduleFingerprint(nightly) });
-    expect(await reconcileSchedules(t.port, [nightly])).toEqual({ created: 0, replaced: 0, deleted: 0 });
+    const t = fakePort({ 'mandate-trigger:mandate-operations:nightly': scheduleFingerprint(nightly) });
+    expect(await reconcileSchedules(t.port, QUEUE, [nightly])).toEqual({ created: 0, replaced: 0, deleted: 0 });
     expect(t.calls).toEqual([]);
   });
 
@@ -50,24 +57,24 @@ describe('TRG-3 the schedules follow the triggers of the active configuration', 
     ['cron', { ...nightly, cron: '0 3 * * *' }],
     ['time zone', { ...nightly, timezone: 'Europe/Berlin' }],
   ])('TRG-3 replaces a schedule whose %s changed', async (_name, changed) => {
-    const t = fakePort({ 'mandate-trigger-nightly': scheduleFingerprint(nightly) });
-    expect(await reconcileSchedules(t.port, [changed])).toEqual({ created: 0, replaced: 1, deleted: 0 });
-    expect(t.calls).toEqual(['delete mandate-trigger-nightly', 'create mandate-trigger-nightly']);
-    expect(t.schedules.get('mandate-trigger-nightly')).toBe(scheduleFingerprint(changed));
+    const t = fakePort({ 'mandate-trigger:mandate-operations:nightly': scheduleFingerprint(nightly) });
+    expect(await reconcileSchedules(t.port, QUEUE, [changed])).toEqual({ created: 0, replaced: 1, deleted: 0 });
+    expect(t.calls).toEqual(['delete mandate-trigger:mandate-operations:nightly', 'create mandate-trigger:mandate-operations:nightly']);
+    expect(t.schedules.get('mandate-trigger:mandate-operations:nightly')).toBe(scheduleFingerprint(changed));
   });
 
   it('TRG-3 deletes the schedule of a trigger the configuration no longer has, and no schedule that is not a trigger\'s', async () => {
-    const t = fakePort({ 'mandate-trigger-gone': 'x', 'someone-elses-schedule': 'y', 'mandate-trigger-nightly': scheduleFingerprint(nightly) });
-    expect(await reconcileSchedules(t.port, [nightly])).toEqual({ created: 0, replaced: 0, deleted: 1 });
-    expect(t.calls).toEqual(['delete mandate-trigger-gone']);
+    const t = fakePort({ 'mandate-trigger:mandate-operations:gone': 'x', 'someone-elses-schedule': 'y', 'mandate-trigger:mandate-operations:nightly': scheduleFingerprint(nightly) });
+    expect(await reconcileSchedules(t.port, QUEUE, [nightly])).toEqual({ created: 0, replaced: 0, deleted: 1 });
+    expect(t.calls).toEqual(['delete mandate-trigger:mandate-operations:gone']);
     expect(t.schedules.has('someone-elses-schedule')).toBe(true);
   });
 
   it('TRG-3 a failure rejects, after the other triggers were still handled', async () => {
-    const t = fakePort({ 'mandate-trigger-gone': 'x' }, { create: 'nightly' });
-    await expect(reconcileSchedules(t.port, [nightly, weekly])).rejects.toThrow('1 of 3 schedule changes failed');
-    expect(t.schedules.has('mandate-trigger-weekly')).toBe(true);
-    expect(t.schedules.has('mandate-trigger-gone')).toBe(false);
+    const t = fakePort({ 'mandate-trigger:mandate-operations:gone': 'x' }, { create: 'nightly' });
+    await expect(reconcileSchedules(t.port, QUEUE, [nightly, weekly])).rejects.toThrow('1 of 3 schedule changes failed');
+    expect(t.schedules.has('mandate-trigger:mandate-operations:weekly')).toBe(true);
+    expect(t.schedules.has('mandate-trigger:mandate-operations:gone')).toBe(false);
   });
 
   it('TRG-3 the fingerprint separates cron and time zone', () => {

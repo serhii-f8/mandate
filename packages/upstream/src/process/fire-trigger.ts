@@ -7,7 +7,7 @@
  * Every firing leaves one `trigger.*` row; none carries the input (SEC-3).
  */
 import { processStartCheck, type LoadedConfiguration } from '@mandate/config';
-import { policyDecisionAuditEvent, rolesOf, serviceSubject, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
+import { policyDecisionAuditEvent, rolesOf, serviceSubject, TriggerRunExistsError, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
 import { startRun, type StartRunDeps } from './start-run.js';
 
 export type FireOutcome =
@@ -15,7 +15,11 @@ export type FireOutcome =
   | { readonly kind: 'skipped'; readonly reason: 'previous_run_running' }
   | { readonly kind: 'refused'; readonly reason: 'unknown_trigger' | 'policy_denied' | 'invalid_input' | 'executor_unavailable' };
 
-export interface FireTriggerDeps extends Omit<StartRunDeps, 'runs'> {
+export interface FireTriggerDeps extends Omit<StartRunDeps, 'runs' | 'links'> {
+  readonly links: StartRunDeps['links'] & {
+    /** Starts the workflow of a run that has none; one that was started is left alone. */
+    ensureProcessStarted?(runId: string): Promise<void>;
+  };
   readonly runs: Pick<ProcessRunRepository, 'create' | 'end' | 'runningOfTrigger'>;
   /** The current configuration (it changes on a reload). */
   readonly configuration: () => LoadedConfiguration;
@@ -50,9 +54,16 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
   const caller: Caller = { subject: serviceSubject(trigger.as), groups: [], clientId: trigger.as };
   const process = definition.id;
 
-  if (await deps.runs.runningOfTrigger(trigger.id)) {
+  const skipped = async (): Promise<FireOutcome> => {
     await row('trigger.skipped', caller, { process, reason: 'previous_run_running' });
     return { kind: 'skipped', reason: 'previous_run_running' };
+  };
+  const running = await deps.runs.runningOfTrigger(trigger.id);
+  if (running !== undefined) {
+    // A run whose creation was not followed by the start of its workflow (a crash in between) would
+    // block its trigger until it expires: its workflow is started now if it has none.
+    await deps.links.ensureProcessStarted?.(running);
+    return skipped();
   }
 
   // PRC-3, POL-8: the decision is on record before anything starts; an audit that fails throws (SEC-1).
@@ -74,7 +85,14 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
     return { kind: 'refused', reason: 'invalid_input' };
   }
 
-  const started = await startRun(deps, { definition, caller, correlationId, input: trigger.input, configHash: configuration.hash, trigger: trigger.id });
+  let started: Awaited<ReturnType<typeof startRun>>;
+  try {
+    started = await startRun(deps, { definition, caller, correlationId, input: trigger.input, configHash: configuration.hash, trigger: trigger.id });
+  } catch (error) {
+    // Another firing created the trigger's run between the look above and this creation.
+    if (error instanceof TriggerRunExistsError) return skipped();
+    throw error;
+  }
   if (!started.ok) {
     await row('trigger.refused', caller, { process, reason: 'executor_unavailable', run_id: started.runId });
     return { kind: 'refused', reason: 'executor_unavailable' };

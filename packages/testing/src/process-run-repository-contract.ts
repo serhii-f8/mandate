@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { processAuditEvent, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
+import { processAuditEvent, TriggerRunExistsError, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
 
 /** One harness per case; a PostgreSQL implementation may share one database, so every case uses fresh UUIDs. */
 export interface ProcessRunRepositoryHarness {
@@ -223,16 +223,36 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
     it('TRG-3 runningOfTrigger says whether a run of the trigger is still running; other triggers and ended runs do not count', async () => {
       const h = await setup();
       const trigger = `nightly-${randomUUID()}`;
-      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
+      expect(await h.repository.runningOfTrigger(trigger)).toBeUndefined();
       const other: ProcessRun = { ...contractRun(), trigger: `other-${randomUUID()}` };
       await h.repository.create(other, runEvent(other, 'process.started'));
-      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
+      expect(await h.repository.runningOfTrigger(trigger)).toBeUndefined();
       const run: ProcessRun = { ...contractRun(), trigger };
       await h.repository.create(run, runEvent(run, 'process.started'));
-      expect(await h.repository.runningOfTrigger(trigger)).toBe(true);
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(run.id);
       await h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended'));
-      expect(await h.repository.runningOfTrigger(trigger)).toBe(false);
-      expect(await h.repository.runningOfTrigger('')).toBe(false);
+      expect(await h.repository.runningOfTrigger(trigger)).toBeUndefined();
+      expect(await h.repository.runningOfTrigger('')).toBeUndefined();
+    });
+
+    it('TRG-3 a trigger has at most one running run: a second create is refused as such and stores nothing; after the first ended it is taken', async () => {
+      const h = await setup();
+      const trigger = `nightly-${randomUUID()}`;
+      const first: ProcessRun = { ...contractRun(), trigger };
+      await h.repository.create(first, runEvent(first, 'process.started'));
+      const second: ProcessRun = { ...contractRun(), trigger };
+      await expect(h.repository.create(second, runEvent(second, 'process.started'))).rejects.toBeInstanceOf(TriggerRunExistsError);
+      expect(await h.repository.get(second.id)).toBeUndefined();
+      expect(await eventsOf(h, second)).toEqual([]);
+      await h.repository.end(first.id, 'completed', undefined, runEvent(first, 'process.ended'));
+      await h.repository.create(second, runEvent(second, 'process.started'));
+      expect(await h.repository.runningOfTrigger(trigger)).toBe(second.id);
+    });
+
+    it('PRC-7 runs without a trigger are not limited: two of one process run side by side', async () => {
+      const h = await setup();
+      await started(h);
+      await started(h);
     });
 
     it('PRC-7 requestCancel marks a running run, repeats without harm, and says not_running once it ended', async () => {

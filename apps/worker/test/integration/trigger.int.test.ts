@@ -40,17 +40,22 @@ describe('TRG-3 schedule triggers on a real Temporal server', () => {
   const port = () => new TemporalSchedulePort({ client: infra.client, taskQueue: worker.taskQueue });
 
   it('TRG-3 reconciling creates the schedule of a trigger, with overlap skipped and nothing caught up, and leaves it alone the second time', async () => {
-    expect(await reconcileSchedules(port(), [schedule])).toEqual({ created: 1, replaced: 0, deleted: 0 });
-    const description = await infra.client.schedule.getHandle(scheduleIdOf(TRIGGER_ID)).describe();
+    expect(await reconcileSchedules(port(), worker.taskQueue, [schedule])).toEqual({ created: 1, replaced: 0, deleted: 0 });
+    const description = await infra.client.schedule.getHandle(scheduleIdOf(worker.taskQueue, TRIGGER_ID)).describe();
     expect(description.spec.timezone).toBe('Europe/Berlin');
     expect(description.policies.overlap).toBe('SKIP');
     expect(description.policies.catchupWindow).toBe(60_000);
     expect(description.action).toMatchObject({ type: 'startWorkflow', workflowType: TRIGGER_WORKFLOW, taskQueue: worker.taskQueue });
-    expect(await reconcileSchedules(port(), [schedule])).toEqual({ created: 0, replaced: 0, deleted: 0 });
+    expect(await reconcileSchedules(port(), worker.taskQueue, [schedule])).toEqual({ created: 0, replaced: 0, deleted: 0 });
+  });
+
+  it('TRG-3 a schedule another worker created a moment ago is not a failure: creating it again succeeds and changes nothing', async () => {
+    await expect(port().create(schedule)).resolves.toBeUndefined();
+    expect((await infra.client.schedule.getHandle(scheduleIdOf(worker.taskQueue, TRIGGER_ID)).describe()).spec.timezone).toBe('Europe/Berlin');
   });
 
   it('TRG-3 TRG-2 a firing of the schedule starts a run of the process as the service account, and the run goes through its steps', async () => {
-    const handle = infra.client.schedule.getHandle(scheduleIdOf(TRIGGER_ID));
+    const handle = infra.client.schedule.getHandle(scheduleIdOf(worker.taskQueue, TRIGGER_ID));
     await handle.trigger();
     let workflowId = '';
     await waitFor('the schedule took its action', async () => {
@@ -69,11 +74,11 @@ describe('TRG-3 schedule triggers on a real Temporal server', () => {
   });
 
   it('TRG-3 a changed schedule is replaced, and the schedule of a trigger that is gone is deleted', async () => {
-    expect(await reconcileSchedules(port(), [{ ...schedule, cron: '30 3 * * *' }])).toEqual({ created: 0, replaced: 1, deleted: 0 });
-    const handle = infra.client.schedule.getHandle(scheduleIdOf(TRIGGER_ID));
+    expect(await reconcileSchedules(port(), worker.taskQueue, [{ ...schedule, cron: '30 3 * * *' }])).toEqual({ created: 0, replaced: 1, deleted: 0 });
+    const handle = infra.client.schedule.getHandle(scheduleIdOf(worker.taskQueue, TRIGGER_ID));
     expect(JSON.stringify((await handle.describe()).spec)).toContain('30');
     // The list lags behind a change: reconcile until the schedule shows up there and is deleted.
-    await waitFor('the schedule was deleted', async () => (await reconcileSchedules(port(), [])).deleted === 1);
+    await waitFor('the schedule was deleted', async () => (await reconcileSchedules(port(), worker.taskQueue, [])).deleted === 1);
     await expect(handle.describe()).rejects.toBeInstanceOf(ScheduleNotFoundError);
   });
 });

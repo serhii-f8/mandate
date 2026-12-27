@@ -45,6 +45,7 @@ async function setup(o: { configuration?: LoadedConfiguration; failStart?: boole
   const audit = new InMemoryAuditLog();
   const runs = new InMemoryProcessRunRepository(audit);
   const started: string[] = [];
+  const ensured: string[] = [];
   let n = 0;
   const deps = {
     runs,
@@ -55,12 +56,16 @@ async function setup(o: { configuration?: LoadedConfiguration; failStart?: boole
         started.push(id);
         return o.failStart === true ? Promise.reject(new Error('temporal unreachable')) : Promise.resolve();
       },
+      ensureProcessStarted: (id: string) => {
+        ensured.push(id);
+        return Promise.resolve();
+      },
     },
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     now: () => NOW,
   };
   const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
-  return { audit, runs, started, deps, rows, use: (next: LoadedConfiguration) => (configuration = next) };
+  return { audit, runs, started, ensured, deps, rows, use: (next: LoadedConfiguration) => (configuration = next) };
 }
 
 describe('TRG-3 a trigger firing', () => {
@@ -96,6 +101,28 @@ describe('TRG-3 a trigger firing', () => {
     if (first.kind !== 'fired') throw new Error('not fired');
     await t.runs.end(first.runId, 'completed', undefined, { id: 'e-end', actor: 'system', action: 'process.ended', subject: 'release.check', outcome: 'ok', correlationId: 'c', details: {} });
     expect((await fireTrigger(t.deps, 'nightly')).kind).toBe('fired');
+  });
+
+  it('TRG-3 a skipped firing makes sure the running run has its workflow: a run orphaned by a crash between its creation and its start is picked up', async () => {
+    const t = await setup();
+    const first = await fireTrigger(t.deps, 'nightly');
+    if (first.kind !== 'fired') throw new Error('not fired');
+    expect(t.ensured).toEqual([]);
+    await fireTrigger(t.deps, 'nightly');
+    expect(t.ensured).toEqual([first.runId]);
+  });
+
+  it('TRG-3 two firings at once start one run: the one that loses the creation is skipped', async () => {
+    const t = await setup();
+    // Both pass the look for a running run before either creates one.
+    const look = t.runs.runningOfTrigger.bind(t.runs);
+    let looks = 0;
+    t.runs.runningOfTrigger = (id) => (++looks <= 2 ? Promise.resolve(undefined) : look(id));
+    const outcomes = await Promise.all([fireTrigger(t.deps, 'nightly'), fireTrigger(t.deps, 'nightly')]);
+    expect(outcomes.map((o) => o.kind).sort()).toEqual(['fired', 'skipped']);
+    expect(t.started).toHaveLength(1);
+    expect(t.rows('trigger.skipped')).toHaveLength(1);
+    expect(t.rows('process.started')).toHaveLength(1);
   });
 
   it('TRG-3 a trigger the active configuration no longer has is refused unknown_trigger and starts nothing', async () => {
@@ -136,7 +163,7 @@ describe('TRG-3 a trigger firing', () => {
   it('TRG-3 a run whose workflow cannot be started is stopped, and the firing is refused executor_unavailable', async () => {
     const t = await setup({ failStart: true });
     expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'executor_unavailable' });
-    expect(await t.runs.runningOfTrigger('nightly')).toBe(false);
+    expect(await t.runs.runningOfTrigger('nightly')).toBeUndefined();
     expect(t.rows('trigger.refused')).toMatchObject([{ details: { reason: 'executor_unavailable' } }]);
     expect(t.rows('trigger.fired')).toHaveLength(0);
   });

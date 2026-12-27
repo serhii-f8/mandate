@@ -405,6 +405,7 @@ export async function startWorkerRuntime(
       reconcile: () =>
         reconcileSchedules(
           schedulePort,
+          env.taskQueue,
           [...configuration.current.triggers.values()].map((t) => ({ triggerId: t.id, cron: t.schedule.cron, timezone: t.schedule.timezone })),
         ),
       logger,

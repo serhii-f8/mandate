@@ -36,6 +36,14 @@ export interface ProcessRunRepository {
   requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'>;
   /** IDs of running runs without progress since `before`, oldest first. */
   expired(before: Date, limit: number): Promise<readonly string[]>;
-  /** TRG-3: whether a run the trigger started is still running. A firing is skipped while one is. */
-  runningOfTrigger(triggerId: string): Promise<boolean>;
+  /** TRG-3: the run the trigger started that is still running, if any. A firing is skipped while one is. */
+  runningOfTrigger(triggerId: string): Promise<string | undefined>;
+}
+
+/** TRG-3: `create` was given a run of a trigger that already has a running run. Nothing was stored. */
+export class TriggerRunExistsError extends Error {
+  constructor() {
+    super('a run of this trigger is still running');
+    this.name = 'TriggerRunExistsError';
+  }
 }

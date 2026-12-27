@@ -141,8 +141,9 @@ last one. A run that cannot go on ends `stopped` with one code:
 | `wait_timeout` | A `wait_until` step did not see its condition within `timeout_seconds`. |
 | `unconfirmed_write` | A run started by a trigger reached a write that needs no approval; nobody is there to confirm it. |
 
-The starter may stop a run with `cancel_process_run`. It stops before its next step; a change-set it
-already prepared stays the starter's, to cancel or to carry through.
+The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
+when it is waiting at a wait step; a change-set it already prepared stays the starter's, to cancel
+or to carry through.
 
 ## Wait
 
@@ -194,14 +195,15 @@ the same check as a call of the tool. What follows is an ordinary run with these
 
 - Every write step must be `submit: auto` (the loader refuses the process otherwise), and the
   account's role must ask for approval of it. The change-set then waits for an approver like any
-  other. A triggered write that needs no approval stops the run with `unconfirmed_write`: nothing
-  is ever written without a person having approved it.
+  other. A triggered write that needs no approval stops the run with `unconfirmed_write`; its
+  change-set stays prepared and expires unless the account itself confirms it over MCP.
 - The run is shown, with its trigger, to everyone whose role lists the process, on its page and
   through `get_process_run`; they may cancel it. The service account needs no OAuth client for
   this.
 - A firing while the trigger's previous run is still running is skipped. A firing missed while the
   system was down is not made up.
 
+The time zone is a canonical IANA name in its exact spelling (`Europe/Berlin`, not an offset).
 The cron has five numeric fields (minute, hour, day of month, month, day of week) with `*`, lists,
 ranges and steps: `*/15 * * * *`, `0 6 * * 1-5`. Names and a seconds field are refused.
 

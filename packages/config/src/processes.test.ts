@@ -297,6 +297,8 @@ describe('TRG-1 schedule triggers', () => {
     ['a cron with a minute out of range', NIGHTLY.replace('0 2 * * *', '60 2 * * *'), 'processes[0].triggers[0].schedule.cron: must be five fields'],
     ['a cron with a name', NIGHTLY.replace('0 2 * * *', '0 2 * * MON'), 'processes[0].triggers[0].schedule.cron: must be five fields'],
     ['an unknown time zone', NIGHTLY.replace('Europe/Berlin', 'Mars/Olympus'), 'processes[0].triggers[0].schedule.timezone: is not a known time zone'],
+    ['a time zone given as an offset, which the scheduler does not take', NIGHTLY.replace('Europe/Berlin', "'+01:00'"), 'processes[0].triggers[0].schedule.timezone: is not a known time zone'],
+    ['a time zone in the wrong case', NIGHTLY.replace('Europe/Berlin', 'europe/berlin'), 'processes[0].triggers[0].schedule.timezone: is not a known time zone'],
     ['a duplicate trigger ID', NIGHTLY + NIGHTLY, 'processes[0].triggers[1].id: duplicate trigger ID'],
   ])('TRG-1 refuses %s', async (_name, yaml, expected) => {
     const found = await messages(ROLES, ACCOUNTS, process(AUTO_STEPS, triggers(yaml)));

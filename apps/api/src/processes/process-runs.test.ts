@@ -196,3 +196,32 @@ describe('TRG-2 a run a trigger started', () => {
     expect(await t.service.cancel(started.view.runId, bob)).toBe('not_found');
   });
 });
+
+describe('PRC-11 PRC-7 cancelling a run that waits at a wait step', () => {
+  const WAITING: ProcessDefinition = { id: 'release.close', title: 'Close', inputSchema: { type: 'object' }, steps: [{ id: 'settle', wait: { seconds: 2_592_000 }, args: {}, require: [], submit: 'manual' }, step('found', 'issues.search')] };
+
+  async function waiting() {
+    const t = setup();
+    const started = await t.service.start({ definition: WAITING, caller: alice, correlationId: 'corr-1', input: {}, configHash: 'cfg' });
+    if (!started.ok) throw new Error('not started');
+    const runId = started.view.runId;
+    await t.runs.recordStep(runId, 'settle', ['pending'], { status: 'waiting', result: { kind: 'wait', until: '2027-01-25T10:00:00.000Z' } }, { id: 'e-wait', actor: 'alice-id', action: 'process.step', subject: 'release.close', outcome: 'ok', correlationId: 'corr-1', details: {} });
+    return { ...t, runId };
+  }
+
+  it('PRC-11 the run ends cancelled at once: its workflow sleeps until the wait ends and would not look before', async () => {
+    const t = await waiting();
+    expect(await t.service.cancel(t.runId, alice)).toBe('requested');
+    expect(await t.runs.get(t.runId)).toMatchObject({ status: 'cancelled' });
+    expect(t.rows('process.ended')).toMatchObject([{ actor: 'alice-id', subject: 'release.close', correlationId: 'corr-1', details: { run_id: t.runId, status: 'cancelled' } }]);
+    expect(t.signalled).toEqual([t.runId]);
+  });
+
+  it('PRC-7 a run that waits on a change-set, or has not reached a wait, is told as before and ends at its next look', async () => {
+    const t = setup();
+    const started = await t.start();
+    if (!started.ok) throw new Error('not started');
+    expect(await t.service.cancel(started.view.runId, alice)).toBe('requested');
+    expect(await t.runs.get(started.view.runId)).toMatchObject({ status: 'running', cancelRequested: true });
+  });
+});

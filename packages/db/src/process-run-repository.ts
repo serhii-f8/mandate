@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
-import type { AuditEventInput, AuditLog, ProcessRun, ProcessRunRepository, RunStatus, RunStep, RunStepChange, StepStatus, StopCode } from '@mandate/core';
+import { TriggerRunExistsError, type AuditEventInput, type AuditLog, type ProcessRun, type ProcessRunRepository, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { DrizzleAuditLog } from './audit-log.js';
 import type { Db, DbExecutor } from './client.js';
-import { guarded } from './errors.js';
+import { guarded, isUniqueViolation } from './errors.js';
 import { processRun, processRunStep } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,8 +63,19 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
 
   async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {
     if (!UUID.test(run.id)) throw new Error('invalid process run id');
-    await guarded('process run create', () =>
-      this.db.transaction(async (tx) => {
+    await guarded('process run create', async () => {
+      try {
+        await this.insertRun(run, audit);
+      } catch (error) {
+        // TRG-3: only the named index means "a run of this trigger is running"; anything else stays an error.
+        if (isUniqueViolation(error, 'process_run_trigger_running_uq')) throw new TriggerRunExistsError();
+        throw error;
+      }
+    });
+  }
+
+  private insertRun(run: ProcessRun, audit: AuditEventInput): Promise<void> {
+    return this.db.transaction(async (tx) => {
         await tx.insert(processRun).values({
           id: run.id,
           processId: run.processId,
@@ -84,8 +95,7 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
           .insert(processRunStep)
           .values(run.definition.steps.map((step, position) => ({ runId: run.id, stepId: step.id, position, status: 'pending' as const })));
         await this.auditFor(tx).append(audit);
-      }),
-    );
+    });
   }
 
   async get(id: string): Promise<ProcessRun | undefined> {
@@ -196,15 +206,15 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
     });
   }
 
-  async runningOfTrigger(triggerId: string): Promise<boolean> {
-    if (triggerId === '' || triggerId.length > 64) return false;
+  async runningOfTrigger(triggerId: string): Promise<string | undefined> {
+    if (triggerId === '' || triggerId.length > 64) return undefined;
     return guarded('process runs of trigger', async () => {
       const rows = await this.db
         .select({ id: processRun.id })
         .from(processRun)
         .where(and(eq(processRun.trigger, triggerId), eq(processRun.status, 'running')))
         .limit(1);
-      return rows.length > 0;
+      return rows[0]?.id;
     });
   }
 }

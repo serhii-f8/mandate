@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import type { AuditEventInput, ProcessRun, ProcessRunRepository, RunStatus, RunStep, RunStepChange, StepStatus, StopCode } from '@mandate/core';
+import { TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { InMemoryAuditLog } from './in-memory-audit-log.js';
 
 interface Entry {
@@ -30,6 +30,9 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
 
   async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {
     if (this.entries.has(run.id)) throw new Error(`process run ${run.id} already exists`);
+    // TRG-3: as the unique index of the PostgreSQL table.
+    // Checked and stored without an await in between, so two creations at once cannot both pass.
+    if (run.trigger !== undefined && run.status === 'running' && this.runningRunOf(run.trigger) !== undefined) throw new TriggerRunExistsError();
     const steps = run.definition.steps.map((step, position): RunStep => ({ runId: run.id, stepId: step.id, position, status: 'pending' }));
     this.entries.set(run.id, { run: structuredClone(run), steps });
     try {
@@ -134,7 +137,11 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
     );
   }
 
-  runningOfTrigger(triggerId: string): Promise<boolean> {
-    return Promise.resolve(triggerId !== '' && [...this.entries.values()].some((e) => e.run.status === 'running' && e.run.trigger === triggerId));
+  runningOfTrigger(triggerId: string): Promise<string | undefined> {
+    return Promise.resolve(triggerId === '' ? undefined : this.runningRunOf(triggerId));
+  }
+
+  private runningRunOf(triggerId: string): string | undefined {
+    return [...this.entries.values()].find((e) => e.run.status === 'running' && e.run.trigger === triggerId)?.run.id;
   }
 }

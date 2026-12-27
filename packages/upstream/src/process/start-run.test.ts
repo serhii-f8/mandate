@@ -62,6 +62,6 @@ describe('PRC-7 TRG-2 starting a run', () => {
     expect(result).toEqual({ ok: false, reason: 'executor_unavailable', runId: '00000000-0000-4000-8000-000000000001' });
     expect(await t.runs.get('00000000-0000-4000-8000-000000000001')).toMatchObject({ status: 'stopped', stopCode: 'preparation_failed' });
     expect(t.failures).toEqual(['00000000-0000-4000-8000-000000000001']);
-    expect(await t.runs.runningOfTrigger('nightly')).toBe(false);
+    expect(await t.runs.runningOfTrigger('nightly')).toBeUndefined();
   });
 });

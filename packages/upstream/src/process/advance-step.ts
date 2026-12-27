@@ -211,7 +211,7 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
    * for it now; otherwise leaves it for the starter to confirm, so nothing executes that no person
    * confirmed or approved. Policy is evaluated again, as for any submission (POL-6).
    */
-  const autoSubmit = async (run: ProcessRun, row: RunStep, changeset: ChangeSetRecord): Promise<StepAdvance | 'submitted' | 'left'> => {
+  const autoSubmit = async (run: ProcessRun, row: RunStep, changeset: ChangeSetRecord): Promise<StepAdvance | 'submitted' | 'direct' | 'unroutable' | 'refused'> => {
     const configuration = deps.configuration();
     const caller = callerOf(run);
     const decision = snapshotOf(configuration).engine.evaluate({ caller, operationId: changeset.operation, args: changeset.args });
@@ -219,7 +219,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     if (decision.effect === 'deny') return stop(run, row, 'policy_denied', decision.reason ?? 'denied', changeset.id);
     if (!recorded) throw new Error('audit_unavailable');
     const planned = submissionPlan(configuration, decision, changeset);
-    if (planned.kind !== 'approval' || changeset.hash === undefined) return 'left';
+    if (planned.kind !== 'approval') return planned.kind;
+    if (changeset.hash === undefined) return 'refused';
     const submission: Submission = {
       actor: caller.subject,
       groups: caller.groups,
@@ -231,7 +232,7 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     };
     // A refusal means someone moved the change-set meanwhile; the next look sees what it became.
     const sent = await sendForApproval(deps, { notify: configuration.notify, caller, correlationId: run.correlationId, record: changeset, hash: changeset.hash, submission, plan: planned.plan });
-    return sent.ok ? 'submitted' : 'left';
+    return sent.ok ? 'submitted' : 'refused';
   };
 
   /** A step whose change-set exists: what the change-set's state means for the run. */
@@ -253,8 +254,14 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     if (step.submit === 'auto' && changeset.status === 'prepared' && changeset.approvalRound === 0 && row.code !== looked) {
       const submitted = await autoSubmit(run, row, changeset);
       if (typeof submitted !== 'string') return submitted;
-      // TRG-2: a service account cannot confirm, and nothing executes unconfirmed. The change-set stays prepared and expires by its own rule.
-      if (submitted === 'left' && run.trigger !== undefined) return stop(run, row, 'unconfirmed_write', 'no_approval_required', changeset.id);
+      if (run.trigger !== undefined) {
+        // TRG-2: nobody is at a chat to confirm a write that needs no approval, or one nobody can approve.
+        // The change-set stays prepared and expires by its own rule.
+        if (submitted === 'direct') return stop(run, row, 'unconfirmed_write', 'no_approval_required', changeset.id);
+        if (submitted === 'unroutable') return stop(run, row, 'unconfirmed_write', 'approval_unroutable', changeset.id);
+        // Someone moved the change-set meanwhile (another attempt may have submitted it): the next look sees what it became.
+        if (submitted === 'refused') return wait;
+      }
       await record(run, row, 'waiting', { status: 'waiting', code: looked }, { submitted: submitted === 'submitted' }, changeset.id);
     }
     return wait;
@@ -369,7 +376,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     }
     if (now >= until) return stop(run, row, 'wait_timeout', 'condition_not_met');
     await keepAlive(run, row);
-    return { kind: 'retry_later', afterMs: Math.min(wait.everySeconds * 1000, until - now) };
+    // Never longer than the keep-alive: a poll interval above it would let the sweep take the run for idle.
+    return { kind: 'retry_later', afterMs: Math.min(wait.everySeconds * 1000, until - now, keepAliveMs()) };
   };
 
   /** A step that was not yet prepared. */

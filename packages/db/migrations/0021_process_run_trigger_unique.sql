@@ -1,0 +1,2 @@
+DROP INDEX "process_run_trigger_running_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "process_run_trigger_running_uq" ON "process_run" USING btree ("trigger") WHERE "process_run"."trigger" IS NOT NULL AND "process_run"."status" = 'running';

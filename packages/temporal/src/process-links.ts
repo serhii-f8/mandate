@@ -33,6 +33,15 @@ export class TemporalProcessLinks {
     });
   }
 
+  /** TRG-3: starts the workflow of a run that may have none; one that was started, running or ended, is left alone. */
+  async ensureProcessStarted(runId: string): Promise<void> {
+    try {
+      await this.startProcess(runId);
+    } catch (error) {
+      if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
+    }
+  }
+
   /** The handle of a run's workflow, for its result and its history. */
   handle<T extends Workflow>(runId: string): WorkflowHandle<T> {
     return this.deps.client.workflow.getHandle<T>(runId);

@@ -38,17 +38,27 @@ behind it, and a service account cannot confirm or approve anything.
 - **`wait_until` is an ordinary read.** It goes through the call path of ADR 0079 as the starter
   on every look: a grant that was taken away stops the run. Its operation must return one record;
   the condition may refer to that record only through `{ record: <field> }`.
-- **Triggers are Temporal schedules (option 4)**, one per trigger, ID `mandate-trigger-<id>`,
-  overlap `SKIP`, catch-up window one minute. A schedule starts `triggerWorkflow`, which is one
+- **Triggers are Temporal schedules (option 4)**, one per trigger, ID
+  `mandate-trigger:<task queue>:<id>` (installations that share a namespace differ in their task
+  queue and leave each other's schedules alone), overlap `SKIP`, catch-up window one minute. A schedule starts `triggerWorkflow`, which is one
   activity. The schedule and the workflow carry the trigger ID only; everything else is read from
   the active configuration at the firing, so a reload changes the next firing and a removed
   trigger fires nothing even before its schedule is gone.
 - **A firing is a start by a service account.** It passes the start check of PRC-3 with an audited
   decision and creates the run with the code the process tool uses (`startRun` in
-  `packages/upstream`). The run records its trigger.
+  `packages/upstream`). The run records its trigger. A unique index allows one running run per
+  trigger, so two firings at once start one run; a firing that finds a running run makes sure it
+  has its workflow, so a run orphaned by a crash between its creation and its start does not
+  block its trigger.
+- **A cancel ends a waiting run in the api.** The workflow of a run at a wait step sleeps until
+  the wait's next look, so a cancel request alone would not be seen for hours or days. The api
+  ends the run and the waiting step in one transaction; the workflow finds the run ended when it
+  wakes.
 - **Nothing executes unapproved or unconfirmed.** The loader refuses a triggered process with a
-  write step that is not `submit: auto`; at run time a write that needs no approval stops the run
-  (`unconfirmed_write`) instead of waiting for a confirmation that cannot come.
+  write step that is not `submit: auto`; at run time a write that needs no approval, or whose
+  approval nobody can give, stops the run (`unconfirmed_write`) instead of waiting for a
+  confirmation that cannot come. A submission that is refused because the change-set moved is not
+  such a case: the next look decides.
 - **A triggered run belongs to those who could start it.** The starter cannot open a page, so
   callers whose role lists the process see and cancel the run. Runs started by people keep the
   rule of ADR 0080.
@@ -70,7 +80,12 @@ behind it, and a service account cannot confirm or approve anything.
 - A changed trigger takes effect within a minute, not at once. A firing due in the instant a
   schedule is being replaced is missed. A firing that fails five times is given up; the next
   firing is the retry.
-- Readiness of the worker does not report schedule failures; they are in the log.
+- Readiness of the worker does not report schedule failures; they are in the log. The loader
+  takes canonical IANA time zone names only, so it accepts no zone the scheduler refuses.
+- Workers that hold different configurations (during a reload) may replace each other's schedules
+  until they agree; firings stay correct because each reads the configuration.
+- `wait_until` reads at least every half expiry period, also when `every_seconds` is longer.
+- `process_run` has a unique partial index on `trigger` for running runs (migration 0021).
 - Removing a process from a role hides its triggered runs from that role; audit viewers still see
   them.
 - What a system outside cannot do yet: start a process by an HTTP call. It can call the process
@@ -86,3 +101,11 @@ reconciliation (8 cases). Worker integration on a Temporal test server and Postg
 on a real workflow with exactly one timer and no new command; a schedule created, triggered,
 replaced and deleted by `reconcileSchedules`, whose firing started a run that completed as the
 service account; the replay of every committed history including `triggerWorkflow/fired`.
+
+2026-12-27, in Docker, after the review of this increment: six findings were fixed, each with a
+test seen failing first (a cancel ends a run at a wait step at once; a poll interval above the
+keep-alive is cut to it; time zones are canonical IANA names; one running run per trigger by a
+unique index, with the orphaned run's workflow started; `unconfirmed_write` only for a write that
+needs no approval or cannot be routed; a schedule another worker created is not a failure, and
+schedule IDs carry the task queue). `pnpm lint`, `pnpm typecheck` and the unit tests of every
+package pass; `pnpm test:int` passes (db 388, adapters 35, worker 361).

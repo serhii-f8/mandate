@@ -11,6 +11,7 @@ import { startRun, type StartRunInput } from '@mandate/upstream';
 
 export type { StartRunInput };
 import {
+  processAuditEvent,
   type Caller,
   type ChangeSetRepository,
   type ProcessRun,
@@ -81,12 +82,42 @@ export class ProcessRuns {
     if (run === undefined) return 'not_found';
     const outcome = await this.deps.runs.requestCancel(run.id);
     if (outcome !== 'requested') return outcome;
+    await this.endIfWaiting(run);
     try {
       await this.deps.links.signalRun(run.id);
     } catch {
       // The request is stored; a missed signal only delays the run's reaction to its next look.
     }
     return 'requested';
+  }
+
+  /**
+   * PRC-11, PRC-12: the workflow of a run that waits at a wait step sleeps until the wait's next
+   * look, which may be days away, so the cancel ends the run here. The step is ended with it in one
+   * transaction, only while it still waits: when the worker finished the wait first, the run goes on
+   * to its next look, which sees the request.
+   */
+  private async endIfWaiting(run: ProcessRun): Promise<void> {
+    const rows = await this.deps.runs.steps(run.id);
+    const row = rows.find((r) => r.status !== 'completed' && r.status !== 'read_done' && r.status !== 'skipped_empty');
+    const step = row === undefined ? undefined : run.definition.steps[row.position];
+    if (row?.status !== 'waiting' || row.result?.kind !== 'wait' || step === undefined || (step.wait === undefined && step.poll === undefined)) return;
+    await this.deps.runs.end(
+      run.id,
+      'cancelled',
+      undefined,
+      processAuditEvent({
+        id: this.deps.newId(),
+        action: 'process.ended',
+        actor: run.starter.subject,
+        ...(run.starter.clientId === undefined ? {} : { clientId: run.starter.clientId }),
+        runId: run.id,
+        processId: run.processId,
+        correlationId: run.correlationId,
+        details: { status: 'cancelled', step: row.stepId },
+      }),
+      { stepId: row.stepId, from: ['waiting'], change: { status: 'stopped', code: 'cancelled' } },
+    );
   }
 
   /**
