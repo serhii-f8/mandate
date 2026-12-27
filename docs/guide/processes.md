@@ -216,6 +216,13 @@ The time zone is a canonical IANA name in its exact spelling (`Europe/Berlin`, n
 The cron has five numeric fields (minute, hour, day of month, month, day of week) with `*`, lists,
 ranges and steps: `*/15 * * * *`, `0 6 * * 1-5`. Names and a seconds field are refused.
 
+Two things differ from the cron of a Unix system:
+
+- When both the day of the month and the day of the week are set, both must match. `0 6 13 * 5`
+  fires on a Friday the 13th, not on every 13th and every Friday.
+- A date that never comes is accepted. `0 0 31 2 *` loads and never fires; the loader checks the
+  form of the fields, not the calendar.
+
 A trigger that is added, changed or removed takes effect within a minute of the configuration
 being applied. Every firing is in the audit log: `trigger.fired` with the run, `trigger.skipped`,
 or `trigger.refused` with a reason.

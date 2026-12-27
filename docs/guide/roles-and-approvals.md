@@ -45,7 +45,9 @@ a member of `content_lead`:
 
 - `grants` lists the operations. A grant's `scope` constrains call arguments: here `brand` must be
   `acme`, so a call for any other brand is denied before anything reaches Magento.
-- `deny_fields` removes fields from results and refuses them in changes.
+- `deny_fields` refuses a call that touches one of the listed fields: a read that asks for the
+  field and a change that sets it are both denied (`denied_field`). Nothing is silently left out
+  of an answer.
 - `approval` decides when a prepared change needs a person. `above_threshold` with
   `record_threshold: 2` means a change of three or more products waits for approval; smaller
   changes start as soon as the requester submits them. Each entry in `steps` is one approval

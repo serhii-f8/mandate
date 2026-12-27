@@ -19,6 +19,10 @@ docker compose up -d --wait
   health checks.
 - Database migrations run when the `api` and `worker` start, and they take a lock, so starting several
   instances at once is safe. You run nothing by hand.
+- When you replace instances one after another instead of all at once, replace the workers first
+  and the `api` after them. The `api` accepts a configuration as soon as it runs the new version,
+  and a worker that is still old does not know what the new version added: it stops a process run
+  at a step kind it has never heard of (`operation_missing`).
 
 Then check the version and readiness:
 

@@ -108,7 +108,8 @@ Version 1.x predates the profile and does not conform; conforming renames argume
 ## Vendored spec and recordings
 
 `spec/gitea.swagger.json` is `GET /swagger.v1.json` of Gitea 28.3.0 filtered to the five endpoints
-of the preset. `test/recordings/*.json` (reads) and `test/recordings/write/*.json` (writes) are
+of the preset. The document names its licence in `info.license`: MIT, the licence of Gitea itself
+(PSET-2). `test/recordings/*.json` (reads) and `test/recordings/write/*.json` (writes) are
 `{ "exchanges": [...] }` files of the `RecordedExchange` type of `@mandate/testing`: method, path
 relative to `/api/v1`, string query values, body, and the response. No header is stored.
 

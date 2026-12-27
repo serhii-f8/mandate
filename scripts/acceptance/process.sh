@@ -19,6 +19,7 @@
 #                       page names the run (UI-8, APR-5);
 #   run-completed       dave approves on the page with the hash and count he sees; the change-set
 #                       executes, the run ends `completed`, and Gitea has the labels (PRC-7);
+#   run-data-cleared    the finished run holds no input and no step result in the database (PRC-10);
 #   run-guard-stops     a second start stops `requirement_failed` with the code `already_deferred`
 #                       and prepares no change-set (PRC-7);
 #   step-rolled-back    alice rolls the step back on the page; Gitea has the seeded labels again (PRC-8);
@@ -66,7 +67,15 @@ API="$MANDATE_PUBLIC_URL"
 
 compose() { docker compose -p "$PROJECT" -f compose.yaml -f scripts/acceptance/process.compose.yaml "$@"; }
 
+# Set before the trap, so that an exit before the sandbox is up finds them empty, not unset.
+GTOKEN=''
+SEED_TOKEN=''
+
 cleanup() {
+  # Whatever stopped the script, the sandbox gets its seeded labels back: the other acceptance
+  # scripts expect them. Best effort; without a token there is nothing to restore with.
+  if [[ -n "$GTOKEN" ]]; then restore_labels >/dev/null 2>&1 || true; fi
+  unset GTOKEN SEED_TOKEN
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$WORK"
 }
@@ -304,6 +313,14 @@ else
   fail run-completed "decide=$approve (hash $approve_hash, count $approve_count); change-set=$POLL_STATUS; run=${RUN:0:500}; Gitea $labels"
   restore_labels || true
   result
+fi
+
+# ---- run-data-cleared (PRC-10) ---------------------------------------------------------------------
+kept="$(psql_q "select r.input::text || '|' || (select count(*) from process_run_step s where s.run_id = r.id and s.result is not null) || '|' || (select count(*) from process_run_step s where s.run_id = r.id) from process_run r where r.id = '$run'" 2>&1 || true)"
+if [[ "$kept" == '{}|0|2' ]]; then
+  pass run-data-cleared "run $run after its end: input {}, 0 of 2 steps with a stored result"
+else
+  fail run-data-cleared "input|steps with a result|steps = ${kept:0:300} (want {}|0|2)"
 fi
 
 # ---- run-guard-stops (PRC-7) -----------------------------------------------------------------------
