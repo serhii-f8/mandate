@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /**
- * What the trusted pages and the approval views show of a process run (UI-8, APR-2, ADR 0080):
+ * What the trusted pages and the approval views show of a process run (UI-8, APR-5, ADR 0080):
  * identifiers, titles, statuses and codes. Never an input, an argument or anything a step read
  * (SEC-3). A run's page is for its starter and for roles with `view_audit`; anyone else, an
  * unknown ID and a malformed ID are answered alike (SEC-1).
@@ -51,7 +51,7 @@ export interface RunPage {
   readonly steps: readonly RunPageStep[];
 }
 
-/** APR-2: the run a change-set is a step of. `visible` is present on answers for a viewer: whether the run's page is theirs to open. */
+/** APR-5: the run a change-set is a step of. `visible` is present on answers for a viewer: whether the run's page is theirs to open. */
 export interface RunBlock {
   readonly id: string;
   readonly processId: string;

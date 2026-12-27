@@ -139,7 +139,7 @@ export interface ChangeSetDetail {
   verificationTitles?: Record<string, string>;
   /** CS-9, UI-4: the plan this change-set is a step of; each step says whether the viewer may open it. */
   plan?: PlanBlock;
-  /** APR-2, UI-8: the process run this change-set is a step of. */
+  /** APR-5, UI-8: the process run this change-set is a step of. */
   run?: RunBlock;
   /** CS-10, APR-5: the staged files this change-set carries, present only when it has any. */
   files?: readonly FileRow[];

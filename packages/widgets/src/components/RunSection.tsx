@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import type { RunModel } from '../model.js';
 
 /**
- * APR-2, UI-8: the process run a change-set is a step of: which step, of how many, of which
+ * APR-5, UI-8: the process run a change-set is a step of: which step, of how many, of which
  * process. The title and the step ID come from configuration and render as text only (SEC-5).
  * The link to the run's page is there only when the answer gave it one, which the server does
  * for the run's starter and for audit viewers: the browser decides nothing.

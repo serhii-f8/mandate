@@ -200,8 +200,8 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
     // PRC-6: `submit: auto` asked for approval as the starter; nothing executes unapproved.
     const pending = await stepChangeSet(alice, runId, 'rename', 'pending_approval');
     expect((await look(alice, runId)).status).toBe('running');
-    // PRC-5: both reads were walked page by page to their end (page size 2).
-    expect(searches).toEqual(['acme/active/1', 'acme/draft/1', 'acme/draft/2']);
+    // PRC-5: both reads were walked page by page (page size 2) until a page was empty.
+    expect(searches).toEqual(['acme/active/1', 'acme/draft/1', 'acme/draft/2', 'acme/draft/3']);
 
     const decided = await approve(pending, 3);
     expect(decided.result.isError).toBeUndefined();
@@ -376,7 +376,7 @@ describe('SEC-11 PRC-4 denials of a start', () => {
   });
 });
 
-describe('UI-8 APR-2 a run on the trusted pages and in the approval views', () => {
+describe('UI-8 APR-5 a run on the trusted pages and in the approval views', () => {
   async function login(user: TestLoginUser): Promise<string> {
     issuer.setLoginUser(user);
     return (await pageLogin(api.url, user.username ?? user.sub, 'unused')).cookie;
@@ -422,7 +422,7 @@ describe('UI-8 APR-2 a run on the trusted pages and in the approval views', () =
     expect(new Set(denied.map((d) => JSON.stringify(d.body))).size).toBe(1);
     expect((await page(path)).status).toBe(401);
 
-    // APR-2: the change-set of the step names its run on its page and in get_changeset.
+    // APR-5: the change-set of the step names its run on its page and in get_changeset.
     const block = { id: started.run_id, processId: BY_HAND, title: 'Name the drafts of a brand, submitted by hand', step: 'rename', position: 2, of: 2 };
     expect(((await page(`/api/v1/changesets/${prepared.id}`, aliceCookie)).body as { run?: unknown }).run).toEqual({ ...block, visible: true });
     const got = await call(alice, 'get_changeset', { changeset_id: prepared.id });

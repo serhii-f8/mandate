@@ -119,8 +119,9 @@ export async function readStep(
     if (read.truncated) return { ok: false, stopCode: 'read_truncated', code: 'truncated' };
     for (const item of read.items) items.push(pick(item, fields));
     if (items.length > MAX_STEP_RECORDS) return { ok: false, stopCode: 'read_truncated', code: 'too_many_records' };
-    // A short page is the last one; a full one is followed until an empty page.
-    if (walk === undefined || read.items.length < walk.pageSize) break;
+    // Only an empty page ends the walk: an upstream may cap its pages below the declared size,
+    // so a short page says nothing. An upstream that ignores the page argument runs into the limit above.
+    if (walk === undefined || read.items.length === 0) break;
   }
   const [only] = items;
   // An operation that declares no paging answers one record; anything else is kept as a list, which a `value` reference does not resolve.

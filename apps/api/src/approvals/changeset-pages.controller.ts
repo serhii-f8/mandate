@@ -227,7 +227,7 @@ export class ChangeSetPagesController {
     const rollback = await rollbackBlock({ repository: this.repository, snapshot, now: () => now }, changeset, caller);
     // UI-4, CS-9: the plan, each sibling marked with the same visibility check that guards its page.
     const plan = await planBlockFor(this.repository, changeset, viewer);
-    // APR-2, UI-8: the process run the change-set is a step of; the link is for its starter and audit viewers.
+    // APR-5, UI-8: the process run the change-set is a step of; the link is for its starter and audit viewers.
     const run = await runBlock({ runs: this.runs, mayViewAudit: (roles) => mayViewAudit(snapshot.configuration, roles) }, changeset, viewer);
     const files = await fileRows(this.fileStore, changeset.id);
     res.status(200).json(

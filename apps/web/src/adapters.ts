@@ -81,7 +81,7 @@ function filesOf(detail: ChangeSetDetail): { files?: FileItem[] } {
   return detail.files === undefined || detail.files.length === 0 ? {} : { files: detail.files };
 }
 
-/** APR-2, UI-8: the run; it links to the run's page only when the server marked it `visible` (SEC-1). */
+/** APR-5, UI-8: the run; it links to the run's page only when the server marked it `visible` (SEC-1). */
 function runOf(detail: ChangeSetDetail): { run?: RunModel } {
   const run = detail.run;
   if (run === undefined) return {};

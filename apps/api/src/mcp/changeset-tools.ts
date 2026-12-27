@@ -38,7 +38,7 @@ export interface ChangesetToolDeps {
   readonly now: () => Date;
   /** The files of a change-set for `get_changeset` (APR-5, CS-10). */
   readonly files?: Pick<FileStore, 'ofChangeSet'>;
-  /** For the run block of a step of a process run (APR-2). */
+  /** For the run block of a step of a process run (APR-5). */
   readonly runs?: Pick<ProcessRunRepository, 'get' | 'steps'>;
 }
 
@@ -174,7 +174,7 @@ function getChangeset(deps: ChangesetToolDeps): BuiltinTool {
       const summary = drift === undefined ? '' : ` ${executionSummaryText(record.status, record.stats, drift)}`;
       const approval = await approvalView(deps, record);
       const plan = await planBlock(deps.repository, record);
-      // APR-2: the process run this change-set is a step of; no viewer, so no link.
+      // APR-5: the process run this change-set is a step of; no viewer, so no link.
       const run = deps.runs === undefined ? undefined : await runBlock({ runs: deps.runs, mayViewAudit: () => false }, record);
       const rollback = await rollbackBlock({ repository: deps.repository, snapshot, now: deps.now }, record, caller);
       const operation = snapshot.configuration.policy.operations.find((op) => op.id === record.operation);

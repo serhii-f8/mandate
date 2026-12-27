@@ -64,7 +64,8 @@ What the parts mean:
 
 A step that takes the items or the count of a read needs to know it has the whole list. The read
 operation says so with `paging`: `none` when the upstream answers everything at once, or its page
-and page-size arguments. The loader refuses a process whose list read declares neither, and a run
+and page-size arguments. A run asks for page after page until one is empty, so a server that caps its
+pages below the declared size is still read to its end. The loader refuses a process whose list read declares neither, and a run
 that reads more than 5000 records, or gets an answer the upstream cut short, stops instead of acting
 on part of the list.
 
@@ -108,6 +109,7 @@ The answer carries a run ID. `get_process_run` shows where the run stands:
 ```json
 {
   "run_id": "…",
+  "process": "triage.defer",
   "status": "running",
   "steps": [
     { "id": "deferred", "status": "read_done" },

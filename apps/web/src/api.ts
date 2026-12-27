@@ -135,7 +135,7 @@ export interface ChangeSetDetail {
     /** EXE-13: what this step waits for, worded by the server. */
     startLine?: string;
   };
-  /** APR-2: the process run this change-set is a step of; `visible` when the viewer may open the run's page. */
+  /** APR-5: the process run this change-set is a step of; `visible` when the viewer may open the run's page. */
   run?: { id: string; processId: string; title: string; step: string; position: number; of: number; visible?: boolean };
   operation: { id: string; title?: string; description?: string; risk?: string };
   connection: string;

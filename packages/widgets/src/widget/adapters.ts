@@ -37,7 +37,7 @@ function verificationTitlesOf(titles: Record<string, string> | undefined): { ver
   return titles === undefined || Object.keys(titles).length === 0 ? {} : { verificationTitles: titles };
 }
 
-/** APR-2: the run as the model. A widget cannot open a page of its own accord, so it carries no link. */
+/** APR-5: the run as the model. A widget cannot open a page of its own accord, so it carries no link. */
 function toRun(run: ChangeSetAnswer['run']): { run?: RunModel } {
   return run === undefined ? {} : { run: { title: run.title, step: run.step, position: run.position, of: run.of } };
 }

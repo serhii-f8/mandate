@@ -60,7 +60,7 @@ export interface BuiltinToolDeps {
   readonly files: Pick<FileStore, 'ownedBy' | 'ofChangeSet'>;
   /** Process runs for `get_process_run` and `cancel_process_run` (PRC-7); without it the two tools do not exist. */
   readonly processRuns?: Pick<ProcessRuns, 'view' | 'cancel'>;
-  /** For the run block of a change-set that is a step of a process run (APR-2); without it no block is shown. */
+  /** For the run block of a change-set that is a step of a process run (APR-5); without it no block is shown. */
   readonly runs?: Pick<ProcessRunRepository, 'get' | 'steps'>;
 }
 

@@ -8,8 +8,8 @@ afterEach(cleanup);
 
 const run = { title: 'Close a release', step: 'rename', position: 2, of: 3 };
 
-describe('APR-2 UI-8 the run section of a change-set', () => {
-  it('APR-2 names the step, its place and the process', () => {
+describe('APR-5 UI-8 the run section of a change-set', () => {
+  it('APR-5 names the step, its place and the process', () => {
     render(<RunSection run={run} />);
     expect(screen.getByRole('region', { name: 'Process run' }).textContent).toBe('Step 2 of 3 (rename) of process "Close a release"');
     expect(screen.queryByRole('link')).toBeNull();
@@ -26,7 +26,7 @@ describe('APR-2 UI-8 the run section of a change-set', () => {
     expect(container.textContent).toContain('<img src=x onerror=alert(1)>');
   });
 
-  it('APR-2 nothing is rendered for a change-set outside a run', () => {
+  it('APR-5 nothing is rendered for a change-set outside a run', () => {
     const { container } = render(<RunSection run={undefined} />);
     expect(container.childElementCount).toBe(0);
   });

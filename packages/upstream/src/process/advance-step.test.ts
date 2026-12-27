@@ -286,12 +286,25 @@ describe('PRC-5 read steps', () => {
   it('PRC-5 a paged read is walked to its end and kept reduced to the referenced fields', async () => {
     const t = await setup({ reader: new FakeReader(paged(issues(5))) });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
-    expect(t.reader.calls.map((c) => [c.args.page, c.args.limit])).toEqual([[1, 2], [2, 2], [3, 2]]);
+    expect(t.reader.calls.map((c) => [c.args.page, c.args.limit])).toEqual([[1, 2], [2, 2], [3, 2], [4, 2]]);
     expect(t.reader.calls[0]?.args).toMatchObject({ state: 'open', fields: ['id'] });
     expect(await t.stepRow(0)).toEqual({ runId: RUN, stepId: 'found', position: 0, status: 'read_done', result: { kind: 'list', items: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' }] } });
   });
 
-  it('PRC-5 a list that ends exactly on a page boundary takes one more, empty, page', async () => {
+  it('PRC-5 an upstream that caps its pages below the declared size is still read to its end: only an empty page ends the walk', async () => {
+    const all = issues(5);
+    // Asked for 2 a page, the upstream gives 1, as a server-side maximum does.
+    const capped = (_: string, args: Readonly<Record<string, unknown>>): ReadPage => {
+      const page = Number(args.page ?? 1);
+      return { ok: true, items: all.slice(page - 1, page), truncated: false };
+    };
+    const t = await setup({ reader: new FakeReader(capped) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(t.reader.calls.map((c) => c.args.page)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect((await t.stepRow(0))?.result).toMatchObject({ kind: 'list', items: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' }] });
+  });
+
+  it('PRC-5 a list that ends exactly on a page boundary ends on the empty page after it', async () => {
     const t = await setup({ reader: new FakeReader(paged(issues(4))) });
     await t.activities.advanceStep(RUN, 0, CS);
     expect(t.reader.calls).toHaveLength(3);
@@ -551,7 +564,8 @@ describe('PRC-7 the life of a run', () => {
     const t = await setup();
     await t.activities.advanceStep(RUN, 0, CS);
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
-    expect(t.reader.calls).toHaveLength(2);
+    // One walk only: three items in pages of two, then the empty page that ends it.
+    expect(t.reader.calls).toHaveLength(3);
     expect(t.rows('policy.decision')).toHaveLength(1);
   });
 

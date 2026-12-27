@@ -9,12 +9,14 @@
 #                       run tools; bob (support) is not, and his call is answered as an unknown tool
 #                       and audited as a denial (PRC-3, PRC-4, SEC-11);
 #   gitea-credential    carol enters the token on the credential page and the connection test passes;
-#   run-waits           alice starts the process; the run reads the open `wontfix` issues page by page
-#                       (PRC-5), the guard holds, the write step is prepared as her change-set with the
+#   run-waits           alice starts the process; the run reads the open `wontfix` issues through the
+#                       preset's paging (no issue here, five in the second run: never more than one
+#                       page with items, so walking several pages is proven by unit tests, not here),
+#                       the guard holds, the write step is prepared as her change-set with the
 #                       five open `triage` issues and submitted for approval as her (PRC-6); nothing
 #                       is written to Gitea before the approval;
 #   run-page            the run's page answers alice 200 with the steps and dave 404; the change-set
-#                       page names the run (UI-8, APR-2);
+#                       page names the run (UI-8, APR-5);
 #   run-completed       dave approves on the page with the hash and count he sees; the change-set
 #                       executes, the run ends `completed`, and Gitea has the labels (PRC-7);
 #   run-guard-stops     a second start stops `requirement_failed` with the code `already_deferred`
@@ -271,7 +273,7 @@ else
   result
 fi
 
-# ---- run-page (UI-8, APR-2) ------------------------------------------------------------------------
+# ---- run-page (UI-8, APR-5) ------------------------------------------------------------------------
 alice_page="$(page_login alice "/app/processes/$run" 2>&1)" || { fail run-page "page login: $alice_page"; result; }
 dave="$(page_login dave 2>&1)" || { fail run-page "page login: $dave"; result; }
 page_alice="$(page_api "$alice_page" process-run "$run" 2>&1 || true)"
