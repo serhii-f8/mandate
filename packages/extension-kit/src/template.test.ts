@@ -50,3 +50,36 @@ describe('EXT-5 the template the kit ships', () => {
     expect(template.devDependencies['@mandate/connector-sdk']).toBe(`^${CONNECTOR_SDK_VERSION}`);
   });
 });
+
+describe('EXT-5 the content template the kit ships', () => {
+  const CONTENT = join(ROOT, 'packages/extension-kit/template-content');
+
+  it('EXT-5 carries the package standards, the procedure and the formats they refer to, unchanged, so they can be followed outside the repository', async () => {
+    for (const [copy, source] of [
+      ['docs/packages.md', 'docs/conventions/packages.md'],
+      ['docs/write-process.md', 'docs/conventions/write-process.md'],
+      ['docs/tracker-profile.md', 'docs/conventions/tracker-profile.md'],
+      ['docs/processes.md', 'docs/guide/processes.md'],
+      ['docs/reports.md', 'docs/guide/reports.md'],
+    ] as const) {
+      expect(await read(join(CONTENT, copy)), copy).toBe(await read(join(ROOT, source)));
+    }
+    expect(await filesBelow(CONTENT)).toEqual(['README.md', 'docs/packages.md', 'docs/processes.md', 'docs/reports.md', 'docs/tracker-profile.md', 'docs/write-process.md', 'package.json', 'processes.yaml', 'reports.yaml']);
+  });
+
+  it('EXT-5 NFR-18 the content template asks for this kit and ships every file its manifest names', async () => {
+    const template = JSON.parse(await read(join(CONTENT, 'package.json'))) as { mandate: Record<string, string>; files: string[]; devDependencies: Record<string, string> };
+    expect(template.devDependencies).toEqual({ '@mandate/extension-kit': `^${EXTENSION_KIT_VERSION}` });
+    expect(template.files).toEqual(expect.arrayContaining([template.mandate.processes, template.mandate.reports]));
+    const kit = JSON.parse(await read(join(ROOT, 'packages/extension-kit/package.json'))) as { files: string[] };
+    expect(kit.files).toContain('template-content');
+  });
+
+  it('PKG-1 PKG-7 the skill that writes a process is the procedure the kit ships, and the reviewing skill names every rule of the standards', async () => {
+    expect(await read(join(ROOT, '.claude/skills/write-process/SKILL.md'))).toContain('docs/conventions/write-process.md');
+    const rules = [...(await read(join(ROOT, 'docs/conventions/packages.md'))).matchAll(/^### (PKG-\d+) /gm)].map((m) => m[1]);
+    expect(rules).toEqual(['PKG-1', 'PKG-2', 'PKG-3', 'PKG-4', 'PKG-5', 'PKG-6', 'PKG-7', 'PKG-8']);
+    const review = await read(join(ROOT, '.claude/skills/review-package/SKILL.md'));
+    for (const rule of rules) expect(review, rule).toContain(`| ${String(rule)} |`);
+  });
+});

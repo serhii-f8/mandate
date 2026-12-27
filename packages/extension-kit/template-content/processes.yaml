@@ -1,0 +1,28 @@
+# One example to replace. A call names its operation through a slot; the installation binds the
+# slot to one of its connections. See docs/processes.md and docs/write-process.md.
+version: 1
+processes:
+  - id: example.close_when_empty
+    title: Close a milestone that has no open issue
+    description: >-
+      Closes one milestone of a repository or project, unless an issue on it is still open.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [scope, milestone, milestone_ids]
+      properties:
+        scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form." }
+        milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone, as issues name it.' }
+        # A milestone is a title where issues name it and an ID where the tracker closes it.
+        milestone_ids: { type: array, minItems: 1, maxItems: 1, items: { type: string, minLength: 1, maxLength: 64 }, description: 'The ID of the same milestone, as a list of one.' }
+    steps:
+      # The guard reads what the write depends on, in the same run (PKG-1).
+      - id: open
+        call: { slot: tracker, operation: issues.search }
+        args: { scope: { input: scope }, milestone: { input: milestone }, open: true, fields: [id] }
+      - id: close
+        call: { slot: tracker, operation: issues.close_milestone }
+        require:
+          - code: open_issues
+            require: [{ equals: [{ from: open, count: true }, { value: 0 }] }]
+        args: { scope: { input: scope }, ids: { input: milestone_ids }, changes: { open: false } }

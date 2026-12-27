@@ -1,0 +1,22 @@
+{
+  "name": "@example/my-package",
+  "version": "1.0.0",
+  "description": "A package of processes and reports for Mandate, without code.",
+  "license": "Apache-2.0",
+  "mandate": {
+    "sdk": "^1.5.0",
+    "processes": "processes.yaml",
+    "reports": "reports.yaml"
+  },
+  "files": [
+    "processes.yaml",
+    "reports.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "mandate-kit check ."
+  },
+  "devDependencies": {
+    "@mandate/extension-kit": "^1.6.0"
+  }
+}

@@ -5,6 +5,7 @@ export { contractRead, contractWrite, presetConnectionYaml, recordingsFreeOf, re
 export { profileOperationsOf, trackerProfileContract, trackerProfileFindings, type ProfileOperation, type ProfilePaging, type ProfileSource, type TrackerProfileFinding, type TrackerProfileInput, } from '../../testing/src/tracker-profile.js';
 export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
 export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
+export { loadBoundContent, type BoundContentResult } from './load-preset.js';
 export { EXTENSION_KIT_VERSION } from './version.js';
 
 // file: extension-kit/src/load-preset.d.ts
@@ -65,6 +66,24 @@ export type LoadPresetResult = {
 };
 export declare function presetDirectoryOf(packageDir: string): Promise<string>;
 export declare function loadPreset(input: LoadPresetInput): Promise<LoadPresetResult>;
+export type BoundContentResult = {
+    readonly ok: true;
+    readonly bound: readonly {
+        readonly slot: string;
+        readonly package: string;
+    }[];
+}
+ | {
+    readonly ok: false;
+    readonly usage: string;
+} | {
+    readonly ok: false;
+    readonly issues: readonly KitIssue[];
+};
+export declare function loadBoundContent(input: {
+    readonly packageDir: string;
+    readonly with: ReadonlyMap<string, string>;
+}): Promise<BoundContentResult>;
 
 // file: extension-kit/src/version.d.ts
 export declare const EXTENSION_KIT_VERSION = "1.6.0";

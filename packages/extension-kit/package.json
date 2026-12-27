@@ -16,7 +16,8 @@
   },
   "files": [
     "dist",
-    "template"
+    "template",
+    "template-content"
   ],
   "publishConfig": {
     "access": "public"

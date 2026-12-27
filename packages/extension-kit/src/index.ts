@@ -27,4 +27,6 @@ export {
 } from '../../testing/src/tracker-profile.js';
 export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
 export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
+// Its own line: the report is compared line by line, and a changed line reads as a removed one (NFR-18).
+export { loadBoundContent, type BoundContentResult } from './load-preset.js';
 export { EXTENSION_KIT_VERSION } from './version.js';

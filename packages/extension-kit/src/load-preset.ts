@@ -214,3 +214,94 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
     },
   };
 }
+
+export type BoundContentResult =
+  | { readonly ok: true; readonly bound: readonly { readonly slot: string; readonly package: string }[] }
+  /** `usage`: the binding itself cannot be made (an unknown slot, a slot left out, no package there). */
+  | { readonly ok: false; readonly usage: string }
+  | { readonly ok: false; readonly issues: readonly KitIssue[] };
+
+async function nameAndVersion(dir: string): Promise<{ name: string; version: string } | undefined> {
+  try {
+    const pkg: unknown = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+    if (typeof pkg !== 'object' || pkg === null) return undefined;
+    const name = 'name' in pkg ? pkg.name : undefined;
+    const version = 'version' in pkg ? pkg.version : undefined;
+    return typeof name === 'string' && name !== '' && typeof version === 'string' ? { name, version } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Loads a package of processes and reports with each of its slots bound to a preset (EXT-5), the
+ * way an installation binds it (EXT-4): the configuration loader over a generated configuration
+ * with one connection per slot. What it refuses is what the server would refuse: an operation the
+ * preset lacks, arguments its schema does not take, a list from a read without declared paging, a
+ * report source that is not a read. Every connection has an operation prefix of its own, so two
+ * slots may bind presets that give their operations the same IDs.
+ */
+export async function loadBoundContent(input: { readonly packageDir: string; readonly with: ReadonlyMap<string, string> }): Promise<BoundContentResult> {
+  const packageDir = resolve(input.packageDir);
+  const content = await nameAndVersion(packageDir);
+  if (content === undefined) return { ok: false, usage: `${packageDir} is not a package: no readable package.json with a name and a version` };
+  const contentDirs = await presetDirectoryOf(packageDir);
+  const resolved = await resolvePreset({ id: 'kit', package: content.name, version: content.version }, [contentDirs], undefined, { skipCode: true });
+  if (!resolved.ok) return { ok: false, issues: resolved.issues };
+  const slots = [...resolved.preset.content.slots].sort(byCodePoint);
+  for (const slot of input.with.keys()) {
+    if (!slots.includes(slot)) return { ok: false, usage: `${content.name} has no slot "${slot}"; its slots: ${slots.join(', ')}` };
+  }
+  for (const slot of slots) {
+    if (!input.with.has(slot)) return { ok: false, usage: `slot "${slot}" is not bound: give --with ${slot}=<preset dir>` };
+  }
+
+  const presetDirs = [contentDirs];
+  const presets: string[] = [];
+  const connections: string[] = [];
+  /** The ID an operation has on its generated connection → the ID the package names it by. */
+  const named = new Map<string, string>();
+  const bound: { slot: string; package: string }[] = [];
+  for (const [index, slot] of slots.entries()) {
+    // Checked above: every slot has a directory.
+    const dir = resolve(input.with.get(slot) ?? '');
+    const preset = await nameAndVersion(dir);
+    if (preset === undefined) return { ok: false, usage: `${dir} is not a preset package: no readable package.json with a name and a version` };
+    presetDirs.push(await presetDirectoryOf(dir));
+    presets.push(`  - { id: with${String(index)}, package: '${preset.name}', version: '${preset.version}' }`);
+    connections.push(
+      `  - { id: ${slot}, adapter: openapi, base_url: 'https://kit.example.test', credential_ref: ${slot}-token, preset: with${String(index)}, operation_prefix: with${String(index)}, allow_private_network: true }`,
+    );
+    bound.push({ slot, package: preset.name });
+    const own = await resolvePreset({ id: `with${String(index)}`, package: preset.name, version: preset.version }, [presetDirs.at(-1) ?? ''], undefined, { skipCode: true });
+    if (own.ok) for (const { id } of own.preset.operations) named.set(`with${String(index)}.${id.slice(id.indexOf('.') + 1)}`, id);
+  }
+  // The prefix is this function's own device: a finding names the operation as the package does.
+  const plain = (message: string): string => message.replace(/\bwith\d+\.[a-z0-9_.]+/g, (id) => named.get(id) ?? id);
+  const text = [
+    'version: 1',
+    'presets:',
+    ...presets,
+    `  - { id: kit, package: '${content.name}', version: '${content.version}', bind: { ${slots.map((slot) => `${slot}: ${slot}`).join(', ')} } }`,
+    'connections:',
+    ...connections,
+    '',
+  ].join('\n');
+  const result = await loadConfigurationSources([{ file: 'config.yaml', text }], { resolver: createOpenApiAdapter().resolver, presetDirs });
+  if (result.ok) return { ok: true, bound };
+  // One call of an operation the preset lacks is refused twice by the loader, once without the
+  // slot; the line that names the slot is the one an author can act on.
+  const slotted = new Set(result.issues.filter((issue) => issue.message.includes('which slot "')).map((issue) => `${issue.file} ${issue.path}`));
+  return {
+    ok: false,
+    issues: result.issues
+      .filter((issue) => !(issue.message === 'names an operation that is not defined' && slotted.has(`${issue.file} ${issue.path}`)))
+      .map((issue) => ({
+        file: issue.file,
+        path: issue.path,
+        message: plain(issue.message),
+        ...(issue.line === undefined ? {} : { line: issue.line }),
+        ...(issue.column === undefined ? {} : { column: issue.column }),
+      })),
+  };
+}

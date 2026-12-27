@@ -1,0 +1,31 @@
+# One example to replace. See docs/reports.md.
+version: 1
+reports:
+  - id: example.milestone
+    title: Issues of a milestone
+    description: >-
+      The issues of one milestone: how many are open and how many closed, counted over one read
+      of the milestone's issues.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [scope, milestone]
+      properties:
+        scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form." }
+        milestone: { type: string, minLength: 1, maxLength: 200, description: 'The title of the milestone.' }
+    sources:
+      - id: issues
+        call: { slot: tracker, operation: issues.search }
+        args: { scope: { input: scope }, milestone: { input: milestone }, fields: [id, open] }
+        max_records: 2000
+    blocks:
+      - stat:
+          title: Open issues of the milestone
+          source: issues
+          count: true
+          where: [{ equals: [{ record: open }, { value: true }] }]
+      - stat:
+          title: Closed issues of the milestone
+          source: issues
+          count: true
+          where: [{ equals: [{ record: open }, { value: false }] }]

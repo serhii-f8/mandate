@@ -11,12 +11,33 @@ import { join, normalize, sep } from 'node:path';
 import { bindPackagedContent, packageIntegrity, pathToString, resolvePreset } from '@mandate/config';
 import { parse } from 'yaml';
 import { schemaFindings } from '../../../tooling/extension-kit/check-lib.mjs';
-import { loadPreset, presetDirectoryOf } from './load-preset.js';
+import { loadBoundContent, loadPreset, presetDirectoryOf } from './load-preset.js';
 
 export interface CheckDeps {
   readonly out: (line: string) => void;
   /** Runs a script of the package in its directory and answers its exit status. */
   readonly run: (script: string) => number | Promise<number>;
+  /**
+   * For a package of processes and reports only: the directory of the preset each slot is bound
+   * to. Given, the calls are checked against those presets as an installation's loader checks them.
+   */
+  readonly with?: ReadonlyMap<string, string>;
+}
+
+/** The arguments of `mandate-kit check`: `[<dir>] [--with <slot>=<preset dir>]...`; undefined for anything else. */
+export function parseCheckArgs(args: readonly string[]): { dir: string; with: Map<string, string> } | undefined {
+  let dir: string | undefined;
+  const bound = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? '';
+    if (arg === '--with') {
+      const pair = /^([a-z][a-z0-9_-]*)=(.+)$/.exec(args[++i] ?? '');
+      if (pair?.[1] === undefined || pair[2] === undefined || bound.has(pair[1])) return undefined;
+      bound.set(pair[1], pair[2]);
+    } else if (arg.startsWith('--') || dir !== undefined) return undefined;
+    else dir = arg;
+  }
+  return { dir: dir ?? '.', with: bound };
 }
 
 const SCRIPTS = ['typecheck', 'lint', 'test'] as const;
@@ -58,6 +79,23 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
   } catch {
     out(`${dir} is not a preset package: no readable package.json`);
     return 2;
+  }
+  if (deps.with !== undefined) {
+    // Said before any step: a binding that cannot be made is a mistake of the command, not a finding.
+    const m = isRecord(pkg) && isRecord(pkg.mandate) ? pkg.mandate : {};
+    let hasPreset = typeof m.preset === 'string';
+    if (!hasPreset) {
+      try {
+        await readFile(join(dir, 'preset.yaml'), 'utf8');
+        hasPreset = true;
+      } catch {
+        hasPreset = false;
+      }
+    }
+    if (hasPreset || (typeof m.processes !== 'string' && typeof m.reports !== 'string')) {
+      out('--with is for a package of processes and reports only');
+      return 2;
+    }
   }
   // An object, so that the steps below see what `report` recorded.
   const state = { failed: false };
@@ -130,6 +168,19 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
       content = resolved.preset.content;
     }
     report('load', issues);
+    if (!state.failed && content !== undefined && content.slots.length > 0) {
+      if (deps.with === undefined) {
+        out(`skipped bound: whether each call names an operation of its slot and fits its arguments; give ${content.slots.map((slot) => `--with ${slot}=<preset dir>`).join(' ')}`);
+      } else {
+        const bound = await loadBoundContent({ packageDir: dir, with: deps.with });
+        if ('usage' in bound) {
+          out(bound.usage);
+          return 2;
+        }
+        if (bound.ok) out(`ok bound (${bound.bound.map((b) => `${b.slot}=${b.package}`).join(', ')})`);
+        else report('bound', bound.issues.map(located));
+      }
+    }
   } else {
     const loaded = await loadPreset({ presetDir: dir, baseUrl: 'https://kit.example.test' });
     report('load', loaded.ok ? [] : loaded.issues.map(located));
@@ -154,7 +205,13 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
 
   const scripts = isRecord(pkg) && isRecord(pkg.scripts) ? pkg.scripts : {};
   for (const script of SCRIPTS) {
-    if (typeof scripts[script] !== 'string') continue;
+    const command = scripts[script];
+    if (typeof command !== 'string') continue;
+    if (/\bmandate-kit(\.cmd)?\s+check\b/.test(command)) {
+      // A package whose test is the check itself, as a package without code has: it would start this check again.
+      out(`skipped ${script}: the script runs mandate-kit check`);
+      continue;
+    }
     if ((await deps.run(script)) === 0) out(`ok ${script}`);
     else {
       state.failed = true;

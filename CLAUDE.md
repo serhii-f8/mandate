@@ -31,6 +31,7 @@ MCP endpoint per single-tenant installation.
 | Configuration keys and environment variables | [docs/guide/configuration.md](docs/guide/configuration.md) |
 | Rules for workflow code | [docs/conventions/temporal-workflows.md](docs/conventions/temporal-workflows.md) |
 | Rules for presets | [docs/conventions/presets.md](docs/conventions/presets.md) |
+| Rules for packages of processes and reports; how to write one | [docs/conventions/packages.md](docs/conventions/packages.md), [docs/conventions/write-process.md](docs/conventions/write-process.md) |
 | Declaring and running a process | [docs/guide/processes.md](docs/guide/processes.md) |
 | Declaring a report | [docs/guide/reports.md](docs/guide/reports.md) |
 | Installing, pinning and writing an extension package | [docs/guide/extension-packages.md](docs/guide/extension-packages.md) |

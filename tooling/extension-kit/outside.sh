@@ -9,6 +9,9 @@
 #   init              `mandate-kit init` writes a new package there;
 #   check-accepts     its dependencies install, and `mandate-kit check` accepts it: the manifest, the
 #                     schemas, the load through the bundled loader, then its own typecheck and tests;
+#   content           `mandate-kit init --content` writes a package of a process and a report; the check
+#                     accepts its form and says what it skipped, and bound to a preset that lacks the
+#                     operations it calls (`--with`) it is refused by the bundled loader;
 #   check-refuses     an input schema left open is refused, and the package's scripts are not run.
 # Nothing is published: the tarballs stay in a temporary directory that is removed on exit.
 # Needs: node, npm, pnpm, network access to the npm registry for third-party packages, and `pnpm build`.
@@ -81,6 +84,23 @@ if npx --no-install mandate-kit check . >"$WORK/check.log" 2>&1 && grep -q '^pre
   pass check-accepts "$(grep -E '^(ok|integrity|code)' "$WORK/check.log" | tr '\n' ';' | cut -c1-300) installed platform packages: $platform"
 else
   fail check-accepts "installed platform packages: $platform"; tail -40 "$WORK/check.log"
+fi
+
+# ---- content ---------------------------------------------------------------------------------------
+CONTENT="$WORK/acme-release"
+status=0
+npx --no-install mandate-kit init --content "$CONTENT" --name @acme/release >"$WORK/content-init.log" 2>&1 || status=$?
+unbound=0
+npx --no-install mandate-kit check "$CONTENT" >"$WORK/content.log" 2>&1 || unbound=$?
+bound=0
+# The notes preset of the step above has no `issues.search`: the binding must be refused, by name.
+npx --no-install mandate-kit check "$CONTENT" --with tracker="$EXT" >"$WORK/content-bound.log" 2>&1 || bound=$?
+if [[ "$status" == 0 && "$unbound" == 0 && "$bound" == 1 && -f "$CONTENT/docs/write-process.md" && -f "$CONTENT/docs/packages.md" ]] \
+  && grep -q '^skipped bound: .*--with tracker=<preset dir>$' "$WORK/content.log" && grep -q '^preset check: PASS$' "$WORK/content.log" \
+  && grep -q '^FAIL bound: .*issues.search is not an operation of connection tracker, which slot "tracker" is bound to$' "$WORK/content-bound.log"; then
+  pass content "unbound: PASS with the skipped check named; bound to @acme/notes: $(grep -c '^FAIL bound' "$WORK/content-bound.log") findings, first: $(grep '^FAIL bound' "$WORK/content-bound.log" | head -1 | cut -c1-160)"
+else
+  fail content "init $status, unbound $unbound, bound $bound"; tail -12 "$WORK/content.log" "$WORK/content-bound.log"
 fi
 
 # ---- check-refuses ---------------------------------------------------------------------------------
