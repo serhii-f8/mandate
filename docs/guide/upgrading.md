@@ -143,6 +143,13 @@ starter has the role. `list_process_runs` is a new built-in tool; an operation, 
 of yours with that name keeps it, the loader warns, and the built-in tool is not offered until it
 is renamed.
 
+A requirement that compares a list with a value (`equals` or `in` over `{ from: …, items: … }` or
+`{ from: …, targets: written }`) never held and still loads; the loader now warns about it. To ask
+whether a value is among the items of a list read, use `in` with `of`
+([configuration reference](configuration.md#processes)). A packaged process can now be scheduled:
+the `presets` entry that installs the package takes `triggers`
+([Schedule a packaged process](extension-packages.md#schedule-a-packaged-process)).
+
 A process read whose upstream answers the same page twice now stops the run `read_failed`
 (`paging_ignored`) at the second page; it used to read to the 5000-record limit. A page size
 larger than the operation's `response.max_items` loads with a warning.

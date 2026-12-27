@@ -211,7 +211,10 @@ Each file holds `version: 1` and one list, in the format of the configuration's
   declares the schedule on its `presets` entry (see [Schedule a packaged process](#schedule-a-packaged-process)).
 
 A file holds at most 50 processes or reports. A package may hold these files and nothing else; it
-then needs no preset file and no contract test. `examples/packages/issue-triage` is such a package.
+then needs no preset file and no contract test. `examples/packages/issue-triage` is such a package,
+with one slot. `examples/packages/release` has two, for a release that lives in a code tracker and a
+planning tracker: it was written from a five-sentence requirement with the kit and the procedure
+alone, and its README ends with what the format could not say.
 
 Start one with `npx @mandate/extension-kit init --content my-package --name @acme/release`. It
 writes a process, a report, the package standards (`docs/packages.md`, rules `PKG-1` to
