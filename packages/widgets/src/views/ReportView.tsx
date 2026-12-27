@@ -87,6 +87,24 @@ function Block({ block, index }: { block: ReportBlockModel; index: number }): Re
   );
 }
 
+interface Group {
+  stats: boolean;
+  /** The position of the group's first block in the report. */
+  first: number;
+  blocks: ReportBlockModel[];
+}
+
+/** Numbers that follow each other form one row; every other block stands alone. The order is kept. */
+function groups(blocks: readonly ReportBlockModel[]): Group[] {
+  const out: Group[] = [];
+  blocks.forEach((block, index) => {
+    const last = out[out.length - 1];
+    if (block.kind === 'stat' && last?.stats === true) last.blocks.push(block);
+    else out.push({ stats: block.kind === 'stat', first: index, blocks: [block] });
+  });
+  return out;
+}
+
 /**
  * A computed report (UI-9, RPT-6): numbers, bars and tables, in the widget and on the page. It
  * shows what the server computed and decides nothing. Every value is text (SEC-5).
@@ -96,9 +114,17 @@ export function ReportView({ report }: { report: ReportViewModel }): ReactElemen
     <section className="view report">
       <h2>{report.title}</h2>
       {report.complete ? null : <Notice kind="info">Incomplete: at least one part is computed over the first records only.</Notice>}
-      {report.blocks.map((block, index) => (
-        <Block key={index} block={block} index={index} />
-      ))}
+      {groups(report.blocks).map((group) =>
+        group.stats ? (
+          <div key={group.first} className="report-stats">
+            {group.blocks.map((block, i) => (
+              <Block key={group.first + i} block={block} index={group.first + i} />
+            ))}
+          </div>
+        ) : (
+          group.blocks.map((block, i) => <Block key={group.first + i} block={block} index={group.first + i} />)
+        ),
+      )}
     </section>
   );
 }

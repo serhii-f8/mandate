@@ -403,9 +403,8 @@ body {
   letter-spacing: -0.015em;
 }
 
-/* Approval queue: requester and expiry are machine values. */
-.page-approvals table td:nth-child(3),
-.page-approvals table td:nth-child(6) {
+/* Approval queue: the requester is a machine value. */
+.page-approvals table td:nth-child(3) {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   white-space: nowrap;
@@ -414,41 +413,282 @@ body {
   white-space: nowrap;
 }
 
-/* UI-8: the page of a process run. */
-.run-meta {
-  color: var(--color-text-secondary, #6b7280);
+/* UI-10: who is signed in, at the far end of the masthead. */
+.masthead .who {
+  margin: 0 0 0 auto;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
 }
-.run-steps {
-  list-style: none;
-  padding: 0;
-}
-.run-steps li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: baseline;
-  padding: 0.5rem 0;
-  border-top: 1px solid var(--color-border, #e5e7eb);
-}
-.run-steps li > span:first-child {
-  min-width: 1.5rem;
-  color: var(--color-text-secondary, #6b7280);
+.masthead .who::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--seal);
 }
 
-/* The form of a report's input: one field per line, the label above it. */
+/* Something went wrong, or there is nothing: said in a marked line, not in bare text. */
+.page [role='alert'] {
+  max-width: 44rem;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border-primary);
+  border-left: 3px solid currentColor;
+  border-radius: 4px;
+  background: var(--color-background-primary);
+}
+.page .empty {
+  max-width: 44rem;
+  padding: 20px 24px;
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border-primary);
+  border-radius: 6px;
+}
+.page time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/*
+ * UI-8: the page of a process run, as a route slip. The steps hang on one line; the mark of a step
+ * says where it stands (done, here now, stopped, skipped, not reached) and the words say it again.
+ */
+.mandate .run-meta {
+  margin: -12px 0 20px;
+  color: var(--color-text-secondary);
+}
+.run-sheet {
+  max-width: 52rem;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-background-primary);
+}
+.run-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  padding: 16px 24px;
+  border-top: 4px solid var(--color-text-secondary);
+  border-bottom: 1px solid var(--color-border-primary);
+  border-radius: 6px 6px 0 0;
+  background: var(--color-background-secondary);
+}
+.run-state[data-status='running'] {
+  border-top-color: var(--waiting);
+}
+.run-state[data-status='completed'] {
+  border-top-color: var(--seal);
+}
+.run-state[data-status='stopped'] {
+  border-top-color: var(--color-text-danger);
+}
+.mandate .run-state p {
+  margin: 0;
+}
+.run-status {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.mandate .run-state .run-count {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.run-steps {
+  margin: 0;
+  padding: 20px 24px 12px;
+  list-style: none;
+}
+.run-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 0 16px;
+  padding-bottom: 20px;
+}
+/* The line from one step to the next. */
+.run-steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: 13px;
+  width: 2px;
+  background: var(--color-border-primary);
+}
+.run-steps li[data-state='done']:not(:last-child)::before,
+.run-steps li[data-state='skipped']:not(:last-child)::before {
+  background: var(--seal);
+}
+.run-step-number {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  border: 2px solid var(--color-border-primary);
+  border-radius: 50%;
+  background: var(--color-background-primary);
+}
+.run-steps li[data-state='done'] .run-step-number {
+  color: var(--on-seal);
+  border-color: var(--seal);
+  background: var(--seal);
+}
+.run-steps li[data-state='skipped'] .run-step-number {
+  color: var(--seal);
+  border-color: var(--seal);
+  border-style: dashed;
+}
+.run-steps li[data-state='current'] .run-step-number {
+  color: var(--waiting);
+  border-color: var(--waiting);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--waiting) 18%, transparent);
+}
+.run-steps li[data-state='stopped'] .run-step-number {
+  color: var(--color-background-primary);
+  border-color: var(--color-text-danger);
+  background: var(--color-text-danger);
+}
+.run-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 28px;
+  padding-top: 2px;
+}
+.run-step code {
+  color: var(--color-text-secondary);
+}
+.run-step-status {
+  margin-left: auto;
+}
+.run-steps li[data-state='pending'] .run-step {
+  color: var(--color-text-secondary);
+}
+.run-steps li[data-state='pending'] strong {
+  font-weight: 500;
+}
+.run-steps li[data-state='current'] .run-step-status {
+  color: var(--waiting);
+  font-weight: 600;
+}
+.run-steps li[data-state='stopped'] .run-step-status,
+.mandate .run-step code.run-step-code {
+  color: var(--color-text-danger);
+}
+.run-steps li[data-state='stopped'] .run-step-status {
+  font-weight: 600;
+}
+
+/* UI-9: a report. The form of its input sits on its own sheet; the computed report on another. */
+.page-report > p,
+.page-reports > p {
+  max-width: 44rem;
+}
 .report-form {
   display: grid;
-  gap: 12px;
-  max-width: 32rem;
-  margin: 16px 0;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  align-items: end;
+  gap: 14px 20px;
+  max-width: 52rem;
+  margin: 20px 0;
+  padding: 20px 24px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-background-primary);
 }
-.report-form label {
-  display: grid;
+.mandate .report-form label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: 4px;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.mandate .report-form label:has(input[type='checkbox']) {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.mandate .report-form label:has(textarea) {
+  grid-column: 1 / -1;
+}
+.report-form input,
+.report-form select,
+.report-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+.report-form input:not([type='checkbox']),
+.report-form select {
+  height: 2.25rem;
 }
 .report-form input[type='checkbox'] {
-  justify-self: start;
+  width: 16px;
+  margin: 0;
 }
-.report-form button {
+.mandate .report-form button {
+  grid-column: 1 / -1;
   justify-self: start;
+  padding: 8px 18px;
+  font-weight: 600;
+  color: var(--on-seal);
+  border-color: var(--seal);
+  background: var(--seal);
+}
+.mandate .report-form button:hover:not(:disabled) {
+  border-color: var(--seal-strong);
+  background: var(--seal-strong);
+}
+.page-report .view.report {
+  margin-top: 20px;
+  padding: 24px 32px 28px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-background-primary);
+}
+/* The page already carries the title as its heading. */
+.page-report .view.report > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.page-report .view.report > h2 + .report-stats,
+.page-report .view.report > h2 + .report-block {
+  margin-top: 0;
+}
+
+@media (max-width: 40rem) {
+  .run-state,
+  .run-steps,
+  .report-form,
+  .page-report .view.report {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .run-step-status {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .mandate .run-state .run-count {
+    margin-left: 0;
+  }
 }

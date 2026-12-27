@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProcessRunPage, STOP_CODE_TEXT } from './ProcessRunPage.js';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const ID = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
@@ -45,6 +46,36 @@ describe('UI-8 the page of a process run', () => {
     expect(screen.getByText('release.close')).toBeTruthy();
     const steps = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(steps).toEqual(['1found issues.search Read', '2rename issues.update Waiting for its change-set pending_approval', '3after issues.comment Not reached']);
+  });
+
+  it('UI-8 marks where each step stands and the step the run stands at', async () => {
+    stub(200, { ...run, steps: [...run.steps.slice(0, 2), { id: 'none', operation: 'issues.close', status: 'skipped_empty' }, { id: 'broke', operation: 'issues.comment', status: 'stopped' }, run.steps[2]] });
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((li) => li.getAttribute('data-state'))).toEqual(['done', 'current', 'skipped', 'stopped', 'pending']);
+    expect(items.map((li) => li.getAttribute('aria-current'))).toEqual([null, 'step', null, null, null]);
+  });
+
+  it('UI-8 a run that is running is read again, and a finished one is not', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const urls = stub(200, run);
+    render(<ProcessRunPage id={ID} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(urls).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(urls).toHaveLength(2);
+    cleanup();
+    const finished = stub(200, { ...run, status: 'completed' });
+    render(<ProcessRunPage id={ID} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(finished).toHaveLength(1);
   });
 
   it('UI-8 a write step links to its change-set only when the server marked it visible', async () => {

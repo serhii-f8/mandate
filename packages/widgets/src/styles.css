@@ -409,37 +409,102 @@
   margin: 0.25rem 0;
 }
 
-/* Reports: a number, bars and tables; a note under a part says what it leaves out. */
-.mandate .report-block {
-  margin: 16px 0;
+/*
+ * Reports: numbers in one ruled row, bars and tables; a note under a part says what it leaves out.
+ */
+/* A block's section and the element inside it share a class name (report-stat, report-bars): the rules below name the element. */
+.mandate .report-block > h3 {
+  margin-bottom: 8px;
 }
-.mandate .report-stat {
-  font-size: 2em;
+.mandate .report-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 16px 0;
+  margin: 20px 0 0;
+}
+.mandate .report > .report-stats + .report-stats {
+  margin-top: 24px;
+}
+.mandate .report-stats > section.report-block {
+  margin: 0;
+  padding: 0 20px;
+  border-top: 0;
+  border-left: 1px solid var(--color-border-primary, light-dark(#d9d9d9, #3a3a3a));
+}
+.mandate .report-stats > section.report-block > h3 {
+  margin: 0;
+  font-size: 0.875em;
   font-weight: 600;
-  margin: 4px 0;
+  color: var(--color-text-secondary, light-dark(#555555, #b0b0b0));
+}
+.mandate p.report-stat {
+  margin: 2px 0 0;
+  font-size: 2.25em;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 .mandate .report-note {
   color: var(--color-text-secondary, light-dark(#555555, #b0b0b0));
-  font-size: 0.9em;
-  margin: 4px 0;
+  font-size: 0.875em;
+  margin: 6px 0 0;
 }
-.mandate .report-bars {
+.mandate ul.report-bars {
   list-style: none;
   padding: 0;
-  margin: 4px 0;
+  margin: 0;
   display: grid;
   grid-template-columns: minmax(80px, max-content) 1fr max-content;
-  gap: 4px 12px;
+  gap: 8px 14px;
   align-items: center;
+  max-width: 44rem;
 }
-.mandate .report-bars li {
+.mandate ul.report-bars li {
   display: contents;
+}
+.mandate .report-bar-label {
+  overflow-wrap: anywhere;
 }
 .mandate .report-bars meter {
   width: 100%;
-  height: 12px;
+  height: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--color-background-secondary, color-mix(in srgb, currentColor 10%, transparent));
+}
+.mandate .report-bars meter::-webkit-meter-bar {
+  height: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--color-background-secondary, color-mix(in srgb, currentColor 10%, transparent));
+}
+.mandate .report-bars meter::-webkit-meter-optimum-value {
+  border-radius: 2px;
+  background: var(--color-text-success, light-dark(#1a7f37, #4ac26b));
+}
+.mandate .report-bars meter::-moz-meter-bar {
+  border-radius: 2px;
+  background: var(--color-text-success, light-dark(#1a7f37, #4ac26b));
 }
 .mandate .report-bar-value {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+.mandate .report-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.925em;
+  font-variant-numeric: tabular-nums;
+}
+.mandate .report-table th,
+.mandate .report-table td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border-primary, light-dark(#d9d9d9, #3a3a3a));
+}
+.mandate .report-table th {
+  font-weight: 600;
+  color: var(--color-text-secondary, light-dark(#555555, #b0b0b0));
 }

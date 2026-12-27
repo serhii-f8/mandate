@@ -79,3 +79,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0081](0081-waits-and-schedule-triggers.md) | Waits and schedule triggers for processes | 2026-12-27 |
 | [0082](0082-reports.md) | Reports: declared read-only views computed as the viewer | 2026-12-27 |
 | [0083](0083-extension-packages.md) | Extension packages: pinned content, packaged processes and reports, a kit outside the repository | 2026-12-27 |
+| [0084](0084-trusted-page-frame-and-live-run-page.md) | Trusted pages: one frame that names the user, and a run page that follows the run | 2026-12-27 |

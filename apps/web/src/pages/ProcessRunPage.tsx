@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { StatusBadge } from '@mandate/widgets';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { formatDateTime, StatusBadge, usePolling } from '@mandate/widgets';
 import { createApi, NotFound, toLogin, Unauthenticated, type ProcessRunDetail } from '../api.js';
 import { changesetPath, processRunPath } from '../routes.js';
 
@@ -46,10 +46,23 @@ function statusLine(run: ProcessRunDetail): string {
   return run.stopCode === undefined ? 'Stopped' : `Stopped: ${STOP_CODE_TEXT[run.stopCode] ?? run.stopCode}`;
 }
 
+/** Where a step stands, for the mark beside it: the words stay in `stepText`. */
+const STEP_STATE: Readonly<Record<string, string>> = {
+  pending: 'pending',
+  read_done: 'done',
+  completed: 'done',
+  skipped_empty: 'skipped',
+  waiting: 'current',
+  stopped: 'stopped',
+};
+
+const DONE = new Set(['read_done', 'completed', 'skipped_empty']);
+
 /**
  * Container of `/app/processes/:id` (UI-8): where a run stands. Read-only: the steps in order, each
  * with its operation and status, and a link to the change-set of a write step when the server said
- * the viewer may open it. Nothing a step read and no input is in the answer (SEC-3).
+ * the viewer may open it. Nothing a step read and no input is in the answer (SEC-3). While the run
+ * is running the page reads it again on the schedule of the other live views.
  */
 export function ProcessRunPage({ id }: { id: string }): ReactElement {
   const api = useMemo(() => createApi(), []);
@@ -71,15 +84,32 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
     };
   }, [api, id]);
 
+  // A refresh that fails keeps what the page shows: the next one may succeed, and a lost session
+  // starts the login like the first read does.
+  const refresh = useCallback(
+    () =>
+      api.processRun(id).then(
+        (run) => {
+          setState({ kind: 'ready', run });
+        },
+        (error: unknown) => {
+          if (error instanceof Unauthenticated) void toLogin(processRunPath(id), false);
+        },
+      ),
+    [api, id],
+  );
+  const polling = usePolling(state.kind === 'ready' && state.run.status === 'running', refresh);
+
   if (state.kind === 'loading') return <p>Loading…</p>;
   if (state.kind === 'not_found') return <p>Process run not found.</p>;
   if (state.kind === 'error') return <p role="alert">The page could not be loaded.</p>;
   const { run } = state;
+  const done = run.steps.filter((step) => DONE.has(step.status)).length;
   return (
     <>
       <h1>{run.title}</h1>
       <p className="run-meta">
-        <code>{run.processId}</code> · started {new Date(run.startedAt).toLocaleString()}
+        <code>{run.processId}</code> · started <time dateTime={run.startedAt}>{formatDateTime(run.startedAt)}</time>
         {run.trigger === undefined ? null : (
           <span>
             {' '}
@@ -87,33 +117,48 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
           </span>
         )}
       </p>
-      <p className={`run-status run-status-${run.status}`}>{statusLine(run)}</p>
-      <ol className="run-steps">
-        {run.steps.map((step, i) => (
-          <li key={step.id}>
-            <span>{String(i + 1)}</span>
-            <strong>{step.id}</strong> {step.operation === '' ? null : <code>{step.operation}</code>} <span>{stepText(step)}</span>
-            {step.code === undefined ? null : (
-              <>
-                {' '}
-                <code>{step.code}</code>
-              </>
-            )}
-            {step.changeset === undefined ? null : (
-              <>
-                {' '}
-                {step.changeset.visible ? (
-                  <a href={changesetPath(step.changeset.id)}>
-                    <StatusBadge status={step.changeset.status} />
-                  </a>
-                ) : (
-                  <StatusBadge status={step.changeset.status} />
-                )}
-              </>
-            )}
-          </li>
-        ))}
-      </ol>
+      <div className="run-sheet">
+        <div className="run-state" data-status={run.status}>
+          <p className={`run-status run-status-${run.status}`}>{statusLine(run)}</p>
+          <p className="run-count">{`${String(done)} of ${String(run.steps.length)} steps done`}</p>
+          {run.status === 'running' && polling.stopped ? (
+            <button type="button" onClick={polling.restart}>
+              Check again
+            </button>
+          ) : null}
+        </div>
+        <ol className="run-steps">
+          {run.steps.map((step, i) => {
+            const state = STEP_STATE[step.status] ?? 'pending';
+            return (
+              <li key={step.id} data-state={state} {...(state === 'current' ? { 'aria-current': 'step' as const } : {})}>
+                <span className="run-step-number">{String(i + 1)}</span>
+                <div className="run-step">
+                  <strong>{step.id}</strong> {step.operation === '' ? null : <code>{step.operation}</code>} <span className="run-step-status">{stepText(step)}</span>
+                  {step.code === undefined ? null : (
+                    <>
+                      {' '}
+                      <code className="run-step-code">{step.code}</code>
+                    </>
+                  )}
+                  {step.changeset === undefined ? null : (
+                    <>
+                      {' '}
+                      {step.changeset.visible ? (
+                        <a href={changesetPath(step.changeset.id)}>
+                          <StatusBadge status={step.changeset.status} />
+                        </a>
+                      ) : (
+                        <StatusBadge status={step.changeset.status} />
+                      )}
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
     </>
   );
 }

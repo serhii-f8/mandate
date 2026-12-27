@@ -34,6 +34,16 @@ describe('ReportView', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(3);
   });
 
+  it('UI-9 numbers that follow each other stand together in one row; a lone number stands alone', () => {
+    const stat = (title: string): ReportViewModel['blocks'][number] => ({ kind: 'stat', title, value: 1, complete: true });
+    const bars: ReportViewModel['blocks'][number] = { kind: 'bars', title: 'By state', complete: true, bars: [] };
+    const { container } = render(<ReportView report={report({ blocks: [stat('A'), stat('B'), stat('C'), bars, stat('D')] })} />);
+    const rows = [...container.querySelectorAll('.report-stats')];
+    expect(rows.map((row) => [...row.querySelectorAll('h3')].map((h) => h.textContent))).toEqual([['A', 'B', 'C'], ['D']]);
+    // The order of the report is the order on the page.
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['A', 'B', 'C', 'By state', 'D']);
+  });
+
   it('UI-9 SEC-5 upstream text is shown as text, never as markup', () => {
     const { container } = render(<ReportView report={report({ blocks: [{ kind: 'bars', title: HOSTILE, complete: true, bars: [{ label: HOSTILE, value: 1 }] }, ...report().blocks] })} />);
     expect(container.querySelector('img')).toBeNull();

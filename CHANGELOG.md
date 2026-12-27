@@ -27,10 +27,13 @@ All notable changes are recorded here. The project follows [semantic versioning]
 - A preset package may carry processes and reports (`mandate.processes`, `mandate.reports`) that call through slots; the `presets` entry binds each slot to a connection (`bind`) and may prefix the IDs (`id_prefix`). A package may hold processes and reports only. A package grants nothing (EXT-4).
 - `@mandate/extension-kit` 1.5.0: a preset can be written, tested and accepted outside this repository with the kit and `@mandate/connector-sdk` installed. The kit offers `loadPreset`, the contract-test helpers and the command `mandate-kit` (`init`, `check`); its interface has a committed report under the semver gate. `@mandate/connector-sdk` is no longer private. A manually started workflow prepares both for publication; nothing is published yet (EXT-5, EXT-6).
 - A guide to extension packages, `docs/guide/extension-packages.md`, the example package `examples/packages/issue-triage`, `tooling/extension-kit/outside.sh` (the proof outside the repository, run in CI) and `scripts/acceptance/packages.sh`.
+- Every trusted page names the signed-in user in its header and links the audit page for a session that may view it (UI-10, ADR 0084).
+- The page of a process run marks where each step stands, counts the steps done and follows a running run without a reload (UI-8).
 - Preset `@mandate/gitea-issues` 1.1.0: `issues.search` declares how it pages (`paging`), so a process step may take its items or their count. The preset now declares `mandate.sdk: ^1.5.0`.
 
 ### Changed
 
+- A report shows numbers that follow each other in one row, at the intended size (they were drawn at twice it), and its bars in the colours of the page or the host. The approval queue shows a change-set's expiry as a date and time instead of the raw timestamp (UI-9, UI-10).
 - A preset written for a connector SDK this platform does not provide is refused with `preset_sdk_incompatible` even when its manifest holds keys this platform does not know; before, the unknown key was reported instead (EXT-1).
 - A change-set that is a step of a process run tells the run when its execution finished, behind the workflow patch `changeset-workflow-process-notify-20261226`. A change-set outside a run records nothing new.
 - The authorization of an operation call, the opening of a change-set and the calculation of what a submission needs moved from `apps/api` to `packages/upstream`, so the worker can use the same code. A tool call behaves as before (ADR 0079).

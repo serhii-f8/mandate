@@ -11,6 +11,7 @@ import { IndexPage } from './pages/IndexPage.js';
 import { ProcessRunPage } from './pages/ProcessRunPage.js';
 import { ReportPage } from './pages/ReportPage.js';
 import { ReportsPage } from './pages/ReportsPage.js';
+import { Masthead } from './Masthead.js';
 import { route, type Route } from './routes.js';
 import '@fontsource-variable/public-sans/wght.css';
 import '@mandate/widgets/styles.css';
@@ -43,31 +44,23 @@ function Page({ r }: { r: Route }): ReactElement {
     case 'report':
       return <ReportPage id={r.id} />;
     case 'not_found':
-      return <p>Page not found.</p>;
+      return (
+        <>
+          <h1>Page not found</h1>
+          <p>
+            This address is not a page. <a href="/app/">Go to the start page</a>.
+          </p>
+        </>
+      );
   }
 }
 
-/** The frame of every page: the product name back to `/app`, then the page itself (UI-2). */
+/** The frame of every page (UI-10), then the page itself (UI-2). */
 function Shell(): ReactElement {
   const r = route(window.location.pathname);
   return (
     <>
-      <header className="masthead">
-        <a className="brand" href="/app/">
-          Mandate
-        </a>
-        <nav aria-label="Pages">
-          <a href="/app/approvals" {...(r.kind === 'approvals' ? { 'aria-current': 'page' as const } : {})}>
-            Approvals
-          </a>
-          <a href="/app/reports" {...(r.kind === 'reports' || r.kind === 'report' ? { 'aria-current': 'page' as const } : {})}>
-            Reports
-          </a>
-          <a href="/app/credentials" {...(r.kind === 'credentials' ? { 'aria-current': 'page' as const } : {})}>
-            Credentials
-          </a>
-        </nav>
-      </header>
+      <Masthead current={r.kind} />
       <div className={`page page-${r.kind}`}>
         <Page r={r} />
       </div>
