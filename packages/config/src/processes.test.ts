@@ -135,6 +135,19 @@ describe('PRC-1 loading processes', () => {
     expect(result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n')).toContain('operations[0].paging.page_size_arg: is not an argument of the operation');
   });
 
+  it('PRC-5 CFG-2 a page larger than an answer of the operation may be loads with a warning; a page of exactly that size does not', async () => {
+    const warnings = async (yaml: string) => {
+      const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);
+      return result.ok ? result.warnings.map((w) => `${w.path}: ${w.message}`) : result.issues;
+    };
+    // The answer limit is 100 unless the operation sets response.max_items.
+    expect(await warnings(BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: { page_arg: page, page_size_arg: limit, page_size: 200 }'))).toEqual([
+      'operations[0].paging.page_size: is larger than response.max_items (100): every full page would be cut short',
+    ]);
+    expect(await warnings(BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: { page_arg: page, page_size_arg: limit, page_size: 100 }'))).toEqual([]);
+    expect(await warnings(BASE)).toEqual([]);
+  });
+
   it('PRC-5 CFG-2 a paging declaration whose page_arg equals its page_size_arg loads with a warning', async () => {
     const yaml = BASE.replace('paging: { page_arg: page, page_size_arg: limit }', 'paging: { page_arg: page, page_size_arg: page }');
     const result = await loadConfigurationSources([{ file: 'config.yaml', text: yaml }]);

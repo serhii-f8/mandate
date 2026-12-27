@@ -159,6 +159,9 @@ function ownRecord(predicate: Condition, stepId: string): ProcessPredicate {
   return { equals: [own(predicate.equals[0]) as ProcessReference, own(predicate.equals[1])] };
 }
 
+/** What `response.max_items` is when an operation does not set it (`upstream-schema.ts`). */
+const DEFAULT_MAX_ITEMS = 100;
+
 export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const { at, warn, operations } = input;
 
@@ -180,6 +183,15 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     }
     if (declared !== 'none' && declared.page_arg === declared.page_size_arg) {
       warn(source, [...path, 'paging', 'page_size_arg'], 'names the same argument as page_arg: a read of this operation cannot be paged');
+    }
+    if (declared !== 'none') {
+      // An answer longer than `response.max_items` is cut and marked truncated, which stops a read.
+      const upstream: unknown = op.located.value.upstream;
+      const response = typeof upstream === 'object' && upstream !== null && 'response' in upstream ? upstream.response : undefined;
+      const maxItems = typeof response === 'object' && response !== null && 'max_items' in response && typeof response.max_items === 'number' ? response.max_items : DEFAULT_MAX_ITEMS;
+      if (declared.page_size > maxItems) {
+        warn(source, [...path, 'paging', 'page_size'], `is larger than response.max_items (${String(maxItems)}): every full page would be cut short`);
+      }
     }
     if (op.enabled) paging.set(op.definition.id, toPaging(declared));
   }

@@ -36,10 +36,11 @@ calls.
   of a configuration repository.
 - `api` and `worker` log each warning once when they load a revision (`configuration warning`), and
   the `config.load` audit row carries their number as `warnings`.
-- The warnings of this version: a paging declaration whose `page_arg` equals its `page_size_arg`;
+- The warnings of this version: a paging declaration whose `page_arg` equals its `page_size_arg`,
+  or whose `page_size` is larger than the operation's `response.max_items`;
   a process step or report source that sets a page argument itself; a role that lists a process or
-  a report without granting an operation it calls; a report `where` over an input that is not
-  required; a `wait_until` whose `args` refer to the record it waits for; a package of processes
+  a report without granting an operation it calls; an `equals` or `in` condition of a report `where` over an input
+  that is not required; a `wait_until` whose `args` refer to the record it waits for; a package of processes
   and reports only that declares `mandate.code`.
 - A check added in a minor release is a warning. It may become an error in the next major release
   ([versioning](versioning.md#deprecation), ADR 0085).
