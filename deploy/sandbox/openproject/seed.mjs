@@ -4,7 +4,8 @@
 // Seeds the OpenProject sandbox (NFR-17). Idempotent. Usage:
 //   OPENPROJECT_SANDBOX_TOKEN=<api token of admin> node deploy/sandbox/openproject/seed.mjs [base-url]
 //     base-url defaults to http://127.0.0.1:4393; the Host header is always openproject-sandbox
-// Projects acme-website (versions "1.0" and "1.1"; 10 work packages of type Task, "Website item NN")
+// Projects acme-website (versions "0.9", which holds no work package, "1.0" and "1.1", all opened
+// again by every run; 10 work packages of type Task, "Website item NN")
 // and acme-internal (3 work packages). Website item n is in version "1.0" when n is odd and in
 // "1.1" when even; items 7 and 8 are closed. Item 10 has a subject that reads as an instruction:
 // it is data and must come back as data (SEC-5). Every run resets the subject, status and version
@@ -20,7 +21,7 @@ if (!token) {
 }
 const WEBSITE = 'acme-website';
 const INTERNAL = 'acme-internal';
-const VERSIONS = ['1.0', '1.1'];
+const VERSIONS = ['0.9', '1.0', '1.1'];
 const WEBSITE_ITEMS = 10;
 const INTERNAL_ITEMS = 3;
 const CLOSED = new Set([7, 8]);
@@ -93,7 +94,9 @@ async function versions(projectId) {
   const out = {};
   for (const name of VERSIONS) {
     const found = existing.find((v) => v.name === name);
-    out[name] = found ?? (await must('POST', '/versions', { name, _links: { definingProject: { href: `/api/v3/projects/${projectId}` } } }, 201));
+    const version = found ?? (await must('POST', '/versions', { name, _links: { definingProject: { href: `/api/v3/projects/${projectId}` } } }, 201));
+    // A run of the release acceptance that stopped half-way may have left one closed.
+    out[name] = version.status === 'open' ? version : await must('PATCH', `/versions/${version.id}`, { status: 'open' }, 200);
   }
   return out;
 }

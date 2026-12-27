@@ -111,6 +111,26 @@ jobs:
       - if: failure()
         run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
 
+  release-weekly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: release package on Gitea and OpenProject (EXT-4, EXT-7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/acceptance/release.sh
+        env:
+          MANDATE_ACCEPT_LOG_DIR: ${{ runner.temp }}/acceptance-logs
+      - if: failure()
+        run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
+
   restart:
     if: github.event_name != 'schedule'
     name: restart acceptance (NFR-1, NFR-2, NFR-4)

@@ -94,3 +94,11 @@ describe('AUTH-8 a containerised test run reaches the tests with its gateway add
     for (const task of ['test:int', 'test:e2e']) expect(turbo.tasks[task]?.passThroughEnv, task).toContain('MANDATE_TEST_HOST_GATEWAY');
   });
 });
+
+describe('EXT-7 CI runs the release package on two trackers once a week', () => {
+  it('EXT-4 EXT-7 the job runs on the schedule and by hand, and runs the release acceptance', () => {
+    const job = workflow.jobs['release-weekly'];
+    expect(job?.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
+    expect((job?.steps ?? []).map((s) => s.run)).toContain('bash scripts/acceptance/release.sh');
+  });
+});
