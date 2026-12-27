@@ -282,11 +282,14 @@ fi
 # ---- audit (AUD-1, SEC-3) and nothing-stored (RPT-3) -----------------------------------------------
 cid="$(json "$tool" '.correlationId')"
 rows="$(psql_q "select string_agg(action || ':' || coalesce(subject,'') || ':' || outcome, ',' order by seq) from audit_event where correlation_id = '$cid'")"
-leaks="$(psql_q "select count(*) from audit_event where correlation_id = '$cid' and (details::text like '%website%' or details::text like '%Website issue%')")"
+# The rule of a decision names the grant, and the grant IDs above contain "website": the rule is
+# configuration, not input, so it is left out of the search.
+leaks="$(psql_q "select count(*) from audit_event where correlation_id = '$cid' and ((details - 'rule')::text ilike '%website%' or coalesce(subject,'') ilike '%website%')")"
 if [[ "$cid" =~ ^[0-9a-f-]{36}$ && "$rows" == "policy.decision:$REPORT:ok,policy.decision:issues.search:ok,policy.decision:issues.search:ok,report.viewed:$REPORT:ok,tool.call:$REPORT:ok" && "$leaks" == 0 ]]; then
   pass audit "one view: $rows; no row holds the repository name or an issue title"
 else
   fail audit "correlation '$cid'; rows: $rows; rows holding input or content: $leaks"
+  psql_q "select action || ' ' || details::text from audit_event where correlation_id = '$cid' and (details - 'rule')::text ilike '%website%'" | cut -c1-600
 fi
 title="$(json "$EXPECTED" '.triage[0][1]')"
 stored="$(compose exec -T postgres pg_dump -U mandate -d mandate --data-only 2>/dev/null | grep -cF "$title" || true)"
