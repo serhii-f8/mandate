@@ -5,6 +5,8 @@ on:
   pull_request:
   schedule:
     - cron: '17 5 * * 1'
+  # By hand: the way to try `trackers-weekly` without waiting for the schedule.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -86,7 +88,7 @@ jobs:
   # The tracker profile on the two trackers whose sandboxes are too heavy for every push (GitLab
   # needs about 4 GiB and several minutes to start): once a week, with the dependency scan.
   trackers-weekly:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: tracker profile on ${{ matrix.tracker }} (PSET-14)
     runs-on: ubuntu-latest
     timeout-minutes: 75

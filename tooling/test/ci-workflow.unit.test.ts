@@ -68,7 +68,9 @@ describe('PSET-14 CI proves the tracker profile on the other two trackers once a
 
   it('PSET-14 GitLab and OpenProject run on the schedule only: their sandboxes are too heavy for every push', () => {
     expect(Object.keys(workflow.on)).toContain('schedule');
-    expect(job?.if).toBe("github.event_name == 'schedule'");
+    // By hand as well: a job that only a schedule starts cannot be tried before it is relied on.
+    expect(Object.keys(workflow.on)).toContain('workflow_dispatch');
+    expect(job?.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
     expect(job?.strategy?.matrix?.tracker).toEqual(['gitlab', 'openproject']);
     expect((job?.steps ?? []).map((s) => s.run)).toContain(RUN);
   });
