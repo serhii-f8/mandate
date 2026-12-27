@@ -11,18 +11,18 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 interface Job {
   if?: string;
   'timeout-minutes'?: number;
-  strategy?: { 'fail-fast'?: boolean; matrix?: { script?: string[] } };
+  strategy?: { 'fail-fast'?: boolean; matrix?: { script?: string[]; tracker?: string[] } };
   steps?: { run?: string; uses?: string; if?: string; env?: Record<string, string> }[];
 }
 const workflow = parse(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')) as { on: Record<string, unknown>; jobs: Record<string, Job> };
 
 /** The acceptance scripts that need only the Gitea sandbox, which each of them starts itself. */
-const SCRIPTS = ['phase-9', 'process', 'triggers', 'reports', 'packages'];
+const SCRIPTS = ['phase-9', 'process', 'triggers', 'reports', 'packages', 'trackers'];
 
-describe('PRC-7 TRG-2 RPT-4 EXT-2 CI runs the Gitea acceptance scripts', () => {
+describe('PRC-7 TRG-2 RPT-4 EXT-2 PSET-14 CI runs the Gitea acceptance scripts', () => {
   const job = workflow.jobs.acceptance;
 
-  it('PRC-7 TRG-2 RPT-4 EXT-2 CI runs the five Gitea acceptance scripts on push and pull request', () => {
+  it('PRC-7 TRG-2 RPT-4 EXT-2 CI runs the six Gitea acceptance scripts on push and pull request', () => {
     expect(Object.keys(workflow.on)).toEqual(expect.arrayContaining(['push', 'pull_request']));
     expect(job?.strategy?.matrix?.script).toEqual(SCRIPTS);
     expect((job?.steps ?? []).map((s) => s.run)).toContain('bash scripts/acceptance/${{ matrix.script }}.sh');
@@ -54,6 +54,32 @@ describe('PRC-7 TRG-2 RPT-4 EXT-2 CI runs the Gitea acceptance scripts', () => {
     }
     // The scripts clone HEAD: a shallow checkout has nothing to clone from.
     const checkout = (job?.steps ?? []).find((s) => s.uses?.startsWith('actions/checkout@')) as { with?: { 'fetch-depth'?: number } } | undefined;
+    expect(checkout?.with?.['fetch-depth']).toBe(0);
+  });
+});
+
+describe('PSET-14 CI proves the tracker profile on the other two trackers once a week', () => {
+  const job = workflow.jobs['trackers-weekly'];
+  const RUN = 'bash scripts/acceptance/trackers.sh ${{ matrix.tracker }}';
+
+  it('PSET-14 without an argument the script runs against Gitea, which is what the matrix of every push runs', () => {
+    expect(readFileSync(join(root, 'scripts/acceptance/trackers.sh'), 'utf8')).toContain('TRACKER="${1:-gitea}"');
+  });
+
+  it('PSET-14 GitLab and OpenProject run on the schedule only: their sandboxes are too heavy for every push', () => {
+    expect(Object.keys(workflow.on)).toContain('schedule');
+    expect(job?.if).toBe("github.event_name == 'schedule'");
+    expect(job?.strategy?.matrix?.tracker).toEqual(['gitlab', 'openproject']);
+    expect((job?.steps ?? []).map((s) => s.run)).toContain(RUN);
+  });
+
+  it('PSET-14 one tracker that fails does not hide the other, a hung one ends, and the logs of a failure stay', () => {
+    expect(job?.strategy?.['fail-fast']).toBe(false);
+    expect(job?.['timeout-minutes']).toBeLessThanOrEqual(90);
+    const steps = job?.steps ?? [];
+    expect(steps.find((s) => s.run === RUN)?.env?.MANDATE_ACCEPT_LOG_DIR).toBe('${{ runner.temp }}/acceptance-logs');
+    expect(steps.find((s) => s.if === 'failure()')?.run).toContain('acceptance-logs');
+    const checkout = steps.find((s) => s.uses?.startsWith('actions/checkout@')) as { with?: { 'fetch-depth'?: number } } | undefined;
     expect(checkout?.with?.['fetch-depth']).toBe(0);
   });
 });
