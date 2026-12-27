@@ -137,6 +137,20 @@ reports:
     blocks:
       - stat: { title: Issues, source: issues, count: true }
 YAML
+# RPT-7, RPT-8: the example report over the installation's own record, and one table of every
+# change-set of a window, to download.
+cp examples/reports/activity.yaml "$MANDATE_ACCEPT_CONFIG_DIR/activity.yaml"
+cat >"$MANDATE_ACCEPT_CONFIG_DIR/activity-list.yaml" <<'YAML'
+version: 1
+reports:
+  - id: activity.list
+    title: Changes of a period
+    input_schema: { type: object, additionalProperties: false, required: [from, to], properties: { from: { type: string, maxLength: 40 }, to: { type: string, maxLength: 40 } } }
+    sources:
+      - { id: changes, records: changesets, window: { from: { input: from }, to: { input: to } } }
+    blocks:
+      - table: { title: Changes, source: changes, columns: [id, operation, requester, status] }
+YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/gitea.yaml" <<'YAML'
 version: 1
 presets:
@@ -156,15 +170,21 @@ roles:
   - id: issue_reader
     grants:
       - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
+      # Prepared only, for the activity checks: nothing is approved, so nothing is written.
+      - { operation: issues.comment, id: website-comment, scope: { scope: [acme/website] } }
+    approval: { required: always, steps: [{ role: limited_reader }], allow_widget: false }
     reports: [issues.overview, issues.sample]
   - id: limited_reader
     grants:
       - { operation: issues.search, id: website-no-titles, scope: { scope: [acme/website] }, deny_fields: [title] }
     reports: [issues.overview]
+  # bob is listed the activity report but may not view the audit log: it is not his to see (RPT-7).
   - id: support_agent
     grants:
       - { operation: support.lookup_order }
-  - { id: gitea_admin, grants: [], manage_credentials: [gitea-integration] }
+    reports: [activity.overview]
+  # carol may view the audit log, and so the reports over the installation's own record.
+  - { id: gitea_admin, grants: [], manage_credentials: [gitea-integration], view_audit: true, reports: [activity.overview, activity.list] }
 role_mapping:
   - { group: content, roles: [issue_reader] }
   - { group: content-leads, roles: [limited_reader] }
@@ -300,6 +320,70 @@ if [[ -n "$title" && "$stored" == 0 ]]; then
   pass nothing-stored "the title '$title' the report showed is in no table of the database"
 else
   fail nothing-stored "title '$title' found $stored time(s) in a dump of the database"
+fi
+
+# ---- activity (RPT-7): the installation's own record, for those who may view the audit log ---------
+ACTIVITY=activity.overview
+WINDOW="$(node -e 'const d=(n)=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);console.log(JSON.stringify({from:d(-1),to:d(2)}))')"
+before="$(psql_q "select count(*) from change_set")"
+prepared=0
+for n in 1 2 3; do
+  answer="$(user_mcp alice issues.comment "{\"scope\":\"acme/website\",\"id\":\"1\",\"body\":\"acceptance $n\"}")"
+  if [[ -n "$(json "$answer" '.structuredContent')" && "$(json "$answer" '.isError')" != true ]]; then prepared=$((prepared + 1)); fi
+done
+made="$(psql_q "select count(*) from change_set")"
+carol_reports="$(page_login carol /app/reports 2>&1)" || { fail activity-count "page login: $carol_reports"; result; }
+activity="$(page_api "$carol_reports" report-result "$ACTIVITY" "$WINDOW" 2>&1 || true)"
+by_operation="$(json "$activity" '.body.report.blocks.find((b)=>b.title==="Changes by operation")?.bars')"
+if [[ "$before" == 0 && "$prepared" == 3 && "$made" == 3 && "$(json "$activity" '.status')" == 200 && "$(json "$activity" '.body.report.complete')" == true &&
+  "$(json "$activity" '.body.report.blocks[0].value')" == 3 && "$by_operation" == '[{"label":"issues.comment","value":3}]' &&
+  "$(json "$activity" '.body.report.blocks[1].counted')" == 0 && "$(json "$activity" '.body.report.blocks[1].skipped')" == 3 ]]; then
+  pass activity-count "alice prepared 3 comments (none submitted); carol: $ACTIVITY for $WINDOW → 3 changes, by operation issues.comment 3, no time to approval yet (0 of 3 decided)"
+else
+  fail activity-count "change-sets before $before, prepared $prepared, after $made; answer: ${activity:0:700}"; diagnose
+fi
+
+# ---- activity-hidden (RPT-7, RPT-6): never a tool; not for a role without view_audit ---------------
+tools_carol="$(user_client carol --list)"
+carol_call="$(user_mcp carol "$ACTIVITY" "$WINDOW")"
+list_carol="$(page_api "$carol_reports" reports 2>&1 || true)"
+list_bob2="$(page_api "$bob_page" reports 2>&1 || true)"
+bob_result="$(page_api "$bob_page" report-result "$ACTIVITY" "$WINDOW" 2>&1 || true)"
+bob_export="$(page_api "$bob_page" report-export "$ACTIVITY" "$WINDOW" 5 "$WORK/bob.csv" 2>&1 || true)"
+if [[ "$(json "$tools_carol" '.tools.length')" =~ ^[0-9]+$ && "$(json "$tools_carol" ".tools.some((t)=>(t.name??t).startsWith('activity.'))")" == false && "$carol_call" == *"Tool $ACTIVITY not found"* &&
+  "$(json "$list_carol" '.body.reports.map((r)=>r.id).sort().join(",")')" == "activity.list,$ACTIVITY" && "$(json "$list_bob2" '.body.reports.length')" == 0 &&
+  "$(json "$bob_result" '.status')" == 404 && "$(json "$bob_export" '.status')" == 404 && ! -e "$WORK/bob.csv" ]]; then
+  pass activity-hidden "carol (view_audit): listed on the page, not a tool ('Tool $ACTIVITY not found'); bob (his role lists the report, no view_audit): not in his list, result → 404, export → 404 and no file"
+else
+  fail activity-hidden "carol tools: ${tools_carol:0:200}; carol call: ${carol_call:0:200}; carol list: ${list_carol:0:300}; bob list: ${list_bob2:0:200}; bob result: ${bob_result:0:200}; bob export: ${bob_export:0:200}"; diagnose
+fi
+
+# ---- activity-csv (RPT-8): every change-set of the window, one line each, and the header -----------
+file="$(page_api "$carol_reports" report-export activity.list "$WINDOW" 0 "$WORK/changes.csv" 2>&1 || true)"
+ids="$(psql_q "select string_agg(id::text, ',' order by id::text) from change_set")"
+csv="$(node -e '
+  const text = require("fs").readFileSync(process.argv[1]);
+  const bom = text[0] === 0xef && text[1] === 0xbb && text[2] === 0xbf;
+  const lines = text.subarray(3).toString("utf8").split("\r\n");
+  const last = lines.pop();
+  const cell = (line, n) => (line.split(",")[n] ?? "").replaceAll("\"", "");
+  const ids = lines.slice(1).map((l) => cell(l, 0)).sort().join(",");
+  console.log(JSON.stringify({ bom, ended: last === "", header: lines[0], lines: lines.length, ids, operations: [...new Set(lines.slice(1).map((l) => cell(l, 1)))].join(",") }));
+' "$WORK/changes.csv" 2>&1 || true)"
+empty="$(page_api "$carol_reports" report-export "$ACTIVITY" "$WINDOW" 5 "$WORK/rolled.csv" 2>&1 || true)"
+empty_lines="$(node -e 'console.log(require("fs").readFileSync(process.argv[1], "utf8").split("\r\n").filter((l) => l !== "").length)' "$WORK/rolled.csv" 2>&1 || true)"
+not_table="$(page_api "$carol_reports" report-export "$ACTIVITY" "$WINDOW" 0 "$WORK/stat.csv" 2>&1 || true)"
+exported="$(psql_q "select string_agg(subject || ':' || outcome || ':' || coalesce(details->>'block','-') || ':' || coalesce(details->>'rows','-'), ',' order by seq) from audit_event where action = 'report.exported'")"
+leaked="$(psql_q "select count(*) from audit_event where action = 'report.exported' and details::text like '%$(json "$WINDOW" '.from')%'")"
+if [[ "$(json "$file" '.status')" == 200 && "$(json "$file" '.contentType')" == 'text/csv; charset=utf-8' && "$(json "$file" '.disposition')" == 'attachment; filename="activity.list-1.csv"' &&
+  "$(json "$file" '.complete')" == true && "$(json "$csv" '.bom')" == true && "$(json "$csv" '.ended')" == true && "$(json "$csv" '.header')" == '"id","operation","requester","status"' &&
+  "$(json "$csv" '.lines')" == 4 && -n "$ids" && "$(json "$csv" '.ids')" == "$ids" && "$(json "$csv" '.operations')" == issues.comment &&
+  "$(json "$empty" '.status')" == 200 && "$empty_lines" == 1 &&
+  "$(json "$not_table" '.status')" == 400 && "$(json "$not_table" '.body.error')" == invalid_block && ! -e "$WORK/stat.csv" &&
+  "$exported" == "activity.list:ok:0:3,$ACTIVITY:ok:5:0,$ACTIVITY:error:0:-" && "$leaked" == 0 ]]; then
+  pass activity-csv "carol: activity.list table 1 → $(json "$file" '.disposition'), a header and 3 lines with the IDs of the 3 change-sets in the database; a table without rows → the header only; a number → 400 invalid_block and no file; audit: $exported, no row holds the window"
+else
+  fail activity-csv "file: ${file:0:300}; csv: ${csv:0:400}; ids: $ids; empty: ${empty:0:200} ($empty_lines lines); not a table: ${not_table:0:200}; audit: $exported; rows holding input: $leaked"; diagnose
 fi
 
 result
