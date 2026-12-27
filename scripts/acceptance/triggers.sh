@@ -316,10 +316,10 @@ targets="$(json "$view" '.body.stats.included')"
 hash="$(json "$view" '.body.hash')"
 alice_cs="$(json "$(user_mcp alice get_changeset "{\"changeset_id\":\"${cs:-none}\"}")" '.structuredContent.changeset.id')"
 requester="$(psql_q "select requester from change_set where id = '${cs:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
-if [[ -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == 5 && "$hash" =~ ^[0-9a-f]{64}$ && "$requester" == "$BOT" && -z "$alice_cs" && "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
+if [[ -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == 5 && "$hash" =~ ^sha256:[0-9a-f]{64}$ && "$requester" == "$BOT" && -z "$alice_cs" && "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
   pass write-submitted "step defer: change-set $cs of $requester is $POLL_STATUS ($targets items on dave's approval page, hash $hash) without anybody submitting it; alice, who sees the run, is not shown the account's change-set; Gitea unchanged"
 else
-  fail write-submitted "change-set '$cs' status '${POLL_STATUS:-}' targets '$targets' requester '$requester'; run: ${RUN:0:500}; Gitea $(gitea_labels "$ISSUES")"; diagnose; result
+  fail write-submitted "change-set '$cs' status '${POLL_STATUS:-}' items '$targets' hash '$hash' requester '$requester' shown to alice: '$alice_cs'; run: ${RUN:0:500}; Gitea $(gitea_labels "$ISSUES")"; diagnose; result
 fi
 
 # ---- firing-skipped (TRG-3) ------------------------------------------------------------------------
