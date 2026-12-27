@@ -523,6 +523,69 @@ describe('PRC-6 write steps', () => {
     expect(t.rows('process.ended')).toHaveLength(1);
   });
 
+  it('PRC-7 a waiting step whose change-set is gone stops the run step_not_completed with the code changeset_missing', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    t.repository.ofProcessStep = () => Promise.resolve(undefined);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'step_not_completed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'changeset_missing' });
+  });
+
+  it('PRC-6 PRC-7 a change-set that wrote more targets than a run hands on stops the run read_truncated instead of handing on a part', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    const many = Array.from({ length: 5001 }, (_, i) => String(i + 1).padStart(5, '0'));
+    await t.prepare(CS, many);
+    await t.finish(CS, many);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'too_many_records' });
+  });
+
+  it.each([
+    ['completed_with_errors', ['executing', 'completed_with_errors']],
+    ['rolled_back', ['executing', 'completed', 'rolling_back', 'rolled_back']],
+  ] as const)('PRC-7 PRC-8 a change-set that ended %s stops the run step_not_completed with that state as the code', async (ended, path) => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    let from: (typeof path)[number] | 'prepared' = 'prepared';
+    for (const to of path) {
+      await t.repository.transition(CS, [from], to, t.event(`to-${to}`));
+      from = to;
+    }
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'step_not_completed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: ended });
+    expect(t.rows('process.ended').at(-1)).toMatchObject({ changesetId: CS, details: { status: 'stopped', stop_code: 'step_not_completed', step: 'rename', code: ended } });
+  });
+
+  it('PRC-7 a stop that loses the race to another end of the run changes nothing and answers how the run ended', async () => {
+    const reader = new FakeReader(() => ({ ok: false, code: 'upstream_error' }));
+    const t = await setup({ reader });
+    const end = t.runs.end.bind(t.runs);
+    // A cancel ends the run after the step read the run and before the step ends it.
+    t.runs.end = async (...args: Parameters<typeof end>) => {
+      await end(RUN, 'cancelled', undefined, { id: 'e-cancel', actor: 'alice-id', action: 'process.ended', outcome: 'ok', correlationId: 'corr-run', details: { run_id: RUN, status: 'cancelled' } });
+      return end(...args);
+    };
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'cancelled' });
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'cancelled' });
+    expect((await t.stepRow(0))?.status).not.toBe('stopped');
+    expect(t.rows('process.ended')).toHaveLength(1);
+  });
+
+  it('TRG-2 PRC-6 a triggered run whose write nobody can approve stops unconfirmed_write with the code approval_unroutable', async () => {
+    const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }], trigger: 'nightly' });
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    // The loader refuses a write grant without approvers, so this cannot be configured; a rule that is
+    // missing all the same must fail closed, not start the write.
+    t.state.configuration = { ...t.state.configuration, approval: new Map() };
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'unconfirmed_write' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'approval_unroutable' });
+    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect(t.rows('approval.requested')).toHaveLength(0);
+  });
+
   it('CS-5 PRC-6 after an exclusion the run follows the derived change-set that took the step', async () => {
     const t = await atWrite({ steps: [SEARCH, { ...UPDATE, submit: 'auto' }] });
     await t.activities.advanceStep(RUN, 1, CS);

@@ -159,6 +159,33 @@ describe('EXT-4 processes and reports in a package', () => {
     expect(await messages(config(), { reports: 'version: 2\nreports: []\n' })).toEqual(['@acme/kit/reports.yaml version: must be 1']);
   });
 
+  it('EXT-4 a package carries at most 50 processes: one more is refused in its file', async () => {
+    const one = (n: number) => `  - id: items.review_${String(n)}
+    title: Review ${String(n)}
+    input_schema: { type: object, additionalProperties: false, required: [brand], properties: { brand: { type: string } } }
+    steps:
+      - id: found
+        call: { slot: shop, operation: fake.search_items }
+        args: { brand: { input: brand }, fields: [sku] }
+`;
+    const many = (count: number) => `version: 1\nprocesses:\n${Array.from({ length: count }, (_, n) => one(n)).join('')}`;
+    const roles = (text: string) => text.replace('    processes: [items.review]\n', '');
+    expect(await messages(roles(config()), { processes: many(51) })).toEqual(['@acme/kit/processes.yaml processes: must be a list of at most 50']);
+    expect(await messages(roles(config()), { processes: many(50) })).toEqual([]);
+  });
+
+  it('EXT-4 a packaged file over 5 MB is refused as unreadable: it is never parsed', async () => {
+    const big = `${PROCESSES}# ${'x'.repeat(5 * 1024 * 1024)}\n`;
+    expect(await messages(config(), { processes: big })).toEqual(['@acme/kit/processes.yaml : cannot be read']);
+  });
+
+  it('SEC-3 EXT-4 a secret-like key in a packaged file refuses the package, as in a configuration file', async () => {
+    const leaky = PROCESSES.replace('        args: { brand: { input: brand }, fields: [sku] }', '        args: { brand: { input: brand }, fields: [sku], password: zz-not-a-real-secret }');
+    const found = await messages(config(), { processes: leaky });
+    expect(found).toEqual(['@acme/kit/processes.yaml processes[0].steps[0].args.password: secrets never appear in configuration; reference a credential by name']);
+    expect(JSON.stringify(found)).not.toContain('zz-not-a-real-secret');
+  });
+
   it('EXT-4 an ID the configuration already uses is a duplicate, and a mistake inside a packaged process is reported in its file', async () => {
     const own = `processes:
   - { id: items.review, title: Mine, input_schema: { type: object }, steps: [{ id: a, call: fake.get_item, args: { sku: x } }] }

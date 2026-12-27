@@ -1188,6 +1188,17 @@ connections:
     }
   };
 
+  it('EXT-3 presets_require_integrity set in two documents is refused at the second, naming the first', async () => {
+    const dir = await withConfig(config('presets_require_integrity: false\n'));
+    try {
+      await writeFile(join(dir, 'policy.yaml'), 'version: 1\npresets_require_integrity: true\n');
+      const result = await loadConfigurationDirectory(dir, { presetDirs: PRESET_DIRS });
+      expect(issues(result).map((i) => `${i.file} ${i.path}: ${i.message}`)).toEqual(['policy.yaml presets_require_integrity: may be set in one document only; first set in config.yaml']);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
   it('EXT-3 without the key an unpinned preset loads, and the loaded preset names its hash and that it has no code', async () => {
     const result = await load(config(''));
     if (!result.ok) throw new Error(JSON.stringify(result.issues));
