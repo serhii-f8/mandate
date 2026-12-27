@@ -14,6 +14,7 @@ import { grantReference, type DisabledOperation, type FileSettings, type FieldAp
 import { createSchemaCompiler, type ArgumentValidator } from './argument-validators.js';
 import { toFileSettings } from './files.js';
 import { pathToString, type ConfigIssue } from './issues.js';
+import { bindPackagedContent, type PackagedCall } from './package-content.js';
 import { checkReports } from './reports.js';
 import type { ReportConfig } from './report-schema.js';
 import { checkProcesses, toProcessRunSettings, type OperationPaging, type ProcessRunSettings } from './processes.js';
@@ -69,7 +70,7 @@ export type { OperationBinding };
 export interface LoadedPresetSummary {
   readonly package: string;
   readonly version: string;
-  readonly adapter: 'openapi' | 'mcp';
+  readonly adapter: 'openapi' | 'mcp' | 'none';
   /** Hex SHA-256 over the preset's configuration-hash inputs (its files). */
   readonly filesDigest: string;
   /** Hex SHA-256 of the preset's code tree, when it has code (CFG-4). */
@@ -380,7 +381,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     const resolved = resolvedPresets.get(c.preset);
     const presetAdapter = resolved?.adapter;
     if (presetAdapter !== undefined && presetAdapter !== c.adapter) {
-      at(source, [...path, 'preset'], `the preset is for ${presetAdapter} connections`);
+      at(source, [...path, 'preset'], presetAdapter === 'none' ? 'the preset holds no operations to bind' : `the preset is for ${presetAdapter} connections`);
       continue;
     }
     // CONN-8: this binding's parameter values, substituted into its own copy of the operations.
@@ -584,8 +585,53 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   checkManifests({ all: registry.all, operationsIncomplete, at });
 
   // Processes (PRC-1..3) and paging (PRC-5): need the registry too.
+  // EXT-4: processes and reports carried by packages. Each slot is bound to a connection by the
+  // preset entry; a call becomes the operation ID that connection gives the operation.
+  const allProcessConfigs = [...processConfigs];
+  const allReportConfigs = [...reportConfigs];
+  const packagedCalls: PackagedCall[] = [];
+  // A declared package that did not load, or content that did not bind, may hold the IDs a role names.
+  let packagedIncomplete = [...presetById.keys()].some((presetId) => options.presetDirs === undefined || !resolvedPresets.has(presetId));
+  for (const [presetId, entry] of presetById) {
+    const preset = resolvedPresets.get(presetId);
+    const bind = entry.value.bind ?? {};
+    if (preset === undefined) continue;
+    const slots = new Set(preset.content.slots);
+    let bindable = true;
+    for (const [slot, connection] of Object.entries(bind)) {
+      if (!slots.has(slot)) at(entry.source, [...entry.path, 'bind', slot], `${preset.package} has no slot "${slot}"`);
+      else if (!connectionById.has(connection)) {
+        at(entry.source, [...entry.path, 'bind', slot], 'names a connection that is not defined');
+        bindable = false;
+      }
+    }
+    for (const slot of preset.content.slots) {
+      if (!Object.hasOwn(bind, slot)) at(entry.source, [...entry.path, 'bind'], `slot "${slot}" of ${preset.package} is not bound to a connection`);
+    }
+    if (entry.value.id_prefix !== undefined && preset.content.files.length === 0) at(entry.source, [...entry.path, 'id_prefix'], `${preset.package} carries no process or report`);
+    if (!bindable) packagedIncomplete = true;
+    if (!bindable || preset.content.files.length === 0) continue;
+    const bound = bindPackagedContent({
+      files: preset.content.files,
+      ...(entry.value.id_prefix === undefined ? {} : { idPrefix: entry.value.id_prefix }),
+      operationOf: (slot, operation) => {
+        const connection = Object.hasOwn(bind, slot) ? bind[slot] : undefined;
+        if (connection === undefined) return undefined;
+        // The connection's own preset binding renames the preset's operations with its prefix (CONN-8).
+        const binding = [...presetBoundTo.values()].flat().find((b) => b.connection === connection);
+        return { id: binding === undefined ? operation : presetAlias(binding.operations ?? [], binding.prefix).id(operation), connection };
+      },
+      at,
+    });
+    allProcessConfigs.push(...bound.processes);
+    allReportConfigs.push(...bound.reports);
+    packagedCalls.push(...bound.calls);
+    if (bound.incomplete) packagedIncomplete = true;
+  }
+
   const processPass = checkProcesses({
-    processes: processConfigs,
+    processes: allProcessConfigs,
+    idsIncomplete: packagedIncomplete,
     roles,
     serviceAccounts: new Map(serviceAccounts.map(({ value }) => [value.client_id, { role: value.role }])),
     operations: registry.all,
@@ -595,9 +641,18 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     at,
   });
 
+  // A slot names an operation of the connection it is bound to, not any operation of that ID.
+  for (const call of packagedCalls) {
+    const target = registry.all.get(call.resolved);
+    if (target !== undefined && target.definition.connection !== call.connection) {
+      at(call.source, call.path, `${call.operation} is not an operation of connection ${call.connection}, which slot "${call.slot}" is bound to`);
+    }
+  }
+
   // Reports (RPT-1, RPT-2): need the registry and the process IDs.
   const reportPass = checkReports({
-    reports: reportConfigs,
+    reports: allReportConfigs,
+    idsIncomplete: packagedIncomplete,
     roles,
     operations: registry.all,
     bindings: registry.bindings,

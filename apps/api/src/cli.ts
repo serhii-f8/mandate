@@ -248,6 +248,13 @@ async function presetInspect(args: readonly string[], out: (line: string) => voi
   out(`sdk: ${preset.sdk ?? 'not declared'}`);
   out(`operations: ${String(preset.operations.length)}`);
   for (const operation of [...preset.operations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out(`  ${operation.id} (${operation.risk})`);
+  // EXT-4: what the package carries beside operations, and the slots an installation binds.
+  const { processes, reports, slots } = preset.content;
+  out(`processes: ${String(processes.length)}`);
+  for (const id of processes) out(`  ${id}`);
+  out(`reports: ${String(reports.length)}`);
+  for (const id of reports) out(`  ${id}`);
+  if (slots.length > 0) out(`slots to bind: ${slots.join(', ')}`);
   return 0;
 }
 

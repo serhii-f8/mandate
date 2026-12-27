@@ -170,6 +170,13 @@ const preset = z.strictObject({
     .string()
     .regex(/^sha256-[A-Za-z0-9+/]{43}=$/, { message: 'must be sha256- and 32 bytes in base64, as `mandate preset inspect` prints it' })
     .optional(),
+  /** EXT-4: the connection each slot of the package's processes and reports reads and writes through. */
+  bind: z.record(id, id).optional(),
+  /** EXT-4: put in front of the ID of every process and report the package contributes. */
+  id_prefix: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,30}$/)
+    .optional(),
 });
 
 /** A lower-case host name or IPv4 address, without port (CONN-5). */

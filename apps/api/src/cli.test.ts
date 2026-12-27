@@ -95,6 +95,7 @@ describe('EXT-2 mandate preset inspect', () => {
     ]);
     expect(lines).toContain('  issues.search (read)');
     expect(lines).toContain('  issues.set_labels (write)');
+    expect(lines.slice(-2)).toEqual(['processes: 0', 'reports: 0']);
   });
 
   it('EXT-2 a declarative package says so; the hash it prints pins it', async () => {

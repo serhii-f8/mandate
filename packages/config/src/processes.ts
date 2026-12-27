@@ -31,6 +31,8 @@ export interface ProcessPassInput {
   readonly operations: ReadonlyMap<string, RegisteredOperation>;
   /** A bound preset failed to load, so an unknown operation ID may be one of its operations. */
   readonly operationsIncomplete: boolean;
+  /** EXT-4: a package's processes failed to load, so an unknown process ID may be one of them. */
+  readonly idsIncomplete?: boolean;
   /** TRG-1: the declared service accounts, by client ID. */
   readonly serviceAccounts: ReadonlyMap<string, { readonly role: string }>;
   /** Names of the platform's own tools. */
@@ -353,7 +355,7 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   for (const { value: role, source, path } of input.roles) {
     if (role.processes === undefined) continue;
     role.processes.forEach((id, index) => {
-      if (!first.has(id)) at(source, [...path, 'processes', index], 'names a process that is not defined');
+      if (!first.has(id) && input.idsIncomplete !== true) at(source, [...path, 'processes', index], 'names a process that is not defined');
     });
     grants.set(role.id, new Set(role.processes));
   }

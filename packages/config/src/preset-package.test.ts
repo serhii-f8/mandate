@@ -77,10 +77,10 @@ describe('CONN-8 preset package selection', () => {
 
   it('CONN-8 parses the mandate field: preset default, sdk required, unknown keys refused', async () => {
     expect(parseMandateField({ name: 'x', version: '1.0.0' })).toEqual({ ok: true });
-    expect(parseMandateField({ mandate: { sdk: '^1.0.0' } })).toEqual({ ok: true, mandate: { preset: 'preset.yaml', sdk: '^1.0.0' } });
+    expect(parseMandateField({ mandate: { sdk: '^1.0.0' } })).toEqual({ ok: true, mandate: { preset: 'preset.yaml', sdk: '^1.0.0', presetDeclared: false } });
     expect(parseMandateField({ mandate: { preset: 'presets/main.yaml', sdk: '0.6.x', code: 'dist/index.js' } })).toEqual({
       ok: true,
-      mandate: { preset: 'presets/main.yaml', sdk: '0.6.x', code: 'dist/index.js' },
+      mandate: { preset: 'presets/main.yaml', sdk: '0.6.x', code: 'dist/index.js', presetDeclared: true },
     });
     expect(parseMandateField({ mandate: {} })).toEqual({ ok: false, issues: [{ path: ['mandate', 'sdk'], message: 'is required' }] });
     expect(parseMandateField({ mandate: { sdk: 'not a range' } })).toEqual({ ok: false, issues: [{ path: ['mandate', 'sdk'], message: 'must be a semver range' }] });
@@ -94,6 +94,6 @@ describe('CONN-8 preset package selection', () => {
     const dir = join(root, 'x');
     await mkdir(dir);
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: NAME, version: '1.0.0', mandate: { sdk: '^1.0.0' } }));
-    expect((await selectPackage(NAME, undefined, [root]))?.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.0.0' });
+    expect((await selectPackage(NAME, undefined, [root]))?.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.0.0', presetDeclared: false });
   });
 });

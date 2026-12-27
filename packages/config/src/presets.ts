@@ -10,13 +10,14 @@
  * the declared defaults before `presetDocumentSchema` applies, and again per binding with the
  * connection's `preset_params` (`bindPresetParams`).
  */
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { CONNECTOR_SDK_VERSION } from '@mandate/connector-sdk';
 import semver from 'semver';
 import { z } from 'zod';
 import { pathToString, type ConfigIssue } from './issues.js';
 import { loadPresetCode, type ImportModule, type LoadedPresetCode } from './preset-code.js';
+import { packagedSummary, type PackagedFile, type PackagedSummary } from './package-content.js';
 import { packageIntegrity } from './preset-integrity.js';
 import { declaredSdkRange, parseMandateField, selectPackage } from './preset-package.js';
 import { isParamNode, PRESET_PARAM_NAME, presetParamsSchema, resolveParamValues, substituteParams, type ParamIssue, type PresetParamDecl, type PresetParamValue } from './preset-params.js';
@@ -48,13 +49,16 @@ export interface LoadedPreset {
   readonly package: string;
   readonly version: string;
   /** The connection adapter the preset is for. */
-  readonly adapter: 'openapi' | 'mcp';
+  /** `none`: a package of processes or reports only; it has no operations and binds to no connection. */
+  readonly adapter: 'openapi' | 'mcp' | 'none';
   /** Absolute directory of the preset package. */
   readonly dir: string;
   /** The preset file (`mandate.preset`, default `preset.yaml`), named `<package>/<path>` in issues. */
   readonly source: SourceDocument;
   /** Absolute path of the vendored spec; an mcp preset has none. */
   readonly specFile?: string;
+  /** EXT-4: the files of processes and reports the package carries, the IDs in them and the slots they use. */
+  readonly content: { readonly files: readonly PackagedFile[] } & PackagedSummary;
   /** EXT-2: the content hash of the installed package; absent when it cannot be hashed. */
   readonly integrity?: string;
   /** The package runs code of its own (`mandate.code`): installing it is installing code. */
@@ -140,10 +144,71 @@ export async function resolvePreset(
   const mandate = mandateField.mandate;
 
   const realDir = await realpath(found.dir);
+
+  // EXT-4: the files of processes and reports the package carries.
+  const packaged: PackagedFile[] = [];
+  const packagedTexts: { file: string; text: string }[] = [];
+  for (const kind of ['processes', 'reports'] as const) {
+    const path = mandate?.[kind];
+    if (path === undefined) continue;
+    const read = await readPackagedFile(entry.package, found.dir, realDir, path);
+    if (!read.ok) return read.inside ? { ok: false, issues: [{ file: read.file, path: '', message: 'cannot be read' }] } : packageIssue(kind, 'must be a path inside the preset');
+    const parsedFile = parseYamlSource(read.file, read.text);
+    if (parsedFile.document === undefined) return { ok: false, issues: [...parsedFile.issues] };
+    const secretPaths = findSecretKeys(parsedFile.document.value);
+    if (secretPaths.length > 0) {
+      const document = parsedFile.document;
+      return { ok: false, issues: secretPaths.map((p) => ({ file: read.file, path: pathToString(p), ...(document.locate(p) ?? {}), message: SECRET_MESSAGE })) };
+    }
+    packaged.push({ kind, source: parsedFile.document });
+    packagedTexts.push({ file: read.file, text: read.text });
+  }
+  const content = { files: packaged, ...packagedSummary(packaged) };
+
   const presetPath = mandate?.preset ?? 'preset.yaml';
   const presetFile = resolve(found.dir, presetPath);
   if (isAbsolute(presetPath) || !isInside(found.dir, presetFile)) return packageIssue('preset', 'must be a path inside the preset');
   const file = `${entry.package}/${relative(found.dir, presetFile).split(sep).join('/')}`;
+
+  // EXT-2: the hash of what the package ships. A package that cannot be hashed still loads
+  // unpinned, as it did before pins existed; a pinned one must match.
+  const hashed = await packageIntegrity(found.dir, found.packageJson);
+  if (entry.integrity !== undefined) {
+    if (!hashed.ok) return { ok: false, issues: [entryIssue('integrity', `the package cannot be pinned: ${hashed.message}`)] };
+    if (hashed.integrity !== entry.integrity) {
+      return {
+        ok: false,
+        issues: [entryIssue('integrity', `preset_integrity_mismatch: expected ${entry.integrity}; the installed package ${entry.package} ${found.version} is ${hashed.integrity}`)],
+      };
+    }
+  }
+
+  // EXT-4: a package of processes or reports only has no preset file and brings no operations.
+  if (packaged.length > 0 && mandate?.presetDeclared !== true && !(await exists(presetFile))) {
+    const empty = parseYamlSource(file, 'version: 1\n').document;
+    // The literal above always parses.
+    if (empty === undefined) throw new Error('unreachable: the empty preset document did not parse');
+    return {
+      ok: true,
+      preset: {
+        id: entry.id,
+        package: entry.package,
+        version: found.version,
+        adapter: 'none',
+        dir: found.dir,
+        source: empty,
+        ...(mandate === undefined ? {} : { sdk: mandate.sdk }),
+        operations: [],
+        params: {},
+        rawOperations: [],
+        files: [{ file: packageFile, text: found.packageJson }, ...packagedTexts],
+        ...(hashed.ok ? { integrity: hashed.integrity } : {}),
+        hasCode: false,
+        content,
+      },
+    };
+  }
+
   let text: string;
   try {
     const realPreset = await realpath(presetFile);
@@ -171,10 +236,7 @@ export async function resolvePreset(
   if (!result.success || issues.length > 0) return { ok: false, issues };
   const doc = result.data;
 
-  const files = [
-    { file: packageFile, text: found.packageJson },
-    { file, text },
-  ];
+  const files = [{ file: packageFile, text: found.packageJson }, { file, text }, ...packagedTexts];
   let specFile: string | undefined;
   if (doc.adapter === 'mcp') {
     if (doc.spec !== undefined) at(['spec'], 'is not allowed for an mcp preset');
@@ -200,19 +262,6 @@ export async function resolvePreset(
     code = loaded.code;
   }
 
-  // EXT-2: the hash of what the package ships. A package that cannot be hashed still loads
-  // unpinned, as it did before pins existed; a pinned one must match.
-  const hashed = await packageIntegrity(found.dir, found.packageJson);
-  if (entry.integrity !== undefined) {
-    if (!hashed.ok) return { ok: false, issues: [entryIssue('integrity', `the package cannot be pinned: ${hashed.message}`)] };
-    if (hashed.integrity !== entry.integrity) {
-      return {
-        ok: false,
-        issues: [entryIssue('integrity', `preset_integrity_mismatch: expected ${entry.integrity}; the installed package ${entry.package} ${found.version} is ${hashed.integrity}`)],
-      };
-    }
-  }
-
   return {
     ok: true,
     preset: {
@@ -234,6 +283,7 @@ export async function resolvePreset(
       ...(code === undefined ? {} : { code }),
       ...(hashed.ok ? { integrity: hashed.integrity } : {}),
       hasCode: code !== undefined,
+      content,
     },
   };
 }
@@ -346,6 +396,41 @@ export function withPath(path: readonly PropertyKey[], message: string): string 
 }
 
 /** Reads the vendored spec of an openapi preset; it must lie inside the package, real path included. */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A file the manifest names (EXT-4): inside the package by its path and by its real path. `inside: false` is a path that leaves the package. */
+async function readPackagedFile(
+  packageName: string,
+  dir: string,
+  realDir: string,
+  path: string,
+): Promise<{ ok: true; file: string; text: string } | { ok: false; inside: boolean; file: string }> {
+  const target = resolve(dir, path);
+  const file = `${packageName}/${relative(dir, target).split(sep).join('/')}`;
+  if (isAbsolute(path) || !isInside(dir, target)) return { ok: false, inside: false, file };
+  let real: string;
+  try {
+    real = await realpath(target);
+  } catch {
+    return { ok: false, inside: true, file };
+  }
+  if (!isInside(realDir, real)) return { ok: false, inside: false, file };
+  try {
+    const info = await stat(real);
+    if (!info.isFile() || info.size > MAX_SPEC_FILE_BYTES) return { ok: false, inside: true, file };
+    return { ok: true, file, text: await readFile(real, 'utf8') };
+  } catch {
+    return { ok: false, inside: true, file };
+  }
+}
+
 async function readPresetSpec(dir: string, realDir: string, path: string): Promise<{ ok: true; file: string; text: string } | { ok: false; message: string }> {
   const specFile = resolve(dir, path);
   if (isSpecUrl(path) || isAbsolute(path) || !isInside(dir, specFile)) return { ok: false, message: 'must be a path inside the preset' };

@@ -15,6 +15,11 @@ export interface MandateField {
   readonly preset: string;
   readonly sdk: string;
   readonly code?: string;
+  /** EXT-4: files of processes and reports the package carries. */
+  readonly processes?: string;
+  readonly reports?: string;
+  /** The manifest names `preset` itself; without it a package of processes or reports needs no preset file. */
+  readonly presetDeclared: boolean;
 }
 
 export interface PackageCandidate {
@@ -36,6 +41,10 @@ export const presetMandateSchema = z.strictObject({
     .max(256)
     .refine((range) => semver.validRange(range) !== null, { message: 'must be a semver range' }),
   code: relativePath.optional(),
+  /** EXT-4: a file of processes, in the format of the configuration's `processes`, with slot calls. */
+  processes: relativePath.optional(),
+  /** EXT-4: a file of reports, in the format of the configuration's `reports`, with slot calls. */
+  reports: relativePath.optional(),
 });
 
 /**
@@ -60,8 +69,12 @@ export function parseMandateField(
   if (typeof json !== 'object' || json === null || !('mandate' in json)) return { ok: true };
   const result = presetMandateSchema.safeParse(json.mandate, PARSE_PARAMS);
   if (!result.success) return { ok: false, issues: schemaIssues(result).map((issue) => ({ path: ['mandate', ...issue.path], message: issue.message })) };
-  const { preset, sdk, code } = result.data;
-  return { ok: true, mandate: { preset, sdk, ...(code === undefined ? {} : { code }) } };
+  const { preset, sdk, code, processes, reports } = result.data;
+  const presetDeclared = typeof json.mandate === 'object' && json.mandate !== null && 'preset' in json.mandate;
+  return {
+    ok: true,
+    mandate: { preset, sdk, presetDeclared, ...(code === undefined ? {} : { code }), ...(processes === undefined ? {} : { processes }), ...(reports === undefined ? {} : { reports }) },
+  };
 }
 
 /** Highest candidate satisfying `range` (undefined: any); first directory wins on equal versions. */

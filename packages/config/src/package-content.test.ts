@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfigurationDirectory, type LoadResult } from './load.js';
+import { processStartCheck } from './process-grant.js';
+import { reportViewCheck } from './report-grant.js';
+import { resolvePreset } from './presets.js';
+
+const FAKE = fileURLToPath(new URL('../test/fixtures/preset-dir/fake-preset', import.meta.url));
+
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+
+const PROCESSES = `version: 1
+processes:
+  - id: items.review
+    title: Review items
+    input_schema: { type: object, additionalProperties: false, required: [brand], properties: { brand: { type: string } } }
+    steps:
+      - id: found
+        call: { slot: shop, operation: fake.search_items }
+        args: { brand: { input: brand }, fields: [sku] }
+`;
+const REPORTS = `version: 1
+reports:
+  - id: items.overview
+    title: Items of a brand
+    input_schema: { type: object, additionalProperties: false, required: [brand], properties: { brand: { type: string } } }
+    sources:
+      - { id: items, call: { slot: shop, operation: fake.search_items }, args: { brand: { input: brand }, fields: [sku] } }
+    blocks:
+      - stat: { title: Items, source: items, count: true }
+`;
+
+interface Kit {
+  readonly mandate?: Record<string, unknown>;
+  readonly processes?: string;
+  readonly reports?: string;
+  readonly extraFiles?: Readonly<Record<string, string>>;
+}
+
+/** A preset directory with the fake preset and a content package `@acme/kit`; returns the directory and the package's. */
+async function presetDir(kit: Kit = {}): Promise<{ root: string; pkg: string }> {
+  const root = await mkdtemp(join(tmpdir(), 'mandate-package-content-'));
+  dirs.push(root);
+  await cp(FAKE, join(root, 'fake-preset'), { recursive: true });
+  const pkg = join(root, 'kit');
+  await mkdir(pkg);
+  await writeFile(
+    join(pkg, 'package.json'),
+    JSON.stringify({ name: '@acme/kit', version: '1.0.0', mandate: kit.mandate ?? { sdk: '^1.5.0', processes: 'processes.yaml', reports: 'reports.yaml' } }),
+  );
+  await writeFile(join(pkg, 'processes.yaml'), kit.processes ?? PROCESSES);
+  await writeFile(join(pkg, 'reports.yaml'), kit.reports ?? REPORTS);
+  for (const [name, text] of Object.entries(kit.extraFiles ?? {})) await writeFile(join(pkg, name), text);
+  return { root, pkg };
+}
+
+const config = (kitEntry = ', bind: { shop: shop }', extra = '', prefix = '', connection = '') => `version: 1
+presets:
+  - { id: fake, package: "@mandate/fake-preset" }
+  - { id: kit, package: "@acme/kit"${kitEntry} }
+connections:
+  - { id: shop, adapter: openapi, base_url: https://shop.example.test/api, credential_ref: shop-token, preset: fake${prefix} }
+${connection}roles:
+  - id: viewer
+    grants:
+      - { operation: ${prefix === '' ? 'fake' : 'store'}.search_items }
+    processes: [items.review]
+    reports: [items.overview]
+  - id: reader
+    grants:
+      - { operation: ${prefix === '' ? 'fake' : 'store'}.search_items }
+role_mapping:
+  - { group: viewers, roles: [viewer] }
+  - { group: readers, roles: [reader] }
+${extra}`;
+
+async function load(text: string, kit: Kit = {}): Promise<LoadResult> {
+  const { root } = await presetDir(kit);
+  const dir = await mkdtemp(join(tmpdir(), 'mandate-package-config-'));
+  dirs.push(dir);
+  await writeFile(join(dir, 'config.yaml'), text);
+  return loadConfigurationDirectory(dir, { presetDirs: [root] });
+}
+async function messages(text: string, kit: Kit = {}): Promise<string[]> {
+  const result = await load(text, kit);
+  return result.ok ? [] : result.issues.map((i) => `${i.file} ${i.path}: ${i.message}`);
+}
+
+describe('EXT-4 processes and reports in a package', () => {
+  it('EXT-4 a packaged process and report load with their slot bound to a connection, and need a role like any other', async () => {
+    const result = await load(config());
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    const c = result.configuration;
+    expect(c.processes.get('items.review')?.steps[0]).toMatchObject({ id: 'found', call: 'fake.search_items' });
+    expect(c.reports.get('items.overview')?.sources[0]).toMatchObject({ id: 'items', call: 'fake.search_items' });
+    expect(c.loadedPresets.get('kit')).toMatchObject({ package: '@acme/kit', adapter: 'none', code: false });
+    // A package grants nothing: the role that lists them may use them, another may not.
+    expect(processStartCheck(c, { subject: 'u', groups: ['viewers'] }, 'items.review').effect).toBe('allow');
+    expect(processStartCheck(c, { subject: 'u', groups: ['readers'] }, 'items.review').effect).toBe('deny');
+    expect(reportViewCheck(c, { subject: 'u', groups: ['viewers'] }, 'items.overview').effect).toBe('allow');
+    expect(reportViewCheck(c, { subject: 'u', groups: ['readers'] }, 'items.overview').effect).toBe('deny');
+  });
+
+  it('EXT-4 the slot follows the operation prefix of the connection it is bound to, and id_prefix names what the package contributes', async () => {
+    const text = config(', bind: { shop: shop }, id_prefix: acme', '', ', operation_prefix: store').replace('processes: [items.review]', 'processes: [acme.items.review]').replace('reports: [items.overview]', 'reports: [acme.items.overview]');
+    const result = await load(text);
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.configuration.processes.get('acme.items.review')?.steps[0]).toMatchObject({ call: 'store.search_items' });
+    expect(result.configuration.reports.get('acme.items.overview')?.sources[0]).toMatchObject({ call: 'store.search_items' });
+    expect(result.configuration.processes.has('items.review')).toBe(false);
+  });
+
+  it('EXT-4 a slot that is not bound, bound to an unknown connection, or not used by the package is a load error at the entry', async () => {
+    expect(await messages(config(''))).toEqual(['config.yaml presets[1].bind: slot "shop" of @acme/kit is not bound to a connection']);
+    expect(await messages(config(', bind: { shop: nowhere }'))).toEqual(['config.yaml presets[1].bind.shop: names a connection that is not defined']);
+    expect(await messages(config(', bind: { shop: shop, other: shop }'))).toEqual(['config.yaml presets[1].bind.other: @acme/kit has no slot "other"']);
+    expect(await messages(config().replace('{ id: fake, package: "@mandate/fake-preset" }', '{ id: fake, package: "@mandate/fake-preset", bind: { x: shop } }'))).toEqual([
+      'config.yaml presets[0].bind.x: @mandate/fake-preset has no slot "x"',
+    ]);
+  });
+
+  it('EXT-4 an operation the bound connection does not offer is refused where the package names it', async () => {
+    const connection = `  - { id: other, adapter: openapi, base_url: https://other.example.test/api, credential_ref: other-token, auth: { scheme: bearer } }
+`;
+    const other = `operations:
+  - { id: other.list, connection: other, risk: read, description: List., upstream: { method: GET, path: /list }, input_schema: { type: object, properties: {} } }
+`;
+    expect(await messages(config(', bind: { shop: other }', other, '', connection))).toEqual([
+      '@acme/kit/processes.yaml processes[0].steps[0].call: fake.search_items is not an operation of connection other, which slot "shop" is bound to',
+      '@acme/kit/reports.yaml reports[0].sources[0].call: fake.search_items is not an operation of connection other, which slot "shop" is bound to',
+    ]);
+    expect(await messages(config(), { processes: PROCESSES.replace('fake.search_items', 'fake.nothing') })).toEqual(['@acme/kit/processes.yaml processes[0].steps[0].call: names an operation that is not defined']);
+  });
+
+  it('EXT-4 a packaged process carries no trigger and names operations through slots only; a packaged file holds nothing else', async () => {
+    const triggered = PROCESSES.replace('    steps:', "    triggers: [{ id: nightly, schedule: { cron: '0 2 * * *' }, as: bot }]\n    steps:");
+    expect(await messages(config(), { processes: triggered })).toEqual(['@acme/kit/processes.yaml processes[0].triggers: a packaged process carries no trigger; declare it in the configuration']);
+    expect(await messages(config(), { processes: PROCESSES.replace('{ slot: shop, operation: fake.search_items }', 'fake.search_items') })).toEqual([
+      '@acme/kit/processes.yaml processes[0].steps[0].call: must be { slot, operation }: a package names operations through slots',
+    ]);
+    expect(await messages(config(), { reports: `${REPORTS}roles:\n  - { id: admin, grants: [] }\n` })).toEqual(['@acme/kit/reports.yaml roles: a packaged reports file holds `version` and `reports` only']);
+    expect(await messages(config(), { processes: `${PROCESSES}reports: []\n` })).toEqual(['@acme/kit/processes.yaml reports: a packaged processes file holds `version` and `processes` only']);
+    expect(await messages(config(), { reports: 'version: 2\nreports: []\n' })).toEqual(['@acme/kit/reports.yaml version: must be 1']);
+  });
+
+  it('EXT-4 an ID the configuration already uses is a duplicate, and a mistake inside a packaged process is reported in its file', async () => {
+    const own = `processes:
+  - { id: items.review, title: Mine, input_schema: { type: object }, steps: [{ id: a, call: fake.get_item, args: { sku: x } }] }
+`;
+    const duplicate = await messages(config(undefined, own));
+    expect(duplicate).toHaveLength(1);
+    expect(duplicate[0]).toMatch(/processes\[0\]\.id: .*duplicate/);
+    expect(await messages(config(), { processes: PROCESSES.replace('brand: { input: brand }', 'brand: { input: nothing }') })).toEqual([
+      expect.stringMatching(/^@acme\/kit\/processes\.yaml processes\[0\]\.steps\[0\]\.args\.brand\.input: /),
+    ]);
+  });
+
+  it('EXT-4 a path outside the package and a linked file are refused, and a missing file is named', async () => {
+    const bare = config('').replace('    processes: [items.review]\n', '').replace('    reports: [items.overview]\n', '');
+    expect(await messages(bare, { mandate: { sdk: '^1.5.0', processes: '../fake-preset/preset.yaml' } })).toEqual(['@acme/kit/package.json mandate.processes: must be a path inside the preset']);
+    expect(await messages(bare, { mandate: { sdk: '^1.5.0', reports: 'missing.yaml' } })).toEqual(['@acme/kit/missing.yaml : cannot be read']);
+    const { root, pkg } = await presetDir({ mandate: { sdk: '^1.5.0', processes: 'linked.yaml' } });
+    await symlink('/etc/hostname', join(pkg, 'linked.yaml'));
+    const linked = await resolvePreset({ id: 'kit', package: '@acme/kit' }, [root]);
+    expect(linked.ok ? [] : linked.issues.map((i) => `${i.path}: ${i.message}`)).toEqual(['mandate.processes: must be a path inside the preset']);
+  });
+
+  it('EXT-4 a package without operations cannot be bound to a connection, and one with operations may carry processes too', async () => {
+    const bound = config().replace('preset: fake', 'preset: kit');
+    expect(await messages(bound)).toContain('config.yaml connections[0].preset: the preset holds no operations to bind');
+    const { root, pkg } = await presetDir();
+    await cp(join(FAKE, 'preset.yaml'), join(pkg, 'preset.yaml'));
+    await cp(join(FAKE, 'spec.json'), join(pkg, 'spec.json'));
+    const both = await resolvePreset({ id: 'kit', package: '@acme/kit' }, [root]);
+    expect(both.ok && { adapter: both.preset.adapter, operations: both.preset.operations.length, slots: both.preset.content.slots }).toEqual({ adapter: 'openapi', operations: 2, slots: ['shop'] });
+  });
+
+  it('CFG-4 the configuration hash covers the packaged files', async () => {
+    const a = await load(config());
+    const b = await load(config(), { reports: REPORTS.replace('Items of a brand', 'Items') });
+    expect(a.ok && b.ok && a.configuration.hash !== b.configuration.hash).toBe(true);
+  });
+});

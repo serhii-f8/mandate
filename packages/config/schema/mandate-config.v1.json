@@ -2720,8 +2720,23 @@
       "items": {
         "additionalProperties": false,
         "properties": {
+          "bind": {
+            "additionalProperties": {
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            "type": "object"
+          },
           "id": {
             "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "id_prefix": {
+            "pattern": "^[a-z][a-z0-9_]{0,30}$",
             "type": "string"
           },
           "integrity": {

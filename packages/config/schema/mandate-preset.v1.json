@@ -14,6 +14,16 @@
           "minLength": 1,
           "type": "string"
         },
+        "processes": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reports": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
         "sdk": {
           "maxLength": 256,
           "minLength": 1,

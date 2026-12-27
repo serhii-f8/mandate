@@ -25,6 +25,8 @@ export interface ReportPassInput {
   readonly codeOperations: ReadonlyMap<string, CodeOperation>;
   /** A bound preset failed to load, so an unknown operation ID may be one of its operations. */
   readonly operationsIncomplete: boolean;
+  /** EXT-4: a package's reports failed to load, so an unknown report ID may be one of them. */
+  readonly idsIncomplete?: boolean;
   /** Names a report may not take: the platform's own tools and the declared processes. */
   readonly reserved: ReadonlySet<string>;
   readonly compile: (schema: Readonly<Record<string, unknown>>) => ArgumentValidator;
@@ -173,7 +175,7 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
   for (const { value: role, source, path } of input.roles) {
     if (role.reports === undefined) continue;
     role.reports.forEach((id, index) => {
-      if (!first.has(id)) at(source, [...path, 'reports', index], 'names a report that is not defined');
+      if (!first.has(id) && input.idsIncomplete !== true) at(source, [...path, 'reports', index], 'names a report that is not defined');
     });
     grants.set(role.id, new Set(role.reports));
   }
