@@ -88,3 +88,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0090](0090-membership-requirement.md) | A requirement can ask whether a value is among the items of a list read | 2026-12-27 |
 | [0091](0091-a-package-written-from-a-requirement.md) | A package of processes is written from a requirement, by a procedure the kit ships | 2026-12-27 |
 | [0092](0092-semver-gate-first-alternative.md) | The semver gate judges a schema that becomes the first of several alternatives additive | 2026-12-27 |
+| [0093](0093-reports-over-the-installations-record.md) | Reports over the installation's own record are a kind of report source | 2026-12-27 |

@@ -1,0 +1,58 @@
+# An example of a report over the installation's own record (RPT-7): what was changed through
+# Mandate in a period, how long approval took, how the decisions fell, and what was rolled back.
+# It reads the change-sets and the approval decisions Mandate already holds, calls no upstream
+# system, and stores nothing.
+#
+# Such a report shows who asked for what and who decided, so it is for those who may view the
+# audit log: a role must both list it and have `view_audit`. It is on the trusted pages only,
+# under Reports, and is never a tool of an MCP client.
+#
+#   roles:
+#     - id: auditor
+#       grants: []
+#       view_audit: true
+#       reports: [activity.overview]
+#
+# The window is `from` inclusive to `to` exclusive, each a date (2026-01-01, the start of that
+# day in UTC) or an instant with an offset, and at most 366 days. Every table can be downloaded
+# as CSV with all its rows (RPT-8).
+#
+# `scripts/acceptance/reports.sh` runs this file.
+version: 1
+reports:
+  - id: activity.overview
+    title: Activity of a period
+    description: >-
+      The changes prepared through Mandate in a period: how many, per week and by operation, how
+      long they waited for approval, how the decisions fell, and which were rolled back.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: { type: string, maxLength: 40, title: From, description: 'The first day, as 2026-01-01, or an instant with an offset.' }
+        to: { type: string, maxLength: 40, title: To (not included), description: 'The day after the last one, as 2026-02-01, or an instant with an offset.' }
+    sources:
+      # The change-sets created in the window, at most 50 000. Beyond that the report says it is
+      # over the first records only.
+      - id: changes
+        records: changesets
+        window: { from: { input: from }, to: { input: to } }
+      # The approval decisions made in the window.
+      - id: decisions
+        records: approvals
+        window: { from: { input: from }, to: { input: to } }
+    blocks:
+      - stat: { title: Changes, source: changes, count: true }
+      # The seconds from submission to the decision that ended the last round. A change-set that
+      # was never decided has no number and is left out; the report says how many were.
+      - stat: { title: Seconds to approval, source: changes, avg: approval_seconds }
+      # Bars over a week or a day are in the order of time, the latest 50.
+      - bars: { title: Changes per week, source: changes, count_by: created_week }
+      - bars: { title: Changes by operation, source: changes, count_by: operation }
+      - bars: { title: Decisions by outcome, source: decisions, count_by: decision }
+      - table:
+          title: Rolled back
+          source: changes
+          columns: [id, operation, requester, created_at, items_written]
+          where: [{ equals: [{ record: rolled_back }, { value: true }] }]

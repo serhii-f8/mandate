@@ -708,17 +708,20 @@ computed on request, as its viewer, from read operations. See [Reports](reports.
 | `input_schema` | JSON Schema object | required | `type: object` at its root |
 | `sources` | list | required | 1-5 |
 | `sources[].id` | ID | required | Unique in the report |
-| `sources[].call` | operation ID | required | An enabled read operation (HTTP or code binding; an operation bound to an upstream MCP tool is refused) |
+| `sources[].call` | operation ID | `call` or `records` | An enabled read operation (HTTP or code binding; an operation bound to an upstream MCP tool is refused) |
 | `sources[].args` | mapping | `{}` | Literals and `{ input: <name> }`; the name is a required property of `input_schema` |
 | `sources[].max_records` | integer | 5000 | 1-5000. A source with more keeps the first and marks the report incomplete |
+| `sources[].records` | `changesets` or `approvals` | `call` or `records` | Since 1.6.0 (RPT-7). The installation's own record instead of an operation; takes `window` and `max_records` (1-50 000, default 50 000), no `args`. Only for viewers with `view_audit`, on the pages only. [Fields](reports.md#report-on-what-went-through-mandate) |
+| `sources[].window` | `{ from, to }` | required with `records` | Each a date (`2026-01-01`, UTC) or an instant with an offset, as a literal or `{ input: <name> }` of a required input; `from` included, `to` not; at most 366 days |
 | `blocks` | list | required | 1-12; each a mapping with one key: `stat`, `bars` or `table` |
 | `blocks[].<kind>.title` | string | required | 1-200 characters |
 | `blocks[].<kind>.source` | ID | required | A source of the report |
 | `blocks[].<kind>.where` | list | `[]` | Up to 20 of `present`, `absent`, `equals`, `in` over `{ record: <field> }` and `{ input: <name> }`; all must hold |
-| `blocks[].stat.count` | `true` | | The number of records. Either `count` or `sum` |
+| `blocks[].stat.count` | `true` | | The number of records. One of `count`, `sum` and `avg` |
 | `blocks[].stat.sum` | field name | | The sum of a numeric field |
+| `blocks[].stat.avg` | field name | | Since 1.6.0. The average of a numeric field over the records that have a number |
 | `blocks[].bars.count_by` | field name | required | Records per value; at most 50 bars |
-| `blocks[].table.columns` | list of field names | required | 1-20; at most 500 rows are shown |
+| `blocks[].table.columns` | list of field names | required | 1-20; at most 500 rows are shown; the page offers all of them as CSV (RPT-8) |
 
 ```yaml
 reports:

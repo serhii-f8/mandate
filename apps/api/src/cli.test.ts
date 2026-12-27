@@ -364,6 +364,8 @@ describe('NFR-18 ADR 0085 the shipped example configurations load without a warn
       await cp(join(EXAMPLES, 'config'), dir, { recursive: true });
       await cp(join(EXAMPLES, 'processes', 'defer-triage.yaml'), join(dir, 'defer-triage.yaml'));
       await cp(join(EXAMPLES, 'reports', 'open-issues.yaml'), join(dir, 'open-issues.yaml'));
+      // RPT-7: the report over the installation's own record.
+      await cp(join(EXAMPLES, 'reports', 'activity.yaml'), join(dir, 'activity.yaml'));
       const { code, lines } = await run(['validate', dir, '--strict', '--preset-dir', REPO_PRESETS]);
       expect(lines.filter((l) => !l.startsWith('preset ') && !l.startsWith('Configuration valid'))).toEqual([]);
       expect(code).toBe(0);

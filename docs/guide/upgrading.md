@@ -138,6 +138,12 @@ limit: **upgrade every worker within the hour.** A 1.5.0 worker that picks up th
 an ended run cannot render it, retries for about an hour and then marks it failed; a 1.6.0 worker
 that picks it up in between delivers it. Workers first, as always.
 
+Migration 0024 adds an index by time to `change_set` and to `approval`, for reports over the
+installation's own record. It is a plain `CREATE INDEX`: writes to each table wait while its
+index is built, a moment on most installations. With millions of change-sets, upgrade in a quiet
+hour. New and optional: a report source `records` with `window`, the block key `avg`, and
+`Download CSV` under a report's tables ([Reports](reports.md#report-on-what-went-through-mandate)).
+
 A role with `notify.results` now also hears when a run of a process it lists ends, if the run's
 starter has the role. `list_process_runs` is a new built-in tool; an operation, process or report
 of yours with that name keeps it, the loader warns, and the built-in tool is not offered until it
