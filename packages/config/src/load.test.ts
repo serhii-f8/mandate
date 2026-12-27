@@ -1140,7 +1140,7 @@ describe('SEC-10 rate_limits in the loaded configuration', () => {
     const dir = await loadConfigurationDirectory(VALID_DIR);
     if (!dir.ok) throw new Error('fixture invalid');
     expect(dir.configuration.rateLimits).toEqual(DEFAULT_RATE_LIMITS);
-    expect(DEFAULT_RATE_LIMITS).toEqual({ mcpUserPerMinute: 300, mcpServiceAccountPerMinute: 600, unauthenticatedPerMinute: 60 });
+    expect(DEFAULT_RATE_LIMITS).toEqual({ mcpUserPerMinute: 300, mcpServiceAccountPerMinute: 600, unauthenticatedPerMinute: 60, reportsUserPerMinute: 30 });
   });
 
   it('SEC-10 rate_limits fills missing keys key by key and may be set in one document only', async () => {

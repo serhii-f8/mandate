@@ -22,7 +22,7 @@ describe('CFG-1 CFG-2 the example configuration loads with the shipped presets',
     const roles = configuration.policy.roles.map((r) => r.id);
     expect(roles).toEqual(expect.arrayContaining(['content_manager', 'content_lead', 'integration_admin', 'auditor']));
 
-    expect(configuration.rateLimits).toEqual({ mcpUserPerMinute: 200, mcpServiceAccountPerMinute: 500, unauthenticatedPerMinute: 30 });
+    expect(configuration.rateLimits).toEqual({ mcpUserPerMinute: 200, mcpServiceAccountPerMinute: 500, unauthenticatedPerMinute: 30, reportsUserPerMinute: 30 });
 
     expect(configuration.serviceAccounts.size).toBe(1);
     expect([...configuration.serviceAccounts.values()][0]?.rateLimitPerMinute).toBe(1000);

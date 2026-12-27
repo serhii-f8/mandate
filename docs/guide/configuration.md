@@ -491,6 +491,7 @@ whole number from 1 to 100000. Absent keys take the defaults.
 | `mcp_user_per_minute` | 300 | Each signed-in user |
 | `mcp_service_account_per_minute` | 600 | Each service account (see `rate_limit_per_minute` to override) |
 | `unauthenticated_per_minute` | 60 | Requests without a valid token, per client address |
+| `reports_user_per_minute` | 30 | Since 1.5.0. Report views per person and minute, by the tool and the page together (RPT-5) |
 
 The client address comes from `X-Forwarded-For` only as far as `MANDATE_TRUST_PROXY` allows.
 
@@ -661,7 +662,7 @@ computed on request, as its viewer, from read operations. See [Reports](reports.
 | `input_schema` | JSON Schema object | required | `type: object` at its root |
 | `sources` | list | required | 1-5 |
 | `sources[].id` | ID | required | Unique in the report |
-| `sources[].call` | operation ID | required | An enabled read operation (HTTP or code binding) |
+| `sources[].call` | operation ID | required | An enabled read operation (HTTP or code binding; an operation bound to an upstream MCP tool is refused) |
 | `sources[].args` | mapping | `{}` | Literals and `{ input: <name> }`; the name is a required property of `input_schema` |
 | `sources[].max_records` | integer | 5000 | 1-5000. A source with more keeps the first and marks the report incomplete |
 | `blocks` | list | required | 1-12; each a mapping with one key: `stat`, `bars` or `table` |

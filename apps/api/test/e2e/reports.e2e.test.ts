@@ -292,8 +292,9 @@ describe('UI-9 report pages', () => {
   it('POL-4 over calls_per_minute the page answers 429 with retry-after and reads nothing more', async () => {
     const session = await login({ sub: 'busy-id', username: 'busy', groups: ['content'] });
     let limited: Awaited<ReturnType<typeof compute>> | undefined;
-    // The role allows 30 calls a minute; each view of the report is one call of its source.
-    for (let i = 0; i < 31 && limited === undefined; i++) {
+    // The role allows 30 calls a minute; each view of the report is one call of its source. Twice
+    // that, so a minute that turns during the loop does not hide the limit.
+    for (let i = 0; i < 63 && limited === undefined; i++) {
       const answer = await compute(session, REPORT, { input: { brand: 'acme' } });
       if (answer.status !== 200) limited = answer;
     }

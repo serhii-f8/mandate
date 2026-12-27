@@ -99,6 +99,24 @@ describe('RPT-1 loading reports', () => {
     expect(config.reportValidators.get('release.status')?.({}).ok).toBe(false);
   });
 
+  it('RPT-1 a source over an operation bound to an upstream MCP tool is refused: it has no records to read', async () => {
+    const mcp = `  - id: tools.list
+    connection: tools
+    risk: read
+    description: List things.
+    upstream: { tool: list_things, pin: sha256:${'ab'.repeat(32)} }
+`;
+    const result = await loadConfigurationSources([
+      { file: 'config.yaml', text: BASE.replace('operations:\n', `operations:\n${mcp}`).replace('connections:\n', 'connections:\n  - { id: tools, adapter: mcp, mcp_url: https://tools.example.test/mcp }\n') + ROLES + report(`      - { id: issues, call: tools.list }\n`, `      - stat: { title: Things, source: issues, count: true }\n`) },
+    ]);
+    expect(result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`)).toEqual(['reports[0].sources[0].call: must name an operation read over HTTP or by preset code']);
+  });
+
+  it('SEC-10 rate_limits.reports_user_per_minute is 30 unless set', async () => {
+    expect((await loaded(ROLES, report())).rateLimits.reportsUserPerMinute).toBe(30);
+    expect((await loaded(ROLES, report(), 'rate_limits: { reports_user_per_minute: 5 }\n')).rateLimits.reportsUserPerMinute).toBe(5);
+  });
+
   it('RPT-1 max_records is 5000 unless given, and without the key there are no reports', async () => {
     const config = await loaded(ROLES, report(SOURCES.replace(', max_records: 2000', '')));
     expect(config.reports.get('release.status')?.sources[0]?.maxRecords).toBe(5000);

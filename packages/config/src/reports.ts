@@ -9,7 +9,8 @@ import type { ArgumentValidator } from './argument-validators.js';
 import { pathToString } from './issues.js';
 import { checkStepArguments, templateReferences } from './processes.js';
 import type { ReportConfig } from './report-schema.js';
-import { closedFieldNames, propertiesOf, type Located, type RegisteredOperation } from './registry.js';
+import type { CodeOperation } from '@mandate/connector-sdk';
+import { closedFieldNames, propertiesOf, type Located, type OperationBinding, type RegisteredOperation } from './registry.js';
 import type { SourceDocument } from './yaml-source.js';
 
 type At = (source: SourceDocument, path: readonly PropertyKey[], message: string) => void;
@@ -19,6 +20,9 @@ export interface ReportPassInput {
   readonly roles: readonly Located<{ readonly id: string; readonly reports?: readonly string[] | undefined }>[];
   /** Every operation by ID, disabled ones included. */
   readonly operations: ReadonlyMap<string, RegisteredOperation>;
+  /** How each enabled operation is bound, and the module operation of a code-bound one. */
+  readonly bindings: ReadonlyMap<string, OperationBinding>;
+  readonly codeOperations: ReadonlyMap<string, CodeOperation>;
   /** A bound preset failed to load, so an unknown operation ID may be one of its operations. */
   readonly operationsIncomplete: boolean;
   /** Names a report may not take: the platform's own tools and the declared processes. */
@@ -36,6 +40,16 @@ export interface ReportPassResult {
 
 type Operand = { readonly record: string } | { readonly input: string };
 type Where = ReportConfig['blocks'][number] extends infer B ? (B extends Record<string, { where: infer W }> ? W : never) : never;
+
+function readable(input: ReportPassInput, operationId: string): boolean {
+  const binding = input.bindings.get(operationId);
+  // No binding: the operation's own error is reported elsewhere.
+  if (binding === undefined) return true;
+  if (binding.kind === 'http') return true;
+  if (binding.kind === 'mcp') return false;
+  const code = input.codeOperations.get(operationId);
+  return code === undefined || code.kind === 'read';
+}
 
 export function checkReports(input: ReportPassInput): ReportPassResult {
   const { at, operations } = input;
@@ -81,6 +95,8 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
         if (!input.operationsIncomplete) at(source, [...sPath, 'call'], 'names an operation that is not defined');
       } else if (!op.enabled) at(source, [...sPath, 'call'], 'names a disabled operation');
       else if (op.definition.risk !== 'read') at(source, [...sPath, 'call'], 'must name a read operation');
+      // The reader answers records for an HTTP read and for a read of preset code only.
+      else if (!readable(input, raw.call)) at(source, [...sPath, 'call'], 'must name an operation read over HTTP or by preset code');
 
       const refs: { ref: ProcessReference; path: readonly PropertyKey[] }[] = [];
       templateReferences(raw.args, [...sPath, 'args'], refs);

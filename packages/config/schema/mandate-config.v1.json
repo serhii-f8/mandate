@@ -4266,6 +4266,11 @@
           "minimum": 1,
           "type": "integer"
         },
+        "reports_user_per_minute": {
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
         "unauthenticated_per_minute": {
           "maximum": 100000,
           "minimum": 1,

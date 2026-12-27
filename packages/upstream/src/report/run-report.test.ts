@@ -6,7 +6,7 @@ import type { RateCounter, ReadPage, ReportDefinition, UpstreamReader } from '@m
 import { InMemoryAuditLog, InMemoryRateCounter } from '@mandate/testing';
 import { runReport } from './run-report.js';
 
-const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean } = {}): string => `version: 1
+const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number } = {}): string => `version: 1
 connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
@@ -53,11 +53,12 @@ roles:
     reports: [release.status]
     ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
     grants:
-      - { operation: issues.search${options.onlyOpen === true ? ', scope: { state: [open] }' : ''} }
+      - { operation: issues.search${options.onlyOpen === true ? ', scope: { state: [open] }' : ''}${options.denyTitle === true ? ', deny_fields: [title]' : ''} }
       - { operation: milestones.list }
       - { operation: labels.list }
 role_mapping:
   - { group: release, roles: [releaser] }
+${options.reportsPerMinute === undefined ? '' : `rate_limits: { reports_user_per_minute: ${String(options.reportsPerMinute)} }`}
 `;
 
 async function config(options: Parameters<typeof yaml>[0] = {}): Promise<LoadedConfiguration> {
@@ -93,6 +94,8 @@ async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader
   const configuration = await config(options);
   const audit = new InMemoryAuditLog();
   const reader = options.reader ?? tracker(3);
+  // One counter for every run of a setup: a limit counts across views.
+  const rateCounter = options.rateCounter ?? new InMemoryRateCounter();
   let id = 0;
   const definition: ReportDefinition | undefined = configuration.reports.get('release.status');
   if (definition === undefined) throw new Error('the report did not load');
@@ -100,7 +103,7 @@ async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader
     runReport(
       {
         audit,
-        rateCounter: options.rateCounter ?? new InMemoryRateCounter(),
+        rateCounter,
         readerFor: () => reader,
         newId: () => `00000000-0000-4000-8000-${String((id += 1)).padStart(12, '0')}`,
         now: () => new Date('2026-12-27T10:00:30.000Z'),
@@ -171,14 +174,68 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 4, complete: true });
   });
 
-  it('RPT-5 an upstream that ignores the page argument does not keep the report reading: it ends incomplete', async () => {
+  it('RPT-4 an upstream that ignores the page argument fails the report: a repeated page is never counted twice', async () => {
     const reader = tracker(0, (operationId) => (operationId === 'issues.search' ? { ok: true, items: issues(1), truncated: false } : undefined));
     const t = await setup({ maxRecords: 6, reader });
+    expect(await t.run()).toEqual({ ok: false, code: 'read_failed', source: 'issues', reason: 'paging_ignored' });
+    expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(2);
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
+  });
+
+  it('RPT-4 a single answer whose total is more than what it holds is incomplete', async () => {
+    const reader = tracker(0, (operationId) => (operationId === 'milestones.list' ? { ok: true, items: [{ id: 'm1' }, { id: 'm2' }], total: 200, truncated: false } : undefined));
+    const outcome = await (await setup({ reader })).run();
+    if (!outcome.ok) throw new Error(outcome.code);
+    expect(outcome.result.blocks[1]).toEqual({ kind: 'stat', title: 'Milestones', value: 2, complete: false });
+    expect(outcome.result.complete).toBe(false);
+  });
+
+  it('RPT-4 a walk that ends before the total the upstream named is incomplete', async () => {
+    // The upstream says ten, and stops serving pages after three records.
+    const reader = tracker(0, (operationId, args) => (operationId === 'issues.search' ? { ok: true, items: issues(3).slice((Number(args.page) - 1) * 2, Number(args.page) * 2), total: 10, truncated: false } : undefined));
+    const outcome = await (await setup({ reader })).run();
+    if (!outcome.ok) throw new Error(outcome.code);
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: false });
+  });
+
+  it('RPT-4 a total equal to what was read leaves the source complete', async () => {
+    const reader = tracker(0, (operationId, args) => (operationId === 'issues.search' ? { ok: true, items: issues(3).slice((Number(args.page) - 1) * 2, Number(args.page) * 2), total: 3, truncated: false } : undefined));
+    const outcome = await (await setup({ reader })).run();
+    if (!outcome.ok) throw new Error(outcome.code);
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 3, complete: true });
+  });
+
+  it('RPT-5 a source is never read for more than 100 pages, whatever its page size', async () => {
+    const reader = tracker(400);
+    const t = await setup({ pageSize: 1, reader });
     const outcome = await t.run();
     if (!outcome.ok) throw new Error(outcome.code);
-    expect(outcome.result.blocks[0]).toMatchObject({ complete: false });
-    // Pages of two for six records: three pages and one more to see the end.
-    expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(4);
+    expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(100);
+    expect(outcome.result.blocks[0]).toEqual({ kind: 'stat', title: 'Issues', value: 100, complete: false });
+  });
+
+  it('RPT-5 SEC-10 a user may view reports_user_per_minute reports a minute; the next is rate limited before any decision or read', async () => {
+    const t = await setup({ reportsPerMinute: 2 });
+    expect((await t.run()).ok).toBe(true);
+    expect((await t.run()).ok).toBe(true);
+    const decisions = t.audit.events.length;
+    const reads = t.reader.calls.length;
+    expect(await t.run()).toEqual({ ok: false, code: 'rate_limited', retryAfterMs: 30_000 });
+    expect(t.audit.events).toHaveLength(decisions);
+    expect(t.reader.calls).toHaveLength(reads);
+  });
+
+  it('RPT-5 SEC-10 a rate counter that fails refuses the view: the limit fails closed', async () => {
+    const t = await setup({ rateCounter: { hit: () => Promise.reject(new Error('down')) } as unknown as RateCounter });
+    expect(await t.run()).toEqual({ ok: false, code: 'unavailable' });
+    expect(t.reader.calls).toEqual([]);
+  });
+
+  it('RPT-5 POL-3 SEC-1 a source that asks for a field the viewer\'s grant denies refuses the whole report, before anything is read', async () => {
+    const t = await setup({ denyTitle: true });
+    expect(await t.run()).toEqual({ ok: false, code: 'policy_denied', source: 'issues', reason: 'denied_field' });
+    expect(t.reader.calls).toEqual([]);
+    expect(t.audit.events.filter((r) => r.action === 'report.viewed')).toEqual([]);
   });
 
   it('RPT-5 a page the upstream cut short makes the source incomplete', async () => {

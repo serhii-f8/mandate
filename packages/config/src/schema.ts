@@ -146,9 +146,11 @@ export interface RateLimits {
   readonly mcpUserPerMinute: number;
   readonly mcpServiceAccountPerMinute: number;
   readonly unauthenticatedPerMinute: number;
+  /** RPT-5: report views per caller and minute. */
+  readonly reportsUserPerMinute: number;
 }
 
-export const DEFAULT_RATE_LIMITS: RateLimits = { mcpUserPerMinute: 300, mcpServiceAccountPerMinute: 600, unauthenticatedPerMinute: 60 };
+export const DEFAULT_RATE_LIMITS: RateLimits = { mcpUserPerMinute: 300, mcpServiceAccountPerMinute: 600, unauthenticatedPerMinute: 60, reportsUserPerMinute: 30 };
 
 /** AUTH-4: an OAuth client (`azp`) that calls as a service account, with exactly one role. */
 const serviceAccount = z.strictObject({
@@ -205,6 +207,8 @@ export const configDocumentSchema = z.strictObject({
       mcp_user_per_minute: rateLimit.optional(),
       mcp_service_account_per_minute: rateLimit.optional(),
       unauthenticated_per_minute: rateLimit.optional(),
+      /** RPT-5: report views per caller and minute, by the tool and by the page together. */
+      reports_user_per_minute: rateLimit.optional(),
     })
     .optional(),
 });

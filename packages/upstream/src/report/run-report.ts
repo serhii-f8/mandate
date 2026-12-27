@@ -8,6 +8,7 @@
  */
 import type { LoadedConfiguration } from '@mandate/config';
 import { computeReport, resolveArgs, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportSource, type ReportSourceData, type UpstreamReader } from '@mandate/core';
+import { isDeepStrictEqual } from 'node:util';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
 import { snapshotOf } from '../call/snapshot.js';
@@ -34,12 +35,19 @@ export type RunReportOutcome =
   /** `source` is the source that was refused or failed; `reason` a code, never upstream text. */
   | { readonly ok: false; readonly code: 'policy_denied' | 'read_failed'; readonly source: string; readonly reason: string }
   | { readonly ok: false; readonly code: 'invalid_arguments'; readonly source: string }
-  | { readonly ok: false; readonly code: 'rate_limited'; readonly source: string; readonly retryAfterMs: number }
+  /** Without `source`: the caller's own report limit (`rate_limits.reports_user_per_minute`). */
+  | { readonly ok: false; readonly code: 'rate_limited'; readonly source?: string; readonly retryAfterMs: number }
   | { readonly ok: false; readonly code: 'unavailable' };
 
 type Failure = Extract<RunReportOutcome, { readonly ok: false }>;
 
-/** Reads one source: every page up to its record limit. Never more pages than the limit needs. */
+/** No source is read for more pages than this in one view, whatever its page size and record limit. */
+export const MAX_REPORT_SOURCE_PAGES = 100;
+
+/**
+ * Reads one source: every page up to its record limit. Complete only when nothing says there is
+ * more: no cut answer, no total above what was read, and a walk that reached an empty page.
+ */
 async function readSource(
   reader: UpstreamReader,
   source: ReportSource,
@@ -53,17 +61,25 @@ async function readSource(
     if (!read.ok) return { failed: read.code };
     items.push(...read.items);
     // Without a paging declaration the answer may be one page of more.
-    return items.length > source.maxRecords || read.truncated || paging === undefined ? cut() : { items, complete: true };
+    const more = read.truncated || paging === undefined || (read.total !== undefined && read.total > items.length);
+    return items.length > source.maxRecords || more ? cut() : { items, complete: true };
   }
-  // An upstream that ignores the page argument answers the same page for ever: one page past what the limit needs is the end.
-  const lastPage = Math.ceil(source.maxRecords / paging.pageSize) + 1;
+  const lastPage = Math.min(Math.ceil(source.maxRecords / paging.pageSize) + 1, MAX_REPORT_SOURCE_PAGES);
+  let previous: readonly Record<string, unknown>[] | undefined;
+  let total: number | undefined;
   for (let page = 1; page <= lastPage; page += 1) {
     const read = await reader.read(source.call, { ...args, [paging.pageArg]: page, [paging.pageSizeArg]: paging.pageSize });
     if (!read.ok) return { failed: read.code };
+    // An upstream that ignores the page argument answers the same page again: counting it twice
+    // would show a number that is too high, so the report fails instead.
+    if (read.items.length > 0 && previous !== undefined && isDeepStrictEqual(read.items, previous)) return { failed: 'paging_ignored' };
+    previous = read.items;
+    if (read.total !== undefined) total = Math.max(total ?? 0, read.total);
     items.push(...read.items);
     if (read.truncated || items.length > source.maxRecords) return cut();
     // Only an empty page ends the walk: an upstream may cap its pages below the declared size.
-    if (read.items.length === 0) return { items, complete: true };
+    // An upstream that named a larger total stopped serving before its end.
+    if (read.items.length === 0) return total !== undefined && total > items.length ? cut() : { items, complete: true };
   }
   return cut();
 }
@@ -71,6 +87,17 @@ async function readSource(
 export async function runReport(deps: RunReportDeps, input: RunReportInput): Promise<RunReportOutcome> {
   const { definition, caller, correlationId, configuration } = input;
   const snapshot = snapshotOf(configuration);
+
+  // 0. SEC-10: the caller's report views of this minute, whichever way they come (tool or page).
+  try {
+    const views = await deps.rateCounter.hit(`reports|${caller.subject}`, minuteWindow(deps.now()));
+    if (views > configuration.rateLimits.reportsUserPerMinute) {
+      return { ok: false, code: 'rate_limited', retryAfterMs: minuteWindow(deps.now()).getTime() + 60_000 - deps.now().getTime() };
+    }
+  } catch {
+    // Fail closed: a limit that cannot be counted is not passed.
+    return { ok: false, code: 'unavailable' };
+  }
 
   // 1. Every source is authorized before anything is read.
   const calls: { readonly source: ReportSource; readonly args: Readonly<Record<string, unknown>> }[] = [];

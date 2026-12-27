@@ -78,7 +78,7 @@ export function reportFailedAnswer(outcome: Extract<RunReportOutcome, { readonly
       return answer(`the input makes invalid arguments for source ${outcome.source}`, { reason: outcome.code, source: outcome.source });
     case 'rate_limited': {
       const seconds = Math.max(1, Math.ceil(outcome.retryAfterMs / 1000));
-      return answer(`the call rate limit was reached. Try again in ${String(seconds)} seconds`, { reason: outcome.code, retry_after_seconds: seconds });
+      return answer(`${outcome.source === undefined ? 'the report rate limit' : 'the call rate limit'} was reached. Try again in ${String(seconds)} seconds`, { reason: outcome.code, retry_after_seconds: seconds });
     }
     case 'unavailable':
       return answer('the service is unavailable. Try again later', { reason: outcome.code });

@@ -53,10 +53,13 @@ How much a source reads depends on what the operation declares:
 | no `paging` | one call | never: nothing says it was the whole list |
 
 `max_records` is 5000 unless you set it lower, and never more. A source that has more keeps the
-first `max_records` and marks everything computed from it as incomplete.
+first `max_records` and marks everything computed from it as incomplete. So does a source whose
+upstream says there are more records than it returned, and a source that needs more than 100
+pages. A tracker that answers the same page twice fails the report (`read_failed`,
+`paging_ignored`): its operation declares paging the tracker does not do.
 
 The operation must be an HTTP read or a code read. An operation bound to a tool of an upstream MCP
-server cannot be a source.
+server cannot be a source; the loader refuses it.
 
 ### Blocks
 
@@ -122,7 +125,7 @@ A report is shown whole or not at all:
 | A source is denied (scope, a denied field, no grant) | error `policy_denied`, the source and the reason code | 403 `policy_denied` |
 | A source could not be read | error `read_failed`, the source and a code | 502 `read_failed` |
 | The input makes invalid arguments for a source | error `invalid_arguments` | 400 `invalid_input` |
-| The role's `calls_per_minute` is used up | error `rate_limited` | 429 with `Retry-After` |
+| The role's `calls_per_minute` or the viewer's report limit is used up | error `rate_limited` | 429 with `Retry-After` |
 
 An answer that is not the report carries a code and nothing of the report.
 
@@ -142,9 +145,14 @@ Because nothing is stored, a report cannot show a trend over time.
 ## Cost and limits
 
 Opening a report calls the upstream system: one call per page of every source. Keep `max_records`
-as low as the question allows, and prefer the operation's own filters to a `where`. Each source
-counts once against the role's `calls_per_minute`; a view on the page also counts against the
-user's endpoint limit (`rate_limits.mcp_user_per_minute`), like a call of the tool.
+as low as the question allows, and prefer the operation's own filters to a `where`.
+
+| Limit | Default | What it bounds |
+| --- | --- | --- |
+| `rate_limits.reports_user_per_minute` | 30 | Report views per person and minute, by the tool and the page together |
+| 100 pages per source | fixed | Upstream calls of one source in one view |
+| The role's `calls_per_minute` | none | Each source counts once, like a call of its operation |
+| `rate_limits.mcp_user_per_minute` | 300 | A view on the page counts like a call of the tool |
 
 ## Prove it
 

@@ -55,6 +55,12 @@ Option 1.
   call that is always marked incomplete, because nothing says it was the whole list. A block
   over a source that was cut carries `complete: false`, and so does the report; the text, the
   widget and the page all say so.
+- **A number is never too high.** A source whose upstream names a total above what was read is
+  incomplete. A page equal to the page before it (an upstream that ignores the page argument)
+  fails the report instead of being counted again.
+- **A view is bounded.** No source is read for more than 100 pages in one view, and a caller may
+  view `rate_limits.reports_user_per_minute` reports a minute (default 30), by the tool and the
+  page together. With 5 sources that is at most 500 upstream calls per view.
 - **Nothing is stored.** The records live for the request. The audit keeps that the report was
   viewed (`report.viewed`, with the number of sources and whether it was complete), never its
   input and never what it showed.
@@ -65,8 +71,8 @@ Option 1.
   the input schema. Both render the same component from the same answer.
 - **The page computes with a POST.** The input goes in the body under the CSRF check, so it never
   appears in an address that a proxy or a browser history keeps. A page view spends the user's
-  MCP endpoint budget (`rate_limits.mcp_user_per_minute`), and each source the role's
-  `calls_per_minute`; there is no separate limit for report pages.
+  MCP endpoint budget (`rate_limits.mcp_user_per_minute`) like a call of the tool, each source
+  the role's `calls_per_minute`, and each view the caller's report limit.
 
 ## Consequences
 
@@ -76,7 +82,9 @@ Option 1.
   source. The limits above bound it; there is no cache, because a cache would be stored business
   data with its own authorization problem.
 - A source must be an HTTP read or a code read. An operation bound to an upstream MCP tool has no
-  item shape and fails the report with `read_failed` (`not_readable`).
+  item shape; the loader refuses it as a source.
+- A source at page size 50 holds at most 5000 records in 100 pages; an operation with a smaller
+  page size gives a report over fewer records, marked incomplete.
 - A field the upstream leaves out counts as absent in a `where`; a mistyped field name in a
   source that does not name its fields as a literal list is therefore not caught by the loader.
 - Bars are `<meter>` elements, not a chart library: the bundle stays small and loads nothing.
