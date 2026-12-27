@@ -8,6 +8,7 @@
  * repositories and is idempotent, so it may be repeated. Nothing here uses a model, and upstream
  * content is data.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { LoadedConfiguration, OperationPaging } from '@mandate/config';
 import {
   PROCESS_LOOK_MS,
@@ -113,14 +114,19 @@ export async function readStep(
 ): Promise<ReadStep> {
   const items: Record<string, unknown>[] = [];
   const walk = paging !== undefined && paging !== 'none' ? paging : undefined;
+  let previous: readonly Record<string, unknown>[] | undefined;
   for (let page = 1; ; page += 1) {
     const read = await reader.read(operationId, walk === undefined ? args : { ...args, [walk.pageArg]: page, [walk.pageSizeArg]: walk.pageSize });
     if (!read.ok) return { ok: false, stopCode: 'read_failed', code: read.code };
     if (read.truncated) return { ok: false, stopCode: 'read_truncated', code: 'truncated' };
+    // An upstream that ignores the page argument answers the same page again. Acting on the list
+    // would act on each record many times over, so the read fails, as a report's does (RPT-4).
+    if (read.items.length > 0 && previous !== undefined && isDeepStrictEqual(read.items, previous)) return { ok: false, stopCode: 'read_failed', code: 'paging_ignored' };
+    previous = read.items;
     for (const item of read.items) items.push(pick(item, fields));
     if (items.length > MAX_STEP_RECORDS) return { ok: false, stopCode: 'read_truncated', code: 'too_many_records' };
     // Only an empty page ends the walk: an upstream may cap its pages below the declared size,
-    // so a short page says nothing. An upstream that ignores the page argument runs into the limit above.
+    // so a short page says nothing.
     if (walk === undefined || read.items.length === 0) break;
   }
   const [only] = items;

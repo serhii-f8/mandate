@@ -328,6 +328,14 @@ describe('PRC-5 read steps', () => {
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
   });
 
+  it('PRC-5 PRC-7 an upstream that ignores the page argument stops the run read_failed with the code paging_ignored instead of reading the same page to the cap', async () => {
+    const reader = new FakeReader(() => ({ ok: true, items: issues(3), truncated: false }));
+    const t = await setup({ reader });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_failed' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'paging_ignored' });
+    expect(reader.calls).toHaveLength(2);
+  });
+
   it('PRC-5 PRC-7 a page the upstream cut short stops the run read_truncated', async () => {
     const t = await setup({ reader: new FakeReader(() => ({ ok: true, items: issues(2), truncated: true })) });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });

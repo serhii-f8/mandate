@@ -19,6 +19,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Fixed
 
+- A process read whose upstream ignores the page argument stops the run `read_failed` (`paging_ignored`) at the second page. It used to read the same page until the 5000-record limit and stop `read_truncated` (PRC-5).
 - CI runs the acceptance scripts that need only the Gitea sandbox (`phase-9`, `process`, `triggers`, `reports`, `packages`) on every push and pull request; they ran only on a developer's machine before.
 - Guides: `deny_fields` refuses a call that touches a listed field, it does not remove the field from an answer (POL-3); a trigger whose cron sets both day fields fires only when both match, and a date that never comes loads (TRG-1); workers are replaced before the `api` in a rolling upgrade. The README of `@mandate/gitea-issues` names the licence of its vendored specification (PSET-2).
 
