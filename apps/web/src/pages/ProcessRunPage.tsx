@@ -80,6 +80,12 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
       <h1>{run.title}</h1>
       <p className="run-meta">
         <code>{run.processId}</code> · started {new Date(run.startedAt).toLocaleString()}
+        {run.trigger === undefined ? null : (
+          <span>
+            {' '}
+            by the trigger <code>{run.trigger}</code>
+          </span>
+        )}
       </p>
       <p className={`run-status run-status-${run.status}`}>{statusLine(run)}</p>
       <ol className="run-steps">

@@ -51,6 +51,8 @@ export interface ProcessRunDetail {
   status: string;
   stopCode?: string;
   startedAt: string;
+  /** TRG-2: the trigger that started the run. */
+  trigger?: string;
   steps: { id: string; operation: string; status: string; wait?: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
 }
 

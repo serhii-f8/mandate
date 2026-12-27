@@ -120,4 +120,16 @@ describe('UI-8 the page of a process run', () => {
     });
     spy.mockRestore();
   });
+
+  it('UI-8 TRG-2 says which trigger started the run; a run a person started says nothing of the kind', async () => {
+    stub(200, { ...run, trigger: 'nightly' });
+    const first = render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    expect(screen.getByText(/by the trigger/).textContent).toContain('nightly');
+    first.unmount();
+    stub(200, run);
+    render(<ProcessRunPage id={ID} />);
+    await screen.findByRole('heading', { name: 'Close a release' });
+    expect(screen.queryByText(/by the trigger/)).toBeNull();
+  });
 });
