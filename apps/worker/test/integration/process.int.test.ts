@@ -11,6 +11,7 @@
 import { CHANGESET_WORKFLOW } from '@mandate/temporal';
 import { recordApproval } from '@mandate/testing';
 import type { LoadedConfiguration } from '@mandate/config';
+import type { ProcessStep } from '@mandate/core';
 import type { WorkflowHandle } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { changesetWorkflow } from '../../src/workflows/changeset.js';
@@ -205,6 +206,20 @@ describe('PRC-7 process workflow', () => {
       expect(await infra.repository.ofProcessStep(runId, 2)).toBeUndefined();
       // The change-set is an ordinary one and stays the starter's to cancel or confirm.
       expect((await infra.repository.get(prepared.id))?.status).toBe('prepared');
+    });
+  });
+
+  it('PRC-11 a run waits at a wait step for its time and then goes on, with no new workflow command', async () => {
+    await withWorker({}, async (worker) => {
+      const settle: ProcessStep = { id: 'settle', wait: { seconds: 2 }, args: {}, require: [], submit: 'manual' };
+      const { runId, handle } = await startRun(worker, configuration, [settle, FOUND]);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      expect((await stepsOf(worker, runId)).map((s) => [s.stepId, s.status])).toEqual([['settle', 'completed'], ['found', 'read_done']]);
+      // The wait is the timer the workflow already sets for a rate retry: one timer, started once.
+      const history = await handle.fetchHistory();
+      expect((history.events ?? []).filter((e) => e.timerStartedEventAttributes != null)).toHaveLength(1);
+      const rows = await infra.database.pool.query<{ details: Record<string, unknown> }>("select details from audit_event where action = 'process.step' and details->>'run_id' = $1 order by seq", [runId]);
+      expect(rows.rows.map((r) => [r.details.step, r.details.status])).toEqual([['settle', 'waiting'], ['settle', 'completed'], ['found', 'read_done']]);
     });
   });
 

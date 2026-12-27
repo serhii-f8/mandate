@@ -18,6 +18,8 @@ export const STOP_CODE_TEXT: Readonly<Record<string, string>> = {
   operation_missing: 'the operation of a step is no longer configured.',
   preparation_failed: 'a step could not be prepared.',
   expired: 'the run made no progress for too long.',
+  wait_timeout: 'a condition a step waited for did not hold in time.',
+  unconfirmed_write: 'a write of a scheduled run needed no approval, and nobody was there to confirm it.',
 };
 
 const STEP_TEXT: Readonly<Record<string, string>> = {
@@ -28,6 +30,14 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
   completed: 'Completed',
   stopped: 'Stopped',
 };
+
+/** PRC-11, PRC-12: a wait step waits for something other than a change-set. */
+const WAIT_TEXT: Readonly<Record<string, string>> = { time: 'Waiting for the set time', condition: 'Waiting for its condition' };
+
+function stepText(step: { status: string; wait?: string }): string {
+  if (step.status === 'waiting' && step.wait !== undefined) return WAIT_TEXT[step.wait] ?? 'Waiting';
+  return STEP_TEXT[step.status] ?? step.status;
+}
 
 const RUN_TEXT: Readonly<Record<string, string>> = { running: 'Running', completed: 'Completed', cancelled: 'Cancelled' };
 
@@ -76,7 +86,7 @@ export function ProcessRunPage({ id }: { id: string }): ReactElement {
         {run.steps.map((step, i) => (
           <li key={step.id}>
             <span>{String(i + 1)}</span>
-            <strong>{step.id}</strong> <code>{step.operation}</code> <span>{STEP_TEXT[step.status] ?? step.status}</span>
+            <strong>{step.id}</strong> {step.operation === '' ? null : <code>{step.operation}</code>} <span>{stepText(step)}</span>
             {step.code === undefined ? null : (
               <>
                 {' '}

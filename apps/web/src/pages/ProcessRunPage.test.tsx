@@ -77,7 +77,25 @@ describe('UI-8 the page of a process run', () => {
       operation_missing: 'the operation of a step is no longer configured.',
       preparation_failed: 'a step could not be prepared.',
       expired: 'the run made no progress for too long.',
+      wait_timeout: 'a condition a step waited for did not hold in time.',
+      unconfirmed_write: 'a write of a scheduled run needed no approval, and nobody was there to confirm it.',
     });
+  });
+
+  it('UI-8 PRC-11 PRC-12 a waiting wait step says what it waits for, not that it waits for a change-set', async () => {
+    stub(200, {
+      ...run,
+      steps: [
+        { id: 'settle', operation: '', status: 'waiting', wait: 'time' },
+        { id: 'green', operation: 'ci.builds.get', status: 'waiting', wait: 'condition' },
+      ],
+    });
+    render(<ProcessRunPage id={ID} />);
+    await waitFor(() => {
+      expect(screen.getByText('Waiting for the set time')).toBeDefined();
+    });
+    expect(screen.getByText('Waiting for its condition')).toBeDefined();
+    expect(screen.queryByText('Waiting for its change-set')).toBeNull();
   });
 
   it('UI-8 a 404 shows not found; a code the page does not know is shown as it is (SEC-5: as text)', async () => {

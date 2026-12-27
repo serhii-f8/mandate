@@ -6,7 +6,7 @@ import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateC
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
 import { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError } from './advance-step.js';
 
-const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number } = {}): string => `version: 1
+const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean } = {}): string => `version: 1
 connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
 operations:
@@ -71,8 +71,7 @@ roles:
     ${options.callsPerMinute === undefined ? '' : `limits: { calls_per_minute: ${String(options.callsPerMinute)} }`}
     grants:
       - { operation: issues.search, scope: { state: [open, closed] } }
-      - { operation: issues.milestone }
-      - { operation: catalog.update_content, scope: { brand: [acme] } }
+${options.withoutMilestoneGrant === true ? '' : '      - { operation: issues.milestone }\n'}      - { operation: catalog.update_content, scope: { brand: [acme] } }
     approval: { required: ${options.approval ?? 'always'}, steps: [{ role: lead }] }
   - id: lead
     grants: []
@@ -128,11 +127,14 @@ interface Options {
   reader?: FakeReader;
   rateCounter?: RateCounter;
   idleHours?: number;
+  /** A clock the test moves; default: fixed at NOW. */
+  clock?: { now: Date };
 }
 
 async function setup(o: Options = {}) {
   const audit = new InMemoryAuditLog();
-  const runs = new InMemoryProcessRunRepository(audit);
+  const clock = (): Date => o.clock?.now ?? NOW;
+  const runs = new InMemoryProcessRunRepository(audit, { now: clock });
   const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
   const reader = o.reader ?? new FakeReader(paged(issues(3)));
   const started: string[] = [];
@@ -162,7 +164,7 @@ async function setup(o: Options = {}) {
       return Promise.resolve();
     },
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
-    now: () => NOW,
+    now: clock,
   });
   const at = new Date(NOW.getTime() - (o.idleHours ?? 0) * HOUR);
   const run: ProcessRun = {
@@ -636,5 +638,138 @@ describe('PRC-7 the waits a run is told to make', () => {
     );
     expect(await activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
     expect(await activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'retry_later', afterMs: 1_000 });
+  });
+});
+
+describe('PRC-11 a wait step', () => {
+  const SETTLE: ProcessStep = { id: 'settle', wait: { seconds: 600 }, args: {}, require: [], submit: 'manual' };
+  const later = (ms: number): Date => new Date(NOW.getTime() + ms);
+
+  it('PRC-11 starts waiting with its deadline, calls nothing, and tells the run to come back when it ends', async () => {
+    const t = await setup({ steps: [SETTLE, SEARCH] });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 600_000 });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'waiting', result: { kind: 'wait', until: later(600_000).toISOString() } });
+    expect(t.reader.calls).toHaveLength(0);
+    expect(t.rows('policy.decision')).toHaveLength(0);
+    expect(t.rows('process.step').at(-1)?.details).toMatchObject({ step: 'settle', status: 'waiting', seconds: 600 });
+  });
+
+  it('PRC-11 a look before the deadline waits for the rest; a look at it completes the step', async () => {
+    const clock = { now: NOW };
+    const t = await setup({ steps: [SETTLE, SEARCH], clock });
+    await t.activities.advanceStep(RUN, 0, CS);
+    clock.now = later(599_000);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 1000 });
+    clock.now = later(600_000);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'completed' });
+    expect((await t.stepRow(0))?.result).toBeUndefined();
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+  });
+
+  it('PRC-11 PRC-7 a wait longer than the expiry period is not expired: it is kept alive every half period and ends on time', async () => {
+    const clock = { now: NOW };
+    const long: ProcessStep = { ...SETTLE, wait: { seconds: 400 * 3600 } };
+    const t = await setup({ steps: [long, SEARCH], clock });
+    // The default expiry is 168 hours: the run is asked back after 84.
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 84 * HOUR });
+    clock.now = later(200 * HOUR);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 84 * HOUR });
+    expect((await t.runs.get(RUN))?.progressedAt.getTime()).toBe(later(200 * HOUR).getTime());
+    expect(await t.runs.expired(later(200 * HOUR - 168 * HOUR), 10)).toEqual([]);
+    clock.now = later(400 * HOUR);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+  });
+
+  it('PRC-11 PRC-7 a cancel request ends a waiting run at its next look', async () => {
+    const t = await setup({ steps: [SETTLE, SEARCH] });
+    await t.activities.advanceStep(RUN, 0, CS);
+    await t.runs.requestCancel(RUN);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'cancelled' });
+  });
+});
+
+describe('PRC-12 a wait_until step', () => {
+  const later = (ms: number): Date => new Date(NOW.getTime() + ms);
+  const GREEN: ProcessStep = {
+    id: 'green',
+    call: 'issues.milestone',
+    args: { name: 'v1' },
+    require: [{ code: 'condition', require: [{ equals: [{ from: 'green', value: 'state' }, { value: 'closed' }] }] }],
+    submit: 'manual',
+    poll: { everySeconds: 120, timeoutSeconds: 600 },
+  };
+  const USE = step('found', 'issues.search', { state: { from: 'green', value: 'state' }, fields: ['id'] });
+  const milestone = (state: { value: string }) =>
+    new FakeReader((operationId, args) => (operationId === 'issues.milestone' ? { ok: true, items: [{ name: 'v1', state: state.value, note: MARKER }], truncated: false } : paged(issues(1))(operationId, args)));
+
+  it('PRC-12 reads as the starter with an audited decision, and asks to be polled again while the condition does not hold', async () => {
+    const t = await setup({ steps: [GREEN, USE], reader: milestone({ value: 'open' }) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 120_000 });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'waiting', result: { kind: 'wait', until: later(600_000).toISOString() } });
+    expect(t.rows('policy.decision')).toHaveLength(1);
+    expect(t.rows('policy.decision')[0]).toMatchObject({ actor: 'alice-id', decision: 'allow', details: { operation: 'issues.milestone' } });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 120_000 });
+    expect(t.rows('policy.decision')).toHaveLength(2);
+  });
+
+  it('PRC-12 completes when the condition holds and leaves the record, reduced to the referenced fields, to later steps', async () => {
+    const state = { value: 'open' };
+    const t = await setup({ steps: [GREEN, USE], reader: milestone(state) });
+    await t.activities.advanceStep(RUN, 0, CS);
+    state.value = 'closed';
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(0)).toEqual({ runId: RUN, stepId: 'green', position: 0, status: 'completed', result: { kind: 'record', value: { state: 'closed' } } });
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
+    expect(t.reader.calls.at(-2)?.args).toMatchObject({ state: 'closed' });
+  });
+
+  it('PRC-12 a condition that holds at the first look completes the step at once', async () => {
+    const t = await setup({ steps: [GREEN, USE], reader: milestone({ value: 'closed' }) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'completed', result: { kind: 'record', value: { state: 'closed' } } });
+  });
+
+  it('PRC-12 PRC-7 a condition that does not hold by the timeout stops the run wait_timeout; the last wait is no longer than the deadline allows', async () => {
+    const clock = { now: NOW };
+    const t = await setup({ steps: [GREEN, USE], reader: milestone({ value: 'open' }), clock });
+    await t.activities.advanceStep(RUN, 0, CS);
+    clock.now = later(540_000);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 60_000 });
+    clock.now = later(600_000);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'wait_timeout' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'condition_not_met' });
+    expect(JSON.stringify(t.audit.events)).not.toContain(MARKER);
+  });
+
+  it('PRC-12 PRC-4 a starter who loses the grant while waiting stops the run policy_denied at the next poll', async () => {
+    const t = await setup({ steps: [GREEN, USE], reader: milestone({ value: 'open' }) });
+    await t.activities.advanceStep(RUN, 0, CS);
+    t.state.configuration = await config({ withoutMilestoneGrant: true });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'policy_denied' });
+    expect(t.reader.calls).toHaveLength(1);
+  });
+
+  it('PRC-12 PRC-7 a poll that fails upstream stops the run read_failed instead of polling on', async () => {
+    let fail = false;
+    const reader = new FakeReader(() => (fail ? { ok: false, code: 'http_status' } : { ok: true, items: [{ name: 'v1', state: 'open' }], truncated: false }));
+    const t = await setup({ steps: [GREEN, USE], reader });
+    await t.activities.advanceStep(RUN, 0, CS);
+    fail = true;
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_failed' });
+  });
+
+  it('PRC-12 a read that answers no record or several stops the run read_failed with the code not_one_record', async () => {
+    const reader = new FakeReader(() => ({ ok: true, items: [], truncated: false }));
+    const t = await setup({ steps: [GREEN, USE], reader });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_failed' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'not_one_record' });
+  });
+
+  it('PRC-12 POL-4 a calls_per_minute refusal delays the poll and does not stop the run', async () => {
+    const t = await setup({ configuration: await config({ callsPerMinute: 1 }), steps: [GREEN, USE], reader: milestone({ value: 'open' }) });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 120_000 });
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'retry_later', afterMs: 60_000 });
+    expect((await t.runs.get(RUN))?.status).toBe('running');
   });
 });

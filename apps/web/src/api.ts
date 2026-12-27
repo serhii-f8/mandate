@@ -51,7 +51,7 @@ export interface ProcessRunDetail {
   status: string;
   stopCode?: string;
   startedAt: string;
-  steps: { id: string; operation: string; status: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
+  steps: { id: string; operation: string; status: string; wait?: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
 }
 
 export interface AuditPage {

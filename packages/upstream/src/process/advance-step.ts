@@ -258,6 +258,118 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     return wait;
   };
 
+  /** PRC-4: the step's call, authorized as the starter by the path of a tool call; a refusal is the step's answer. */
+  const authorize = async (
+    run: ProcessRun,
+    row: RunStep,
+    configuration: LoadedConfiguration,
+    operation: OperationDefinition,
+    rawArgs: unknown,
+  ): Promise<{ readonly args: Readonly<Record<string, unknown>> } | StepAdvance> => {
+    const authorization = await authorizeOperationCall(
+      { audit: deps.audit, rateCounter: deps.rateCounter, newId: deps.newId, wallClock: deps.now },
+      { caller: callerOf(run), correlationId: run.correlationId, snapshot: snapshotOf(configuration), operation, tool: operation.toolName, rawArgs },
+    );
+    switch (authorization.kind) {
+      case 'invalid_arguments':
+        return stop(run, row, 'invalid_arguments', 'invalid_arguments');
+      case 'denied':
+        // POL-4: the next minute window may allow it; a run is not stopped by its own pace.
+        if (authorization.decision.reason === 'limit_exceeded' && authorization.decision.detail === 'calls_per_minute') return retryLater;
+        return stop(run, row, 'policy_denied', authorization.decision.reason ?? 'denied');
+      case 'rate_limit_unavailable':
+      case 'audit_unavailable':
+        // Retried by the workflow's activity policy; nothing ran.
+        throw new Error(authorization.kind);
+      case 'allowed':
+        break;
+    }
+    // An operation whose pinned tool could not be checked is not called (CONN-4).
+    if (authorization.derivedFrom !== undefined && authorization.derivedFrom.state !== 'ok') return stop(run, row, 'preparation_failed', 'upstream_unavailable');
+    return { args: authorization.args };
+  };
+
+  /** Half the expiry period: how often a waiting step shows that its run is alive (PRC-7). */
+  const keepAliveMs = (): number => (deps.configuration().processRuns.expireAfterHours * HOUR_MS) / 2;
+
+  /** The deadline a waiting wait step holds, or undefined when the row holds none. */
+  const deadlineOf = (row: RunStep): number | undefined => {
+    if (row.status !== 'waiting' || row.result?.kind !== 'wait') return undefined;
+    const until = Date.parse(row.result.until);
+    return Number.isNaN(until) ? undefined : until;
+  };
+
+  /**
+   * A long wait records that it still waits, so the sweep does not take the run for idle. The run is
+   * asked back at least every half expiry period and records from a quarter on, so a look that is
+   * a little early or late still leaves a margin before the period ends.
+   */
+  const keepAlive = async (run: ProcessRun, row: RunStep): Promise<void> => {
+    if (deps.now().getTime() - run.progressedAt.getTime() < keepAliveMs() / 2 || row.result === undefined) return;
+    await record(run, row, 'waiting', { status: 'waiting', result: row.result }, { kept: true });
+  };
+
+  /** PRC-11: a step that waits a number of seconds and then lets the run go on. */
+  const timer = async (run: ProcessRun, seconds: number, row: RunStep): Promise<StepAdvance> => {
+    const now = deps.now().getTime();
+    if (row.status === 'pending') {
+      const until = now + seconds * 1000;
+      await record(run, row, 'pending', { status: 'waiting', result: { kind: 'wait', until: new Date(until).toISOString() } }, { seconds });
+      return { kind: 'retry_later', afterMs: Math.min(until - now, keepAliveMs()) };
+    }
+    const until = deadlineOf(row);
+    // A waiting timer without its deadline cannot be finished honestly.
+    if (until === undefined) return stop(run, row, 'preparation_failed', 'wait_lost');
+    if (now >= until) {
+      await record(run, row, 'waiting', { status: 'completed' }, {});
+      return { kind: 'next' };
+    }
+    await keepAlive(run, row);
+    return { kind: 'retry_later', afterMs: Math.min(until - now, keepAliveMs()) };
+  };
+
+  /**
+   * PRC-12: a read of one record, repeated until the step's requirements hold over it. Every poll
+   * is authorized and audited as the starter's read. The timeout counts from the first look.
+   */
+  const poll = async (run: ProcessRun, step: ProcessStep, wait: NonNullable<ProcessStep['poll']>, pending: RunStep, steps: readonly RunStep[]): Promise<StepAdvance> => {
+    const now = deps.now().getTime();
+    let row = pending;
+    let until = deadlineOf(row);
+    if (row.status === 'pending') {
+      until = now + wait.timeoutSeconds * 1000;
+      const result: StepResult = { kind: 'wait', until: new Date(until).toISOString() };
+      await record(run, row, 'pending', { status: 'waiting', result }, { timeout_seconds: wait.timeoutSeconds });
+      row = { ...row, status: 'waiting', result };
+    }
+    if (until === undefined) return stop(run, row, 'preparation_failed', 'wait_lost');
+
+    const configuration = deps.configuration();
+    const operation = configuration.policy.operations.find((o) => o.id === step.call);
+    if (operation === undefined) return stop(run, row, 'operation_missing', 'operation_missing');
+    const results = new Map(steps.flatMap((s) => (s.result === undefined || s.stepId === step.id ? [] : [[s.stepId, s.result] as const])));
+    const resolved = resolveArgs(step.args, { input: run.input, results });
+    if (!resolved.ok) return stop(run, row, 'invalid_arguments', resolved.code);
+    // A list argument that is empty leaves nothing to wait for.
+    if (resolved.empty) return stop(run, row, 'invalid_arguments', 'empty_list');
+    const authorization = await authorize(run, row, configuration, operation, resolved.args);
+    if (!('args' in authorization)) return authorization;
+
+    const fields = referencedFields(run.definition.steps).get(step.id) ?? new Set<string>();
+    const read = await readStep(deps.readerFor(configuration, run.correlationId), operation.id, authorization.args, configuration.paging.get(operation.id), fields);
+    if (!read.ok) return stop(run, row, read.stopCode, read.code);
+    if (read.result.kind !== 'record') return stop(run, row, 'read_failed', 'not_one_record');
+
+    const failed = failedRequirement(step.require, { input: run.input, results: new Map([...results, [step.id, read.result]]) });
+    if (failed === undefined) {
+      await record(run, row, 'waiting', { status: 'completed', result: read.result }, {});
+      return { kind: 'next' };
+    }
+    if (now >= until) return stop(run, row, 'wait_timeout', 'condition_not_met');
+    await keepAlive(run, row);
+    return { kind: 'retry_later', afterMs: Math.min(wait.everySeconds * 1000, until - now) };
+  };
+
   /** A step that was not yet prepared. */
   const prepare = async (run: ProcessRun, step: ProcessStep, row: RunStep, steps: readonly RunStep[], changesetId: string): Promise<StepAdvance> => {
     // An earlier attempt created the change-set and died before recording it: the call was authorized then.
@@ -283,26 +395,8 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     }
 
     const caller = callerOf(run);
-    const authorization = await authorizeOperationCall(
-      { audit: deps.audit, rateCounter: deps.rateCounter, newId: deps.newId, wallClock: deps.now },
-      { caller, correlationId: run.correlationId, snapshot: snapshotOf(configuration), operation, tool: operation.toolName, rawArgs: resolved.args },
-    );
-    switch (authorization.kind) {
-      case 'invalid_arguments':
-        return stop(run, row, 'invalid_arguments', 'invalid_arguments');
-      case 'denied':
-        // POL-4: the next minute window may allow it; a run is not stopped by its own pace.
-        if (authorization.decision.reason === 'limit_exceeded' && authorization.decision.detail === 'calls_per_minute') return retryLater;
-        return stop(run, row, 'policy_denied', authorization.decision.reason ?? 'denied');
-      case 'rate_limit_unavailable':
-      case 'audit_unavailable':
-        // Retried by the workflow's activity policy; nothing ran.
-        throw new Error(authorization.kind);
-      case 'allowed':
-        break;
-    }
-    // An operation whose pinned tool could not be checked is not called (CONN-4).
-    if (authorization.derivedFrom !== undefined && authorization.derivedFrom.state !== 'ok') return stop(run, row, 'preparation_failed', 'upstream_unavailable');
+    const authorization = await authorize(run, row, configuration, operation, resolved.args);
+    if (!('args' in authorization)) return authorization;
 
     if (operation.risk === 'read') {
       // PRC-5: the loader checked the paging declaration when the run started; without one now, a list would be one page.
@@ -329,12 +423,15 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
       if (run === undefined) throw new ProcessRunMissingError('process_run_not_found');
       if (run.status !== 'running') return { kind: 'ended', status: run.status, ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }) };
       if (run.cancelRequested) return end(run, 'cancelled');
-      const idleMs = deps.now().getTime() - run.progressedAt.getTime();
-      if (!(idleMs <= deps.configuration().processRuns.expireAfterHours * HOUR_MS)) return end(run, 'stopped', 'expired');
 
       const step = run.definition.steps[position];
       const steps = await runs.steps(runId);
       const row = steps[position];
+      const idleMs = deps.now().getTime() - run.progressedAt.getTime();
+      // PRC-11, PRC-12: a step that waits with a deadline is not idleness. Before the deadline the run
+      // waits as declared; a look that comes after it ends the wait by its own rule, not by expiry.
+      const waits = row !== undefined && deadlineOf(row) !== undefined;
+      if (!(idleMs <= deps.configuration().processRuns.expireAfterHours * HOUR_MS) && !waits) return end(run, 'stopped', 'expired');
       if (step === undefined || row === undefined) {
         // Past the last step: every step is done or skipped.
         if (Number.isInteger(position) && position >= run.definition.steps.length) return end(run, 'completed');
@@ -360,8 +457,12 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
           // A stopped step ends its run in the same transaction; a running run with one is not expected.
           return end(run, 'stopped', 'step_not_completed');
         case 'waiting':
+          if (step.wait !== undefined) return timer(run, step.wait.seconds, row);
+          if (step.poll !== undefined) return poll(run, step, step.poll, row, steps);
           return follow(run, step, row);
         case 'pending':
+          if (step.wait !== undefined) return timer(run, step.wait.seconds, row);
+          if (step.poll !== undefined) return poll(run, step, step.poll, row, steps);
           return prepare(run, step, row, steps, changesetId);
       }
     },

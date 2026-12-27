@@ -129,3 +129,26 @@ describe('APR-5 UI-8 the run block of a change-set', () => {
     expect(await runBlock({ ...access, runs: t.runs }, { ...record, processRun: { id: RUN, position: 7 } })).toBeUndefined();
   });
 });
+
+describe('UI-8 PRC-11 PRC-12 wait steps on the page view', () => {
+  it('UI-8 a wait step names what it waits for and shows neither an operation it does not have nor its deadline', async () => {
+    const audit = new InMemoryAuditLog();
+    const runs = new InMemoryProcessRunRepository(audit);
+    const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
+    const definition: ProcessDefinition = {
+      ...DEFINITION,
+      steps: [
+        { id: 'settle', wait: { seconds: 600 }, args: {}, require: [], submit: 'manual' },
+        { ...step('green', 'ci.builds.get'), poll: { everySeconds: 120, timeoutSeconds: 600 } },
+      ],
+    };
+    const run: ProcessRun = { id: RUN, processId: 'release.close', definition, starter: { subject: 'alice-id', groups: ['release'] }, input: {}, configHash: 'cfg', correlationId: 'corr-1', status: 'running', cancelRequested: false, createdAt: NOW, progressedAt: NOW };
+    await runs.create(run, event('e-1'));
+    await runs.recordStep(RUN, 'settle', ['pending'], { status: 'waiting', result: { kind: 'wait', until: '2026-12-26T10:10:00.000Z' } }, event('e-2'));
+    const page = await runPage({ runs, repository, mayViewAudit: () => false }, RUN, starter);
+    expect(page?.steps).toEqual([
+      { id: 'settle', operation: '', status: 'waiting', wait: 'time' },
+      { id: 'green', operation: 'ci.builds.get', status: 'pending', wait: 'condition' },
+    ]);
+  });
+});

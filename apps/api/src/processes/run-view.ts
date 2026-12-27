@@ -37,6 +37,8 @@ export interface RunPageStep {
   readonly status: StepStatus;
   /** Of a stopped step only: a fixed code or the code of the requirement that failed. */
   readonly code?: string;
+  /** PRC-11, PRC-12: the step waits for a time (it has no operation) or for a condition over what its operation reads. */
+  readonly wait?: 'time' | 'condition';
   /** The change-set that holds a write step now; `visible` when the viewer may open its page. */
   readonly changeset?: { readonly id: string; readonly status: ChangeSetStatus; readonly visible: boolean };
 }
@@ -82,10 +84,12 @@ export async function runPage(
   const steps: RunPageStep[] = [];
   for (const row of rows) {
     const holder = HOLDS_CHANGESET.includes(row.status) ? await deps.repository.ofProcessStep(run.id, row.position) : undefined;
+    const step = run.definition.steps[row.position];
     steps.push({
       id: row.stepId,
-      operation: run.definition.steps[row.position]?.call ?? '',
+      operation: step?.call ?? '',
       status: row.status,
+      ...(step?.wait !== undefined ? { wait: 'time' as const } : step?.poll !== undefined ? { wait: 'condition' as const } : {}),
       // A waiting step's code is the run's own marker, not something to show.
       ...(row.status === 'stopped' && row.code !== undefined ? { code: row.code } : {}),
       ...(holder === undefined ? {} : { changeset: { id: holder.id, status: holder.status, visible: canView(holder, await deps.repository.approvals(holder.id), viewer) } }),
