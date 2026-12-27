@@ -38,8 +38,15 @@ worked against Gitea only. Four things stood in the way of a package that runs o
 - The profile gains `issues.close_milestone`; `issues.milestones` gains `ids`, `open`, `page` and
   `page_size`; `open`, a boolean, is an argument of the two list reads and a field of every issue
   and milestone record; `id` is a string in records too; `issues.search` pages by `page` and
-  `page_size` and every other list read declares its paging; `labels` of `issues.set_labels` is
-  the complete set; a write selects by `ids` only.
+  `page_size` and every other list read declares its paging; a write selects by `ids` only and
+  takes its values in `changes`: `changes.labels` of `issues.set_labels` is the complete set, and
+  `issues.close_milestone` takes `changes: { open: false }`.
+- The values stay in `changes` because the loader takes a manifest's values from one required
+  object argument (`values_arg`) or from `records_arg`. The first draft of this decision gave
+  `issues.set_labels` a bare `labels` and `issues.close_milestone` no value at all; neither
+  loads. A manifest with fixed values, or with a value taken from an argument that is not an
+  object, would allow it. That is a change to the configuration schema and to how `core` builds
+  a change-set, for an argument a process step writes once; it is not made.
 - `@mandate/extension-kit` exports `trackerProfileFindings` and `trackerProfileContract`, with
   `profileOperationsOf` to read the operations of a loaded configuration. `KitOperation` gains the
   optional members `inputSchema`, `paging` and `maxItems`, which the suite reads. The kit moves to
@@ -67,6 +74,11 @@ worked against Gitea only. Four things stood in the way of a package that runs o
 - An author who built a `KitOperation` by hand is unaffected: the new members are optional.
 
 ## Verified
+
+- A probe preset with `labels` as a top-level array and `manifest.values_arg: labels` is refused:
+  `manifest.values_arg: must name a top-level object property of input_schema`; one with `ids`
+  only: `manifest: must declare exactly one of values_arg and records_arg`
+  (`packages/config/src/manifest.ts`). Two agents writing two presets reported it independently.
 
 - The suite run against the unchanged `gitea-issues` 1.1.0 fails with 25 findings (the arguments
   `owner`, `repo`, `numbers`, `number`, `limit`, `with_labels`, `changes`, `comment`; paging by

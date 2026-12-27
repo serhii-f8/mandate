@@ -70,6 +70,11 @@ type ArgumentType = 'string' | 'strings' | 'boolean' | 'integer' | 'any';
 interface ProfileEntry {
   readonly risk: 'read' | 'write' | 'write_opaque';
   readonly args: Readonly<Record<string, ArgumentType>>;
+  /**
+   * The keys of `changes`, for a write. A manifest takes its values from one object argument
+   * (`values_arg`), so a write carries them there and not in arguments of their own.
+   */
+  readonly changes?: Readonly<Record<string, ArgumentType>>;
   /** `pair`: pages by `page` and `page_size`. `declared`: that pair, or `none`. */
   readonly paging?: 'pair' | 'declared';
   /** The profile operations a write's manifest may read before through. */
@@ -86,11 +91,11 @@ const PROFILE: Readonly<Record<string, ProfileEntry>> = {
     open: true,
   },
   get_many: { risk: 'read', args: { ids: 'strings', fields: 'strings' }, paging: 'declared', open: true },
-  update_fields: { risk: 'write', args: { ids: 'strings', changes: 'any' }, readBefore: ['get_many', 'search'] },
-  set_labels: { risk: 'write', args: { ids: 'strings', labels: 'strings' }, readBefore: ['get_many', 'search'] },
+  update_fields: { risk: 'write', args: { ids: 'strings' }, changes: { title: 'string', state: 'any', milestone: 'string' }, readBefore: ['get_many', 'search'] },
+  set_labels: { risk: 'write', args: { ids: 'strings' }, changes: { labels: 'strings' }, readBefore: ['get_many', 'search'] },
   comment: { risk: 'write_opaque', args: { id: 'string', body: 'string' } },
   milestones: { risk: 'read', args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', page_size: 'integer' }, paging: 'declared', open: true },
-  close_milestone: { risk: 'write', args: { ids: 'strings' }, readBefore: ['milestones'] },
+  close_milestone: { risk: 'write', args: { ids: 'strings' }, changes: { open: 'boolean' }, readBefore: ['milestones'] },
 };
 
 const TYPE_TEXT: Readonly<Record<Exclude<ArgumentType, 'any'>, string>> = {
@@ -139,6 +144,19 @@ export function trackerProfileFindings(input: TrackerProfileInput): readonly Tra
     for (const [name, schema] of Object.entries(properties)) {
       if (name === 'scope') {
         if (!hasType(schema, 'string')) say('the argument scope must be a string');
+        continue;
+      }
+      if (name === 'changes' && entry.changes !== undefined) {
+        const keys = isRecord(schema) && typesOf(schema).join() === 'object' && isRecord(schema.properties) ? schema.properties : undefined;
+        if (keys === undefined) {
+          say('the argument changes must be an object');
+          continue;
+        }
+        for (const [key, keySchema] of Object.entries(keys)) {
+          const wantedKey = Object.hasOwn(entry.changes, key) ? entry.changes[key] : undefined;
+          if (wantedKey === undefined) say(`changes takes the key ${key}, which the profile does not have for it`);
+          else if (wantedKey !== 'any' && !hasType(keySchema, wantedKey)) say(`the key ${key} of changes must be ${TYPE_TEXT[wantedKey]}`);
+        }
         continue;
       }
       const wanted = Object.hasOwn(entry.args, name) ? entry.args[name] : undefined;

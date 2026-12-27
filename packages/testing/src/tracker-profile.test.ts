@@ -15,10 +15,10 @@ const search: ProfileOperation = {
   maxItems: 50,
 };
 const getMany: ProfileOperation = { id: 'issues.get_many', risk: 'read', inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS, fields: STRINGS }), paging: 'none', maxItems: 100 };
-const setLabels: ProfileOperation = { id: 'issues.set_labels', risk: 'write', inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS, labels: STRINGS }), manifest: { readBefore: { operation: 'issues.get_many', idsArg: 'ids' } } };
+const setLabels: ProfileOperation = { id: 'issues.set_labels', risk: 'write', inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS, changes: schema({ labels: STRINGS }) }), manifest: { readBefore: { operation: 'issues.get_many', idsArg: 'ids' } } };
 const comment: ProfileOperation = { id: 'issues.comment', risk: 'write_opaque', inputSchema: schema({ scope: { type: 'string' }, id: { type: 'string' }, body: { type: 'string' } }) };
 const milestones: ProfileOperation = { id: 'issues.milestones', risk: 'read', inputSchema: schema({ scope: { type: 'string' }, open: { type: 'boolean' }, ids: STRINGS, fields: STRINGS }), paging: 'none', maxItems: 100 };
-const closeMilestone: ProfileOperation = { id: 'issues.close_milestone', risk: 'write', inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS }), manifest: { readBefore: { operation: 'issues.milestones', idsArg: 'ids' } } };
+const closeMilestone: ProfileOperation = { id: 'issues.close_milestone', risk: 'write', inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS, changes: schema({ open: { type: 'boolean', enum: [false] } }) }), manifest: { readBefore: { operation: 'issues.milestones', idsArg: 'ids' } } };
 
 const RECORDS = {
   'issues.search': { id: '12', open: true, title: 'A', milestone: null },
@@ -47,7 +47,17 @@ describe('PSET-14 the tracker profile as a suite', () => {
   });
 
   it('PSET-14 an argument the profile does not have for the operation is a finding', () => {
-    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, labels: STRINGS, with_labels: STRINGS }) })).toEqual(['issues.set_labels: takes the argument with_labels, which the profile does not have for it']);
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: STRINGS }), with_labels: STRINGS }) })).toEqual(['issues.set_labels: takes the argument with_labels, which the profile does not have for it']);
+  });
+
+  it('PSET-14 a write takes its values in changes, an object with the keys the profile has for the operation and their types', () => {
+    // The loader takes a manifest's values from an object argument only, so a bare `labels` cannot carry them.
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, labels: STRINGS }) })).toEqual(['issues.set_labels: takes the argument labels, which the profile does not have for it']);
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: STRINGS }) })).toEqual(['issues.set_labels: the argument changes must be an object']);
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: STRINGS, color: { type: 'string' } }) }) })).toEqual(['issues.set_labels: changes takes the key color, which the profile does not have for it']);
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: { type: 'string' } }) }) })).toEqual(['issues.set_labels: the key labels of changes must be an array of strings']);
+    expect(withOperation({ ...closeMilestone, inputSchema: schema({ ids: STRINGS, changes: schema({ open: { type: 'string' } }) }) })).toEqual(['issues.close_milestone: the key open of changes must be a boolean']);
+    expect(withOperation({ ...closeMilestone, inputSchema: schema({ ids: STRINGS, changes: schema({ state: { type: 'string' } }) }) })).toEqual(['issues.close_milestone: changes takes the key state, which the profile does not have for it']);
   });
 
   it('PSET-14 a profile argument with another type is a finding: ids of numbers, a numeric id, open as a string', () => {

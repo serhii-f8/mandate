@@ -16,10 +16,10 @@ The profile is in addition to the [rules for presets](presets.md), which bind ev
 | `issues.search` | read | `q`, `state`, `open`, `labels`, `milestone`, `page`, `page_size`, `fields`, `ids` | `id`, `title`, `state`, `open`, `labels`, `milestone`, `assignees`, `updated_at`, `url` |
 | `issues.get_many` | read | `ids`, `fields` | as `issues.search`, plus `body` |
 | `issues.update_fields` | write | `ids`, `changes` (`title`, `state`, `milestone`) | |
-| `issues.set_labels` | write | `ids`, `labels` | |
+| `issues.set_labels` | write | `ids`, `changes` (`labels`) | |
 | `issues.comment` | write_opaque | `id`, `body` | |
 | `issues.milestones` | read | `state`, `open`, `ids`, `fields`, `page`, `page_size` | `id`, `title`, `state`, `open`, `due_on` |
-| `issues.close_milestone` | write | `ids` | |
+| `issues.close_milestone` | write | `ids`, `changes` (`open`) | |
 
 A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `issues.search`
 (PSET-6); that of `issues.close_milestone` is `issues.milestones`.
@@ -49,11 +49,17 @@ A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `
   (`response.max_items`). Every other list read declares `paging` too: the same pair, or `none`
   when the tracker answers the whole list at once. A read that does not say how it pages cannot
   feed a process step or a report.
-- **`labels` of `issues.set_labels`** is the complete set of labels the issues have afterwards,
-  not labels to add.
+- **A write takes its values in `changes`**, a required object with the keys the table names. A
+  manifest takes the values of a change-set from one object argument (`values_arg`), so a value
+  cannot be an argument of its own and cannot be implied by the operation's name.
+- **`changes.labels` of `issues.set_labels`** is the complete set of labels the issues have
+  afterwards, not labels to add.
 - **`issues.close_milestone`** sets each milestone in `ids` (1 to 20) to the tracker's closed
-  state. Its manifest shows `state` before and after, verifies after, and rolls back by reopening
-  a milestone that was open before. A preset may leave the operation out.
+  state. `changes` is `{ open: false }`, and `false` is the only value the schema allows. Its
+  manifest shows `open` before and after, verifies after, and rolls back by reopening a milestone
+  that was open before; one that was closed already has no change and stays closed. A tracker
+  with more than two states says in its README what a rollback restores. A preset may leave the
+  operation out.
 - **A write selects by `ids` only.** A selector beyond `ids` on a write (all issues with a label,
   say) is not a profile argument; a process reads first and hands the `id` values on.
 - **`milestone`** is the milestone's title, as an argument and as a field, or null for none. A
