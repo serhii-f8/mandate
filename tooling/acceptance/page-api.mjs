@@ -7,7 +7,9 @@
 //   stdin               the secret for put-credential (the bearer token, one line)
 //
 //   page-api.mjs <api-base-url> session                   → {"status":200,"body":{…}}
-//   page-api.mjs <api-base-url> put-credential <ref>      → {"status":204}  (body: {"token": stdin})
+//   page-api.mjs <api-base-url> put-credential <ref> [field]
+//                                                         → {"status":204}  (body: {"<field>": stdin}; field `token`, the
+//                                                           bearer scheme's, unless given: `key` for api_key)
 //   page-api.mjs <api-base-url> test <connection-id>      → {"status":200,"body":<CONN-7 report>}
 //   page-api.mjs <api-base-url> approvals [after] | changeset <id> | items <id> [after]
 //   page-api.mjs <api-base-url> process-run <id>          → {"status":<n>,"body":<the run's page view>} (UI-8)
@@ -27,11 +29,11 @@ import { writeFile } from 'node:fs/promises';
 const [base, command, ...args] = process.argv.slice(2);
 const cookie = process.env.MANDATE_PAGE_COOKIE;
 const USAGE =
-  'usage: page-api.mjs <api-base-url> session | put-credential <ref> | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | reports | report-result <id> <input-json> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
+  'usage: page-api.mjs <api-base-url> session | put-credential <ref> [token|key] | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | reports | report-result <id> <input-json> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
 // Required and optional argument counts per subcommand.
 const ARITY = {
   session: [0, 0],
-  'put-credential': [1, 1],
+  'put-credential': [1, 2],
   test: [1, 1],
   approvals: [0, 1],
   changeset: [1, 1],
@@ -96,7 +98,7 @@ if (command === 'put-credential') {
   const response = await fetch(new URL(`/api/v1/credentials/${id}`, api), {
     method: 'PUT',
     headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ [args[1] === 'key' ? 'key' : 'token']: token }),
   });
   // A refusal body holds a fixed error code only; it never echoes the secret.
   const body = await response.json().catch(() => undefined);

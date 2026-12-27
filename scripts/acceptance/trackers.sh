@@ -49,15 +49,15 @@ case "$TRACKER" in
   gitea)
     PRESET=gitea-issues; PRESET_PACKAGE=@mandate/gitea-issues
     SANDBOX="http://127.0.0.1:${MANDATE_GITEA_PORT:-4391}"; UPSTREAM=http://gitea-sandbox:3000/api/v1
-    SCOPE=acme/website; TOKEN_SHAPE='^[0-9a-f]{40}$' ;;
+    SCOPE=acme/website; TOKEN_SHAPE='^[0-9a-f]{40}$'; SECRET_FIELD=token ;;
   gitlab)
     PRESET=gitlab-issues; PRESET_PACKAGE=@mandate/gitlab-issues
     SANDBOX="http://127.0.0.1:${MANDATE_GITLAB_PORT:-4392}"; UPSTREAM=http://gitlab-sandbox
-    SCOPE=acme/triage; TOKEN_SHAPE='^[0-9a-f]{20}$' ;;
+    SCOPE=acme/triage; TOKEN_SHAPE='^[0-9a-f]{20}$'; SECRET_FIELD=key ;; # api_key, header PRIVATE-TOKEN
   openproject)
     PRESET=openproject-work-packages; PRESET_PACKAGE=@mandate/openproject-work-packages
     SANDBOX="http://127.0.0.1:${MANDATE_OPENPROJECT_PORT:-4393}"; UPSTREAM=http://openproject-sandbox
-    SCOPE=acme-website; TOKEN_SHAPE='^[0-9A-Za-z_-]{32,128}$' ;;
+    SCOPE=acme-website; TOKEN_SHAPE='^[0-9A-Za-z_-]{32,128}$'; SECRET_FIELD=token ;;
 esac
 
 WORK="$(mktemp -d)"
@@ -277,7 +277,7 @@ fi
 
 # ---- credential ------------------------------------------------------------------------------------
 carol="$(page_login carol /app/credentials 2>&1)" || { fail credential "page login: $carol"; result; }
-put="$(page_api "$carol" put-credential tracker-integration <<<"$TTOKEN" 2>&1 || true)"
+put="$(page_api "$carol" put-credential tracker-integration "$SECRET_FIELD" <<<"$TTOKEN" 2>&1 || true)"
 conn_test="$(page_api "$carol" test tracker 2>&1 || true)"
 if [[ "$put" == '{"status":204}' && "$(json "$conn_test" '.body.ok')" == true ]]; then
   pass credential "carol: put-credential tracker-integration → $put; test tracker → $(json "$conn_test" '.body')"

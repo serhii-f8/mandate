@@ -10,6 +10,7 @@
 //   restore   puts the seeded labels bug and triage back on the issues named
 // On a failure it prints {"error":"…"} and exits 0, so the caller's comparison fails with the reason.
 // The token comes from the environment only (argv shows in `ps`) and is never printed.
+import { request } from 'node:http';
 
 const [tracker, baseArg, command, scope, ...ids] = process.argv.slice(2);
 const token = process.env.TRACKER_TOKEN;
@@ -33,14 +34,37 @@ const ROOT = {
   openproject: `${base}/api/v3`,
 };
 
-async function call(method, path, body) {
-  const res = await fetch(`${ROOT[tracker]}${path}`, {
-    method,
-    headers: { ...AUTH[tracker], 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+/**
+ * One request with the Host header OpenProject answers for. `fetch` sends the host of the URL
+ * whatever the headers say, so from the host (127.0.0.1) the sandbox would answer 400.
+ */
+function send(method, url, headers, body) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = request(
+      {
+        method,
+        host: target.hostname,
+        port: target.port === '' ? 80 : Number(target.port),
+        path: `${target.pathname}${target.search}`,
+        headers: { ...headers, ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }) },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+      },
+    );
+    req.on('error', reject);
+    req.end(payload);
   });
-  if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status}`);
-  return res.json();
+}
+
+async function call(method, path, body) {
+  const res = await send(method, `${ROOT[tracker]}${path}`, { ...AUTH[tracker], 'content-type': 'application/json' }, body);
+  if (res.status < 200 || res.status > 299) throw new Error(`${method} ${path}: HTTP ${res.status}`);
+  return JSON.parse(res.text);
 }
 
 /** Every issue of the scope as { id, open, labels }, read page by page until an empty page. */
