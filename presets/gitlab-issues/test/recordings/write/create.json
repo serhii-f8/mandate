@@ -17,14 +17,14 @@
       "response": {
         "status": 201,
         "body": {
-          "id": 50,
-          "iid": 47,
+          "id": 88,
+          "iid": 55,
           "project_id": 1,
           "title": "Add a sitemap",
           "description": "Search engines ask for one.\nSee the audit of January.",
           "state": "opened",
-          "created_at": "2026-12-26T19:01:23.172Z",
-          "updated_at": "2026-12-26T19:01:23.172Z",
+          "created_at": "2026-12-27T15:43:35.120Z",
+          "updated_at": "2026-12-27T15:43:35.120Z",
           "closed_at": null,
           "closed_by": null,
           "labels": [
@@ -54,7 +54,7 @@
           "confidential": false,
           "discussion_locked": null,
           "issue_type": "issue",
-          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/47",
+          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/55",
           "time_stats": {
             "time_estimate": 0,
             "total_time_spent": 0,
@@ -68,16 +68,16 @@
           "has_tasks": true,
           "task_status": "0 of 0 checklist items completed",
           "_links": {
-            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/47",
-            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/47/notes",
-            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/47/award_emoji",
+            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/55",
+            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/55/notes",
+            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/55/award_emoji",
             "project": "http://gitlab-sandbox/api/v4/projects/1",
             "closed_as_duplicate_of": null
           },
           "references": {
-            "short": "#47",
-            "relative": "#47",
-            "full": "acme/website#47"
+            "short": "#55",
+            "relative": "#55",
+            "full": "acme/website#55"
           },
           "severity": "UNKNOWN",
           "subscribed": true,
@@ -101,14 +101,14 @@
         "status": 200,
         "body": [
           {
-            "id": 50,
-            "iid": 47,
+            "id": 88,
+            "iid": 55,
             "project_id": 1,
             "title": "Add a sitemap",
             "description": "Search engines ask for one.\nSee the audit of January.",
             "state": "opened",
-            "created_at": "2026-12-26T19:01:23.172Z",
-            "updated_at": "2026-12-26T19:01:23.172Z",
+            "created_at": "2026-12-27T15:43:35.120Z",
+            "updated_at": "2026-12-27T15:43:35.120Z",
             "closed_at": null,
             "closed_by": null,
             "labels": [
@@ -138,7 +138,7 @@
             "confidential": false,
             "discussion_locked": null,
             "issue_type": "issue",
-            "web_url": "http://gitlab-sandbox/acme/website/-/work_items/47",
+            "web_url": "http://gitlab-sandbox/acme/website/-/work_items/55",
             "time_stats": {
               "time_estimate": 0,
               "total_time_spent": 0,
@@ -152,16 +152,16 @@
             "has_tasks": true,
             "task_status": "0 of 0 checklist items completed",
             "_links": {
-              "self": "http://gitlab-sandbox/api/v4/projects/1/issues/47",
-              "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/47/notes",
-              "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/47/award_emoji",
+              "self": "http://gitlab-sandbox/api/v4/projects/1/issues/55",
+              "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/55/notes",
+              "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/55/award_emoji",
               "project": "http://gitlab-sandbox/api/v4/projects/1",
               "closed_as_duplicate_of": null
             },
             "references": {
-              "short": "#47",
-              "relative": "#47",
-              "full": "acme/website#47"
+              "short": "#55",
+              "relative": "#55",
+              "full": "acme/website#55"
             },
             "severity": "UNKNOWN",
             "moved_to_id": null,

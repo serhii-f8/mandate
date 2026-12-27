@@ -12,6 +12,8 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Changed
 
+- **Breaking for configurations that bind them:** the tracker presets `@mandate/gitea-issues`, `@mandate/gitlab-issues` and `@mandate/openproject-work-packages` are 2.0.0 and conform to the tracker profile, so one process, report or package runs against each. Operations and arguments are renamed (`scope`, `ids`, `id` as a string, `page_size`; GitLab's `issues.list`, `issues.get` and `issues.set_state` become `issues.search`, `issues.get_many` and `issues.update_fields`), `open` is an argument and a field, and each offers `issues.milestones` and `issues.close_milestone`. A configuration that pins `^1.0.0` does not load until it is moved; [upgrading](docs/guide/upgrading.md#upgrading-to-160) lists every name.
+- The example process, report and package (`examples/processes`, `examples/reports`, `examples/packages/issue-triage`) are written to the profile: a read selects the issues and hands their `id` values to the write.
 - A `presets` entry without `integrity` under `presets_require_integrity: true` is refused with the code `preset_integrity_required` in its message (it was `is required: presets_require_integrity is set`). A script that matches the old text must match the code instead (EXT-2).
 - The refusal catalogue of SEC-11 now covers processes, triggers, reports and extension packages: every stop code, start and view denial, trigger refusal, report failure code and pin refusal names its test, and a new code without an entry fails the type-check (SEC-11).
 - The answer of a process start and of `get_process_run` carries `pageUrl`, the address of the run's page, and ends its text with `Open: <address>`. A run that stopped before any write step had no link anywhere. The descriptions of `get_process_run` and `cancel_process_run` now say who may see a run (PRC-7, UI-8, TRG-2).
@@ -20,6 +22,8 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Fixed
 
+- `gitea-issues`: `labels` on `issues.search` finds the issues that carry all of the names, and an unknown label or milestone finds nothing. Gitea drops a name it does not know and answers every issue, which 1.x passed on. A label name that two labels share fails the record instead of picking one.
+- Tracker presets: labels given out of order are refused unsent; they were written, ended as drift and could not be rolled back. A comment whose 2xx answer could not be read is an unknown outcome, not a posted comment.
 - A process read whose upstream ignores the page argument stops the run `read_failed` (`paging_ignored`) at the second page. It used to read the same page until the 5000-record limit and stop `read_truncated` (PRC-5).
 - CI runs the acceptance scripts that need only the Gitea sandbox (`phase-9`, `process`, `triggers`, `reports`, `packages`) on every push and pull request; they ran only on a developer's machine before.
 - Guides: `deny_fields` refuses a call that touches a listed field, it does not remove the field from an answer (POL-3); a trigger whose cron sets both day fields fires only when both match, and a date that never comes loads (TRG-1); workers are replaced before the `api` in a rolling upgrade. The README of `@mandate/gitea-issues` names the licence of its vendored specification (PSET-2).

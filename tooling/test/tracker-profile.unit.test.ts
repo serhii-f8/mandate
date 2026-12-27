@@ -108,6 +108,17 @@ describe('NFR-19 tracker profile', () => {
     }
   });
 
+  it('PSET-14 a README that says conforms belongs to a preset whose contract test calls the profile suite', () => {
+    for (const preset of presets) {
+      const table = rows(section(read(`presets/${preset}/README.md`), 'Tracker profile'));
+      if (![...table.values()].some((cells) => (cells[0] ?? '').startsWith('conforms'))) continue;
+      const test = read(`presets/${preset}/test/contract.unit.test.ts`);
+      // Called, not only imported, and over the operations of the loaded preset.
+      expect(test, preset).toMatch(/^\s+trackerProfileContract\(/m);
+      expect(test, preset).toMatch(/\bprofileOperationsOf\(/);
+    }
+  });
+
   it('NFR-19 a row that says conforms or not offered agrees with preset.yaml', () => {
     for (const preset of presets) {
       const operations = new Map(operationsOf(preset).map((op) => [op.id, op]));

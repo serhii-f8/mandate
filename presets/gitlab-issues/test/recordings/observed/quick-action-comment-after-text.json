@@ -11,7 +11,7 @@
       "response": {
         "status": 201,
         "body": {
-          "id": 22,
+          "id": 77,
           "type": null,
           "body": "Done.",
           "author": {
@@ -24,8 +24,8 @@
             "avatar_url": null,
             "web_url": "http://gitlab-sandbox/root"
           },
-          "created_at": "2026-12-26T19:01:23.844Z",
-          "updated_at": "2026-12-26T19:01:23.844Z",
+          "created_at": "2026-12-27T15:43:36.060Z",
+          "updated_at": "2026-12-27T15:43:36.060Z",
           "system": false,
           "noteable_id": 2,
           "noteable_type": "Issue",
@@ -57,8 +57,8 @@
           "description": null,
           "state": "closed",
           "created_at": "2026-12-26T18:53:55.979Z",
-          "updated_at": "2026-12-26T19:01:23.872Z",
-          "closed_at": "2026-12-26T19:01:23.871Z",
+          "updated_at": "2026-12-27T15:43:36.089Z",
+          "closed_at": "2026-12-27T15:43:36.088Z",
           "closed_by": {
             "id": 1,
             "username": "root",

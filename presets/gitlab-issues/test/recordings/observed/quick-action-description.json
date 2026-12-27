@@ -12,15 +12,15 @@
       "response": {
         "status": 201,
         "body": {
-          "id": 51,
-          "iid": 48,
+          "id": 90,
+          "iid": 57,
           "project_id": 1,
           "title": "Observed: a quick action in a description",
           "description": "Text.",
           "state": "closed",
-          "created_at": "2026-12-26T19:01:24.131Z",
-          "updated_at": "2026-12-26T19:01:24.167Z",
-          "closed_at": "2026-12-26T19:01:24.166Z",
+          "created_at": "2026-12-27T15:43:36.460Z",
+          "updated_at": "2026-12-27T15:43:36.495Z",
+          "closed_at": "2026-12-27T15:43:36.494Z",
           "closed_by": {
             "id": 1,
             "username": "root",
@@ -55,7 +55,7 @@
           "confidential": false,
           "discussion_locked": null,
           "issue_type": "issue",
-          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/48",
+          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/57",
           "time_stats": {
             "time_estimate": 0,
             "total_time_spent": 0,
@@ -69,16 +69,16 @@
           "has_tasks": true,
           "task_status": "0 of 0 checklist items completed",
           "_links": {
-            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/48",
-            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/48/notes",
-            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/48/award_emoji",
+            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/57",
+            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/57/notes",
+            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/57/award_emoji",
             "project": "http://gitlab-sandbox/api/v4/projects/1",
             "closed_as_duplicate_of": null
           },
           "references": {
-            "short": "#48",
-            "relative": "#48",
-            "full": "acme/website#48"
+            "short": "#57",
+            "relative": "#57",
+            "full": "acme/website#57"
           },
           "severity": "UNKNOWN",
           "subscribed": true,

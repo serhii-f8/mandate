@@ -1,29 +1,12 @@
 [
-  {
-    "name": "quick-action-comment",
-    "steps": [
-      { "method": "POST", "path": "/api/v4/projects/1/issues/5/notes", "body": { "body": "/close" } },
-      { "method": "GET", "path": "/api/v4/projects/1/issues/5" }
-    ]
-  },
-  {
-    "name": "quick-action-comment-after-text",
-    "steps": [
-      { "method": "POST", "path": "/api/v4/projects/1/issues/2/notes", "body": { "body": "Done.\n/close" } },
-      { "method": "GET", "path": "/api/v4/projects/1/issues/2" }
-    ]
-  },
-  {
-    "name": "quick-action-description",
-    "steps": [
-      { "method": "POST", "path": "/api/v4/projects/1/issues", "body": { "title": "Observed: a quick action in a description", "description": "Text.\n/close" } }
-    ]
-  },
-  {
-    "name": "indented-slash-comment",
-    "steps": [
-      { "method": "POST", "path": "/api/v4/projects/1/issues/4/notes", "body": { "body": "Done.\n  /close" } },
-      { "method": "GET", "path": "/api/v4/projects/1/issues/4" }
-    ]
-  }
+  {"name": "quick-action-comment", "steps": [{"method": "POST", "path": "/api/v4/projects/1/issues/5/notes", "body": {"body": "/close"}}, {"method": "GET", "path": "/api/v4/projects/1/issues/5"}]},
+  {"name": "quick-action-comment-after-text", "steps": [{"method": "POST", "path": "/api/v4/projects/1/issues/2/notes", "body": {"body": "Done.\n/close"}}, {"method": "GET", "path": "/api/v4/projects/1/issues/2"}]},
+  {"name": "quick-action-description", "steps": [{"method": "POST", "path": "/api/v4/projects/1/issues", "body": {"title": "Observed: a quick action in a description", "description": "Text.\n/close"}}]},
+  {"name": "indented-slash-comment", "steps": [{"method": "POST", "path": "/api/v4/projects/1/issues/4/notes", "body": {"body": "Done.\n  /close"}}, {"method": "GET", "path": "/api/v4/projects/1/issues/4"}]},
+  {"name": "label-created-by-put", "steps": [{"method": "PUT", "path": "/api/v4/projects/1/issues/2", "body": {"labels": ["docs", "observed-new-label"]}}, {"method": "GET", "path": "/api/v4/projects/1/labels", "query": {"include_ancestor_groups": "true", "page": "1", "per_page": "100"}}]},
+  {"name": "unknown-milestone-id-ignored", "steps": [{"method": "PUT", "path": "/api/v4/projects/1/issues/2", "body": {"milestone_id": 999999}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "2", "per_page": "100"}}]},
+  {"name": "project-path-in-another-case", "steps": [{"method": "GET", "path": "/api/v4/projects/Acme%2FWebsite"}]},
+  {"name": "title-outer-space-stripped", "steps": [{"method": "PUT", "path": "/api/v4/projects/1/issues/6", "body": {"title": "Fix footer "}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "6", "per_page": "100"}}]},
+  {"name": "milestone-id-of-another-project", "steps": [{"method": "PUT", "path": "/api/v4/projects/2/milestones/1", "body": {"state_event": "close"}}, {"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"iids": "1", "per_page": "100"}}]},
+  {"name": "group-label-in-project-list", "steps": [{"method": "POST", "path": "/api/v4/groups/acme/labels", "body": {"name": "observed-group-label", "color": "#336699"}}, {"method": "GET", "path": "/api/v4/projects/1/labels", "query": {"include_ancestor_groups": "true", "page": "1", "per_page": "100"}}]}
 ]

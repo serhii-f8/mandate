@@ -1,0 +1,19 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/1/milestones",
+        "query": {
+          "title": "9.9",
+          "include_ancestors": "true",
+          "per_page": "100"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    }
+  ]
+}

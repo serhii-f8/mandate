@@ -1,13 +1,13 @@
 {
   "name": "@mandate/gitlab-issues",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Curated operations and a manifest for GitLab project issues: list, get, create, close or reopen, comment.",
+  "description": "Curated operations and manifests for GitLab project issues, written to the operation profile for tracker presets: search, get, update title, state and milestone, set labels, comment, list and close milestones, create.",
   "license": "Apache-2.0",
   "mandate": {
     "preset": "preset.yaml",
-    "sdk": "^1.0.0",
+    "sdk": "^1.5.0",
     "code": "dist/index.js"
   },
   "exports": {

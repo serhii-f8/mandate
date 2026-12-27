@@ -1,37 +1,14 @@
 [
-  {
-    "name": "set-state-close-9",
-    "steps": [{ "method": "PUT", "path": "/api/v4/projects/1/issues/9", "body": { "state_event": "close" } }]
-  },
-  {
-    "name": "set-state-reopen-7",
-    "steps": [{ "method": "PUT", "path": "/api/v4/projects/1/issues/7", "body": { "state_event": "reopen" } }]
-  },
-  {
-    "name": "set-state-close-closed-8",
-    "steps": [{ "method": "PUT", "path": "/api/v4/projects/1/issues/8", "body": { "state_event": "close" } }]
-  },
-  {
-    "name": "set-state-reopen-open-6",
-    "steps": [{ "method": "PUT", "path": "/api/v4/projects/1/issues/6", "body": { "state_event": "reopen" } }]
-  },
-  {
-    "name": "set-state-missing-999",
-    "steps": [{ "method": "PUT", "path": "/api/v4/projects/1/issues/999", "body": { "state_event": "close" } }]
-  },
-  {
-    "name": "create",
-    "steps": [
-      {
-        "method": "POST",
-        "path": "/api/v4/projects/1/issues",
-        "body": { "title": "Add a sitemap", "description": "Search engines ask for one.\nSee the audit of January.", "labels": ["bug", "docs"], "due_date": "2027-01-31" }
-      },
-      { "method": "GET", "path": "/api/v4/projects/1/issues", "query": { "labels": "bug,docs", "per_page": "20" } }
-    ]
-  },
-  {
-    "name": "comment-3",
-    "steps": [{ "method": "POST", "path": "/api/v4/projects/1/issues/3/notes", "body": { "body": "Reproduced on the staging shop." } }]
-  }
+  {"name": "update-state-close-9-reopen-7", "steps": [{"method": "PUT", "path": "/api/v4/projects/1/issues/9", "body": {"state_event": "close"}}, {"method": "PUT", "path": "/api/v4/projects/1/issues/7", "body": {"state_event": "reopen"}}]},
+  {"name": "update-state-repeat-by-path", "steps": [{"method": "PUT", "path": "/api/v4/projects/acme%2Fwebsite/issues/8", "body": {"state_event": "close"}}, {"method": "PUT", "path": "/api/v4/projects/acme%2Fwebsite/issues/6", "body": {"state_event": "reopen"}}]},
+  {"name": "update-missing-999", "steps": [{"method": "PUT", "path": "/api/v4/projects/1/issues/999", "body": {"state_event": "close"}}]},
+  {"name": "update-title-milestone-3", "steps": [{"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"title": "1.1", "include_ancestors": "true", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/issues/3", "body": {"title": "Website issue 03 (reviewed)", "state_event": "close", "milestone_id": 2}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "3", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/issues/3", "body": {"title": "Website issue 03", "state_event": "reopen", "milestone_id": null}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "3", "per_page": "100"}}]},
+  {"name": "update-milestone-unknown", "steps": [{"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"title": "9.9", "include_ancestors": "true", "per_page": "100"}}]},
+  {"name": "set-labels-3", "steps": [{"method": "GET", "path": "/api/v4/projects/1/labels", "query": {"include_ancestor_groups": "true", "page": "1", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/issues/3", "body": {"labels": ["bug", "docs"]}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "3", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/issues/3", "body": {"labels": []}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"iids": "3", "per_page": "100"}}]},
+  {"name": "set-labels-unknown-name", "steps": [{"method": "GET", "path": "/api/v4/projects/1/labels", "query": {"include_ancestor_groups": "true", "page": "1", "per_page": "100"}}]},
+  {"name": "close-milestone-2", "steps": [{"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"iids": "2", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/milestones/2", "body": {"state_event": "close"}}, {"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"state": "closed", "per_page": "20"}}, {"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"state": "active", "per_page": "20"}}, {"method": "PUT", "path": "/api/v4/projects/1/milestones/2", "body": {"state_event": "close"}}, {"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"iids": "2", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/1/milestones/2", "body": {"state_event": "activate"}}, {"method": "GET", "path": "/api/v4/projects/1/milestones", "query": {"iids": "2", "per_page": "100"}}]},
+  {"name": "close-milestone-number-is-not-id", "steps": [{"method": "POST", "path": "/api/v4/projects/2/milestones", "body": {"title": "Recorded"}}, {"method": "GET", "path": "/api/v4/projects/2/milestones", "query": {"iids": "$milestone_iid", "per_page": "100"}}, {"method": "PUT", "path": "/api/v4/projects/2/milestones/$milestone_id", "body": {"state_event": "close"}}, {"method": "GET", "path": "/api/v4/projects/2/milestones", "query": {"iids": "$milestone_iid", "per_page": "100"}}]},
+  {"name": "comment-3-by-path", "steps": [{"method": "GET", "path": "/api/v4/projects/acme%2Fwebsite"}, {"method": "POST", "path": "/api/v4/projects/acme%2Fwebsite/issues/3/notes", "body": {"body": "Reproduced on the staging shop."}}]},
+  {"name": "create", "steps": [{"method": "POST", "path": "/api/v4/projects/1/issues", "body": {"title": "Add a sitemap", "description": "Search engines ask for one.\nSee the audit of January.", "labels": ["bug", "docs"], "due_date": "2027-01-31"}}, {"method": "GET", "path": "/api/v4/projects/1/issues", "query": {"labels": "bug,docs", "per_page": "20"}}]},
+  {"name": "create-by-path", "steps": [{"method": "POST", "path": "/api/v4/projects/acme%2Fwebsite/issues", "body": {"title": "Add a robots file"}}]}
 ]

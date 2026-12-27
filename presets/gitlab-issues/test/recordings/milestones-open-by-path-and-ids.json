@@ -1,0 +1,47 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/acme%2Fwebsite"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "path_with_namespace": "acme/website"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/acme%2Fwebsite/milestones",
+        "query": {
+          "state": "active",
+          "iids": "1",
+          "per_page": "100"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 1,
+            "iid": 1,
+            "project_id": 1,
+            "title": "1.0",
+            "description": null,
+            "state": "active",
+            "created_at": "2026-12-27T15:00:29.317Z",
+            "updated_at": "2026-12-27T15:00:29.317Z",
+            "due_date": null,
+            "start_date": null,
+            "expired": false,
+            "web_url": "http://gitlab-sandbox/acme/website/-/milestones/1"
+          }
+        ]
+      }
+    }
+  ]
+}

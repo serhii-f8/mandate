@@ -1,0 +1,17 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/Acme%2FWebsite"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "path_with_namespace": "acme/website"
+        }
+      }
+    }
+  ]
+}

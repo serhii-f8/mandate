@@ -1,0 +1,18 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/1/milestones",
+        "query": {
+          "state": "closed",
+          "per_page": "20"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    }
+  ]
+}

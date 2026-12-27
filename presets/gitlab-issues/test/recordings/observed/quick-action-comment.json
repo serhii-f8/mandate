@@ -35,8 +35,8 @@
           "description": null,
           "state": "closed",
           "created_at": "2026-12-26T18:53:56.195Z",
-          "updated_at": "2026-12-26T19:01:23.582Z",
-          "closed_at": "2026-12-26T19:01:23.581Z",
+          "updated_at": "2026-12-27T15:43:35.679Z",
+          "closed_at": "2026-12-27T15:43:35.678Z",
           "closed_by": {
             "id": 1,
             "username": "root",
@@ -50,7 +50,20 @@
           "labels": [
             "docs"
           ],
-          "milestone": null,
+          "milestone": {
+            "id": 2,
+            "iid": 2,
+            "project_id": 1,
+            "title": "1.1",
+            "description": null,
+            "state": "active",
+            "created_at": "2026-12-27T15:00:29.712Z",
+            "updated_at": "2026-12-27T15:43:34.299Z",
+            "due_date": null,
+            "start_date": null,
+            "expired": false,
+            "web_url": "http://gitlab-sandbox/acme/website/-/milestones/2"
+          },
           "assignees": [],
           "author": {
             "id": 1,

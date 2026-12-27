@@ -2,23 +2,23 @@
   "exchanges": [
     {
       "request": {
-        "method": "PUT",
-        "path": "/api/v4/projects/1/issues/6",
+        "method": "POST",
+        "path": "/api/v4/projects/acme%2Fwebsite/issues",
         "body": {
-          "state_event": "reopen"
+          "title": "Add a robots file"
         }
       },
       "response": {
-        "status": 200,
+        "status": 201,
         "body": {
-          "id": 6,
-          "iid": 6,
+          "id": 89,
+          "iid": 56,
           "project_id": 1,
-          "title": "Website issue 06",
+          "title": "Add a robots file",
           "description": null,
           "state": "opened",
-          "created_at": "2026-12-26T18:53:56.267Z",
-          "updated_at": "2026-12-26T18:53:57.659Z",
+          "created_at": "2026-12-27T15:43:35.415Z",
+          "updated_at": "2026-12-27T15:43:35.415Z",
           "closed_at": null,
           "closed_by": null,
           "labels": [],
@@ -45,7 +45,7 @@
           "confidential": false,
           "discussion_locked": null,
           "issue_type": "issue",
-          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/6",
+          "web_url": "http://gitlab-sandbox/acme/website/-/work_items/56",
           "time_stats": {
             "time_estimate": 0,
             "total_time_spent": 0,
@@ -59,16 +59,16 @@
           "has_tasks": true,
           "task_status": "",
           "_links": {
-            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/6",
-            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/6/notes",
-            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/6/award_emoji",
+            "self": "http://gitlab-sandbox/api/v4/projects/1/issues/56",
+            "notes": "http://gitlab-sandbox/api/v4/projects/1/issues/56/notes",
+            "award_emoji": "http://gitlab-sandbox/api/v4/projects/1/issues/56/award_emoji",
             "project": "http://gitlab-sandbox/api/v4/projects/1",
             "closed_as_duplicate_of": null
           },
           "references": {
-            "short": "#6",
-            "relative": "#6",
-            "full": "acme/website#6"
+            "short": "#56",
+            "relative": "#56",
+            "full": "acme/website#56"
           },
           "severity": "UNKNOWN",
           "subscribed": true,

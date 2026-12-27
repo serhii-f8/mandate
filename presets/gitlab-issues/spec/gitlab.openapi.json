@@ -8,6 +8,40 @@
     }
   },
   "paths": {
+    "/api/v4/projects/{id}": {
+      "get": {
+        "operationId": "getApiV4ProjectsId",
+        "summary": "Retrieve a project",
+        "tags": [
+          "Projects"
+        ],
+        "responses": {
+          "200": {
+            "description": "The project."
+          },
+          "404": {
+            "description": "No such project."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/api/v4/projects/{id}/issues": {
       "get": {
         "operationId": "getApiV4ProjectsIdIssues",
@@ -29,11 +63,11 @@
               }
             }
           },
-          "404": {
-            "description": "No such project."
-          },
           "400": {
             "description": "The request was not valid."
+          },
+          "404": {
+            "description": "No such project."
           }
         },
         "parameters": [
@@ -53,16 +87,6 @@
             "in": "path"
           },
           {
-            "name": "with_labels_details",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "nullable": true,
-              "default": false
-            },
-            "in": "query"
-          },
-          {
             "name": "state",
             "required": false,
             "schema": {
@@ -74,88 +98,6 @@
               ],
               "nullable": true,
               "default": "all"
-            },
-            "in": "query"
-          },
-          {
-            "name": "closed_by_id",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "order_by",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "created_at",
-                "due_date",
-                "label_priority",
-                "milestone_due",
-                "popularity",
-                "priority",
-                "relative_position",
-                "title",
-                "updated_at",
-                "weight"
-              ],
-              "nullable": true,
-              "default": "created_at"
-            },
-            "in": "query"
-          },
-          {
-            "name": "sort",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "nullable": true,
-              "default": "desc"
-            },
-            "in": "query"
-          },
-          {
-            "name": "due_date",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "0",
-                "any",
-                "today",
-                "tomorrow",
-                "overdue",
-                "week",
-                "month",
-                "next_month_and_previous_two_weeks",
-                ""
-              ],
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "issue_type",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "issue",
-                "incident",
-                "test_case",
-                "requirement",
-                "task",
-                "ticket"
-              ],
-              "nullable": true
             },
             "in": "query"
           },
@@ -178,21 +120,6 @@
             "required": false,
             "schema": {
               "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "milestone_id",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "Any",
-                "None",
-                "Upcoming",
-                "Started"
-              ],
               "nullable": true
             },
             "in": "query"
@@ -221,347 +148,6 @@
             "in": "query"
           },
           {
-            "name": "in",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "author_id",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "author_username",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "assignee_id",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "nullable": true
-                },
-                {
-                  "type": "string",
-                  "nullable": true
-                }
-              ]
-            },
-            "in": "query"
-          },
-          {
-            "name": "assignee_username",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "created_after",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "created_before",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "updated_after",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "updated_before",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not",
-            "required": false,
-            "schema": {
-              "type": "object",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[labels]",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "nullable": true
-            },
-            "in": "query",
-            "style": "form",
-            "explode": false
-          },
-          {
-            "name": "not[milestone]",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[milestone_id]",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "Any",
-                "None",
-                "Upcoming",
-                "Started"
-              ],
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[iids]",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "integer"
-              },
-              "nullable": true
-            },
-            "in": "query",
-            "style": "form",
-            "explode": false
-          },
-          {
-            "name": "not[author_id]",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[author_username]",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[assignee_id]",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[assignee_username]",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[weight]",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[iteration_id]",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "nullable": true
-                },
-                {
-                  "type": "string",
-                  "nullable": true
-                }
-              ]
-            },
-            "in": "query"
-          },
-          {
-            "name": "not[iteration_title]",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "scope",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "created-by-me",
-                "assigned-to-me",
-                "created_by_me",
-                "assigned_to_me",
-                "all"
-              ],
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "my_reaction_emoji",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "confidential",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "weight",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "nullable": true
-                },
-                {
-                  "type": "string",
-                  "nullable": true
-                }
-              ]
-            },
-            "in": "query"
-          },
-          {
-            "name": "epic_id",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "nullable": true
-                },
-                {
-                  "type": "string",
-                  "nullable": true
-                }
-              ]
-            },
-            "in": "query"
-          },
-          {
-            "name": "health_status",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "on_track",
-                "needs_attention",
-                "at_risk",
-                "none",
-                "any"
-              ],
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
-            "name": "iteration_id",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "nullable": true
-                },
-                {
-                  "type": "string",
-                  "nullable": true
-                }
-              ]
-            },
-            "in": "query"
-          },
-          {
-            "name": "iteration_title",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "in": "query"
-          },
-          {
             "name": "page",
             "required": false,
             "schema": {
@@ -578,15 +164,6 @@
               "type": "integer",
               "nullable": true,
               "default": 20
-            },
-            "in": "query"
-          },
-          {
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "nullable": true
             },
             "in": "query"
           }
@@ -609,11 +186,11 @@
               }
             }
           },
-          "404": {
-            "description": "No such project."
-          },
           "400": {
             "description": "The request was not valid."
+          },
+          "404": {
+            "description": "No such project."
           }
         },
         "parameters": [
@@ -646,56 +223,6 @@
       }
     },
     "/api/v4/projects/{id}/issues/{issue_iid}": {
-      "get": {
-        "operationId": "getApiV4ProjectsIdIssuesIssueIid",
-        "summary": "Retrieve a project issue",
-        "tags": [
-          "Projects"
-        ],
-        "responses": {
-          "200": {
-            "description": "The issue.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIEntitiesIssueDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such project or issue."
-          },
-          "400": {
-            "description": "The request was not valid."
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "schema": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "in": "path"
-          },
-          {
-            "name": "issue_iid",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "in": "path"
-          }
-        ]
-      },
       "put": {
         "operationId": "putApiV4ProjectsIdIssuesIssueIid",
         "summary": "Update an issue",
@@ -781,11 +308,11 @@
               }
             }
           },
-          "404": {
-            "description": "No such project or issue."
-          },
           "400": {
             "description": "The request was not valid."
+          },
+          "404": {
+            "description": "No such project or issue."
           }
         },
         "parameters": [
@@ -812,6 +339,262 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/postApiV4ProjectsIdIssuesNoteableIdNotesRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v4/projects/{id}/labels": {
+      "get": {
+        "operationId": "getApiV4ProjectsIdLabels",
+        "summary": "List all project labels",
+        "tags": [
+          "Labels"
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of labels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/APIEntitiesProjectLabel"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid."
+          },
+          "404": {
+            "description": "No such project."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "in": "path"
+          },
+          {
+            "name": "include_ancestor_groups",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true,
+              "default": true
+            },
+            "in": "query"
+          },
+          {
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "default": 1
+            },
+            "in": "query"
+          },
+          {
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "default": 20
+            },
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/api/v4/projects/{id}/milestones": {
+      "get": {
+        "operationId": "getApiV4ProjectsIdMilestones",
+        "summary": "List all project milestones",
+        "tags": [
+          "Milestones"
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of milestones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/APIEntitiesMilestone"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid."
+          },
+          "404": {
+            "description": "No such project."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "in": "path"
+          },
+          {
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "closed",
+                "all"
+              ],
+              "nullable": true,
+              "default": "all"
+            },
+            "in": "query"
+          },
+          {
+            "name": "iids",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "nullable": true
+            },
+            "in": "query",
+            "style": "form",
+            "explode": false
+          },
+          {
+            "name": "title",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "in": "query"
+          },
+          {
+            "name": "include_ancestors",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "in": "query"
+          },
+          {
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "default": 1
+            },
+            "in": "query"
+          },
+          {
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "default": 20
+            },
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/api/v4/projects/{id}/milestones/{milestone_id}": {
+      "put": {
+        "operationId": "putApiV4ProjectsIdMilestonesMilestoneId",
+        "summary": "Update a project milestone",
+        "tags": [
+          "Milestones"
+        ],
+        "responses": {
+          "200": {
+            "description": "The milestone after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIEntitiesMilestone"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was not valid."
+          },
+          "403": {
+            "description": "The caller may not change the milestone."
+          },
+          "404": {
+            "description": "No such project or milestone."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "in": "path"
+          },
+          {
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/putApiV4ProjectsIdMilestonesMilestoneIdRequest"
               }
             }
           }
@@ -1543,22 +1326,6 @@
           "body": {
             "type": "string",
             "nullable": true
-          },
-          "confidential": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "internal": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "created_at": {
-            "type": "string",
-            "nullable": true
-          },
-          "merge_request_diff_head_sha": {
-            "type": "string",
-            "nullable": true
           }
         },
         "required": [
@@ -1572,62 +1339,11 @@
             "type": "string",
             "nullable": true
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "merge_request_to_resolve_discussions_of": {
-            "type": "integer",
-            "nullable": true
-          },
-          "discussion_to_resolve": {
-            "type": "string",
-            "nullable": true
-          },
-          "iid": {
-            "type": "integer",
-            "nullable": true
-          },
           "description": {
             "type": "string",
             "nullable": true
           },
-          "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            },
-            "nullable": true
-          },
-          "assignee_id": {
-            "type": "integer",
-            "nullable": true
-          },
-          "milestone_id": {
-            "type": "integer",
-            "nullable": true
-          },
-          "milestone": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 255
-          },
           "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          },
-          "add_labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          },
-          "remove_labels": {
             "type": "array",
             "items": {
               "type": "string"
@@ -1638,51 +1354,8 @@
             "type": "string",
             "nullable": true
           },
-          "start_date": {
-            "type": "string",
-            "nullable": true
-          },
           "confidential": {
             "type": "boolean"
-          },
-          "discussion_locked": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "issue_type": {
-            "type": "string",
-            "enum": [
-              "issue",
-              "incident",
-              "test_case",
-              "requirement",
-              "task",
-              "ticket"
-            ],
-            "nullable": true
-          },
-          "severity": {
-            "type": "string",
-            "enum": [
-              "unknown",
-              "low",
-              "medium",
-              "high",
-              "critical"
-            ],
-            "nullable": true
-          },
-          "weight": {
-            "type": "integer",
-            "nullable": true
-          },
-          "epic_id": {
-            "type": "integer",
-            "nullable": true
-          },
-          "epic_iid": {
-            "type": "integer",
-            "nullable": true
           }
         },
         "required": [
@@ -1696,11 +1369,6 @@
             "type": "string",
             "nullable": true
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "minLength": 1
-          },
           "state_event": {
             "type": "string",
             "enum": [
@@ -1709,34 +1377,9 @@
             ],
             "nullable": true
           },
-          "lock_version": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          },
-          "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            },
-            "nullable": true
-          },
-          "assignee_id": {
-            "type": "integer",
-            "nullable": true
-          },
           "milestone_id": {
             "type": "integer",
             "nullable": true
-          },
-          "milestone": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 255
           },
           "labels": {
             "type": "array",
@@ -1744,74 +1387,64 @@
               "type": "string"
             },
             "nullable": true
-          },
-          "add_labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          },
-          "remove_labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          },
-          "due_date": {
+          }
+        }
+      },
+      "putApiV4ProjectsIdMilestonesMilestoneIdRequest": {
+        "type": "object",
+        "properties": {
+          "state_event": {
             "type": "string",
+            "enum": [
+              "close",
+              "activate"
+            ],
             "nullable": true
+          }
+        }
+      },
+      "APIEntitiesProjectLabel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
           },
-          "start_date": {
-            "type": "string",
-            "nullable": true
+          "name": {
+            "type": "string"
           },
-          "confidential": {
+          "description": {
+            "type": "string"
+          },
+          "text_color": {
+            "type": "string"
+          },
+          "description_html": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "archived": {
             "type": "boolean"
           },
-          "discussion_locked": {
-            "type": "boolean",
-            "nullable": true
+          "open_issues_count": {
+            "type": "integer"
           },
-          "issue_type": {
-            "type": "string",
-            "enum": [
-              "issue",
-              "incident",
-              "test_case",
-              "requirement",
-              "task",
-              "ticket"
-            ],
-            "nullable": true
+          "closed_issues_count": {
+            "type": "integer"
           },
-          "severity": {
-            "type": "string",
-            "enum": [
-              "unknown",
-              "low",
-              "medium",
-              "high",
-              "critical"
-            ],
-            "nullable": true
+          "open_merge_requests_count": {
+            "type": "integer"
           },
-          "weight": {
-            "type": "integer",
-            "nullable": true
+          "subscribed": {
+            "type": "boolean"
           },
-          "epic_id": {
-            "type": "integer",
-            "nullable": true
+          "priority": {
+            "type": "integer"
           },
-          "epic_iid": {
-            "type": "integer",
-            "nullable": true
-          },
-          "created_at": {
-            "type": "string",
-            "nullable": true
+          "is_project_label": {
+            "type": "boolean"
           }
         }
       }

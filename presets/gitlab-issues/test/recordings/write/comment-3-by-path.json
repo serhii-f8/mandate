@@ -2,8 +2,21 @@
   "exchanges": [
     {
       "request": {
+        "method": "GET",
+        "path": "/api/v4/projects/acme%2Fwebsite"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "path_with_namespace": "acme/website"
+        }
+      }
+    },
+    {
+      "request": {
         "method": "POST",
-        "path": "/api/v4/projects/1/issues/3/notes",
+        "path": "/api/v4/projects/acme%2Fwebsite/issues/3/notes",
         "body": {
           "body": "Reproduced on the staging shop."
         }
@@ -11,7 +24,7 @@
       "response": {
         "status": 201,
         "body": {
-          "id": 21,
+          "id": 75,
           "type": null,
           "body": "Reproduced on the staging shop.",
           "author": {
@@ -24,8 +37,8 @@
             "avatar_url": null,
             "web_url": "http://gitlab-sandbox/root"
           },
-          "created_at": "2026-12-26T19:01:23.401Z",
-          "updated_at": "2026-12-26T19:01:23.401Z",
+          "created_at": "2026-12-27T15:43:34.828Z",
+          "updated_at": "2026-12-27T15:43:34.828Z",
           "system": false,
           "noteable_id": 3,
           "noteable_type": "Issue",
