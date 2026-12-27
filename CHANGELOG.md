@@ -11,6 +11,8 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Changed
 
+- The answer of a process start and of `get_process_run` carries `pageUrl`, the address of the run's page, and ends its text with `Open: <address>`. A run that stopped before any write step had no link anywhere. The descriptions of `get_process_run` and `cancel_process_run` now say who may see a run (PRC-7, UI-8, TRG-2).
+
 - Reports: a view that was refused or failed now writes a `report.viewed` audit row with outcome `error` and its code (before, only a computed report left one), and an unexpected failure while computing is answered `unavailable` (503 on the page) instead of a bare 500. A block over part of its source carries `read`, the number of records read, and the text, the widget and the page say "first N records only". A view without an input that a `where` compares with is refused `invalid_arguments`; it used to show zero as a complete answer (RPT-4, RPT-5, AUD-1, ADR 0086).
 
 - `mandate-kit check` fails a package of processes and reports only that declares `mandate.code`: nothing loads that code (EXT-4, EXT-5).

@@ -114,9 +114,13 @@ The answer carries a run ID. `get_process_run` shows where the run stands:
   "steps": [
     { "id": "deferred", "status": "read_done" },
     { "id": "defer", "status": "waiting", "changeset_id": "…" }
-  ]
+  ],
+  "pageUrl": "https://mandate.example.com/app/processes/…"
 }
 ```
+
+`pageUrl` is the address of the run's page. The answer of the start carries it too, so a run that
+stops before it prepares a change-set can still be opened.
 
 The write step is now a change-set of the starter, waiting for approval. It is reviewed, approved
 and executed like any other; its page and the `get_changeset` answer name the run and the step it

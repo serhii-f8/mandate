@@ -6,12 +6,14 @@ import type { LoadedConfiguration } from '@mandate/config';
 import type { Caller } from '@mandate/core';
 import type { RunView } from '../processes/process-runs.js';
 import type { AuditDetails } from './audited-tool.js';
-import { cancelProcessRunTool, CANCEL_PROCESS_RUN_TOOL, getProcessRunTool, GET_PROCESS_RUN_TOOL, runAnswer } from './process-tools.js';
+import { cancelProcessRunTool, CANCEL_PROCESS_RUN_TOOL, getProcessRunTool, GET_PROCESS_RUN_TOOL, runAnswer, startFailedAnswer } from './process-tools.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext } from './tool-catalog.js';
 
 const RUN = '11111111-1111-4111-8111-111111111111';
 const CS = '22222222-2222-4222-8222-222222222222';
+const PUBLIC = new URL('https://mandate.example.test');
+const PAGE = `https://mandate.example.test/app/processes/${RUN}`;
 const alice: Caller = { subject: 'alice-id', groups: ['release'] };
 const VIEW: RunView = { runId: RUN, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changesetId: CS }] };
 
@@ -31,32 +33,52 @@ const text = (result: CallToolResult): string => result.content.map((c) => (c as
 
 describe('PRC-7 the answer that shows a run', () => {
   it('PRC-7 one line of text and the run as structured content', () => {
-    const answer = runAnswer(VIEW);
-    expect(text(answer)).toBe(`Process run ${RUN} of release.close is running: step 2 of 2 (rename) waits on change-set ${CS}.`);
-    expect(answer.structuredContent).toEqual({ run_id: RUN, process: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changeset_id: CS }] });
+    const answer = runAnswer(VIEW, PUBLIC);
+    expect(text(answer)).toBe(`Process run ${RUN} of release.close is running: step 2 of 2 (rename) waits on change-set ${CS}. Open: ${PAGE}`);
+    expect(answer.structuredContent).toEqual({ run_id: RUN, process: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changeset_id: CS }], pageUrl: PAGE });
     expect(answer.isError).toBeUndefined();
   });
 
   it('PRC-7 a stopped run names its stop code and the step', () => {
-    const answer = runAnswer({ runId: RUN, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] });
-    expect(text(answer)).toBe(`Process run ${RUN} of release.close is stopped (requirement_failed) at step found: issues_still_open.`);
+    const answer = runAnswer({ runId: RUN, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] }, PUBLIC);
+    expect(text(answer)).toBe(`Process run ${RUN} of release.close is stopped (requirement_failed) at step found: issues_still_open. Open: ${PAGE}`);
     expect(answer.structuredContent).toMatchObject({ status: 'stopped', stop_code: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] });
   });
 
   it('TRG-2 a run a trigger started names the trigger; a run a caller started has no such key', () => {
-    const triggered = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', trigger: 'nightly', steps: [{ id: 'found', status: 'pending' }] });
+    const triggered = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', trigger: 'nightly', steps: [{ id: 'found', status: 'pending' }] }, PUBLIC);
     expect(triggered.structuredContent).toMatchObject({ trigger: 'nightly' });
-    const called = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'pending' }] });
+    const called = runAnswer({ runId: RUN, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'pending' }] }, PUBLIC);
     expect(called.structuredContent).not.toHaveProperty('trigger');
   });
 
   it('PRC-7 a completed run says so', () => {
-    expect(text(runAnswer({ ...VIEW, status: 'completed', steps: [{ id: 'found', status: 'read_done' }] }))).toBe(`Process run ${RUN} of release.close is completed.`);
+    expect(text(runAnswer({ ...VIEW, status: 'completed', steps: [{ id: 'found', status: 'read_done' }] }, PUBLIC))).toBe(`Process run ${RUN} of release.close is completed. Open: ${PAGE}`);
+  });
+});
+
+describe('PRC-7 UI-8 a run can be found from a tool answer', () => {
+  it('PRC-7 UI-8 a run stopped before any write step still names its page: nothing else links to it', () => {
+    const answer = runAnswer({ runId: RUN, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }] }, PUBLIC);
+    expect(answer.structuredContent).toMatchObject({ pageUrl: PAGE });
+    expect(text(answer).endsWith(` Open: ${PAGE}`)).toBe(true);
+  });
+
+  it('PRC-7 UI-8 a start that could not reach the executor names the page of the run it stopped', () => {
+    const answer = startFailedAnswer(RUN, PUBLIC);
+    expect(answer.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: PAGE });
+    expect(text(answer).endsWith(` Open: ${PAGE}`)).toBe(true);
+  });
+
+  it('TRG-2 the run tools say who may see a run: its starter, or for a triggered run a role that lists the process', () => {
+    const runs = { view: () => Promise.resolve(undefined), cancel: () => Promise.resolve('not_found' as const) };
+    expect(getProcessRunTool(runs, PUBLIC).description).toBe('Show a process run: one you started, or a triggered run of a process one of your roles lists. Its status, each step and the change-set a step waits on.');
+    expect(cancelProcessRunTool(runs).description).toBe('Cancel a process run you may see: one you started, or a triggered run of a process one of your roles lists. It stops before its next step; a change-set it already prepared is cancelled separately.');
   });
 });
 
 describe('PRC-7 get_process_run', () => {
-  const tool = getProcessRunTool({ view: (id) => Promise.resolve(id === RUN ? VIEW : undefined) });
+  const tool = getProcessRunTool({ view: (id) => Promise.resolve(id === RUN ? VIEW : undefined) }, PUBLIC);
 
   it('PRC-7 is a read-only built-in that takes one run ID', () => {
     expect(tool.name).toBe(GET_PROCESS_RUN_TOOL);

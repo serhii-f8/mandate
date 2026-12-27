@@ -3,8 +3,9 @@
 /**
  * What the trusted pages and the approval views show of a process run (UI-8, APR-5, ADR 0080):
  * identifiers, titles, statuses and codes. Never an input, an argument or anything a step read
- * (SEC-3). A run's page is for its starter and for roles with `view_audit`; anyone else, an
- * unknown ID and a malformed ID are answered alike (SEC-1).
+ * (SEC-3). A run's page is for its starter, for roles with `view_audit` and, when a trigger
+ * started the run, for roles that list its process (TRG-2); anyone else, an unknown ID and a
+ * malformed ID are answered alike (SEC-1).
  */
 import {
   canView,

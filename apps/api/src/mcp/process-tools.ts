@@ -3,14 +3,16 @@
 /**
  * Processes as tools (PRC-3, PRC-4, PRC-7, ADR 0080). A process a role of the caller lists is a
  * tool named by its ID; calling it starts a run (the pipeline authorizes the start). Two
- * built-ins show a run to its starter and take the starter's cancel request; they authorize by
- * ownership, so a run the caller did not start answers exactly as an unknown one (SEC-1).
+ * built-ins show a run and take a cancel request. They authorize by the rule of the run page: the
+ * starter, or for a run a trigger started (TRG-2) a caller one of whose roles lists the process.
+ * A run the caller may not see answers exactly as an unknown one (SEC-1).
  * Answers and audit details carry identifiers, statuses and codes only (SEC-3).
  */
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ArgumentCheck, LoadedConfiguration } from '@mandate/config';
 import { rolesOf, type Caller, type ProcessDefinition } from '@mandate/core';
+import { runPageLink } from '../changesets/links.js';
 import type { ProcessRuns, RunView } from '../processes/process-runs.js';
 import type { BuiltinTool } from './tool-catalog.js';
 
@@ -55,10 +57,14 @@ function summary(view: RunView): string {
   return `${head}.`;
 }
 
-/** One line of text and the run as structured content. */
-export function runAnswer(view: RunView): CallToolResult {
+/**
+ * One line of text and the run as structured content, with the address of its page (PRC-7, UI-8): a run
+ * that stopped before a write step has no change-set, so nothing else would lead to it.
+ */
+export function runAnswer(view: RunView, publicUrl: URL): CallToolResult {
+  const pageUrl = runPageLink(publicUrl, view.runId);
   return {
-    content: [{ type: 'text', text: summary(view) }],
+    content: [{ type: 'text', text: `${summary(view)} Open: ${pageUrl}` }],
     structuredContent: {
       run_id: view.runId,
       process: view.processId,
@@ -71,16 +77,18 @@ export function runAnswer(view: RunView): CallToolResult {
         ...(step.code === undefined ? {} : { code: step.code }),
         ...(step.changesetId === undefined ? {} : { changeset_id: step.changesetId }),
       })),
+      pageUrl,
     },
   };
 }
 
 /** The workflow of a new run could not be started; the run was ended. */
-export function startFailedAnswer(runId: string): CallToolResult {
+export function startFailedAnswer(runId: string, publicUrl: URL): CallToolResult {
+  const pageUrl = runPageLink(publicUrl, runId);
   return {
     isError: true,
-    content: [{ type: 'text', text: `The process could not be started: the executor is unavailable. Run ${runId} was stopped; try again later.` }],
-    structuredContent: { reason: 'executor_unavailable', run_id: runId },
+    content: [{ type: 'text', text: `The process could not be started: the executor is unavailable. Run ${runId} was stopped; try again later. Open: ${pageUrl}` }],
+    structuredContent: { reason: 'executor_unavailable', run_id: runId, pageUrl },
   };
 }
 
@@ -100,10 +108,10 @@ const listsAProcess = (caller: Caller, configuration: LoadedConfiguration): bool
 
 const runIdOf = (args: Readonly<Record<string, unknown>>): string => RUN_ARGS.parse(args).run_id;
 
-export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>): BuiltinTool {
+export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>, publicUrl: URL): BuiltinTool {
   return {
     name: GET_PROCESS_RUN_TOOL,
-    description: 'Show a process run you started: its status, each step and the change-set a step waits on.',
+    description: 'Show a process run: one you started, or a triggered run of a process one of your roles lists. Its status, each step and the change-set a step waits on.',
     inputSchema: RUN_SCHEMA,
     visibleTo: listsAProcess,
     validate,
@@ -112,7 +120,7 @@ export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>): BuiltinTool 
       if (view === undefined) return NOT_FOUND;
       // Only an ID that names a run of the caller is an identifier worth auditing.
       ctx.report({ runId: view.runId });
-      return runAnswer(view);
+      return runAnswer(view, publicUrl);
     },
   };
 }
@@ -120,7 +128,7 @@ export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>): BuiltinTool 
 export function cancelProcessRunTool(runs: Pick<ProcessRuns, 'cancel' | 'view'>): BuiltinTool {
   return {
     name: CANCEL_PROCESS_RUN_TOOL,
-    description: 'Cancel a process run you started. It stops before its next step; a change-set it already prepared is cancelled separately.',
+    description: 'Cancel a process run you may see: one you started, or a triggered run of a process one of your roles lists. It stops before its next step; a change-set it already prepared is cancelled separately.',
     inputSchema: RUN_SCHEMA,
     readOnlyHint: false,
     visibleTo: listsAProcess,

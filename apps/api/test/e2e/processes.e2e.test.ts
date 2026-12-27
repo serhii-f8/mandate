@@ -207,6 +207,8 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
     expect(decided.result.isError).toBeUndefined();
     const done = await until(alice, runId, (v) => v.status !== 'running');
     expect(done).toEqual({
+      // PRC-7, UI-8: the address of the run's page, from the configured public URL.
+      pageUrl: `${api.url}/app/processes/${runId}`,
       run_id: runId,
       process: PROCESS,
       status: 'completed',
@@ -248,6 +250,8 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
     const { view: started } = await start(alice, PROCESS, 'globex');
     const stopped = await until(alice, started.run_id, (v) => v.status !== 'running');
     expect(stopped).toEqual({
+      // A run stopped before its write step has no change-set: this is the only link to it.
+      pageUrl: expect.stringMatching(new RegExp(`/app/processes/${started.run_id}$`)) as string,
       run_id: started.run_id,
       process: PROCESS,
       status: 'stopped',

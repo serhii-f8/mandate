@@ -83,6 +83,6 @@ export function createBuiltinTools(deps: BuiltinToolDeps, exclusion: ExclusionWi
     decideChangesetTool(deps),
     reviewChangesetTool(deps),
     createListStagedFilesTool({ files: deps.files, publicUrl: deps.publicUrl }),
-    ...(deps.processRuns === undefined ? [] : [getProcessRunTool(deps.processRuns), cancelProcessRunTool(deps.processRuns)]),
+    ...(deps.processRuns === undefined ? [] : [getProcessRunTool(deps.processRuns, deps.publicUrl), cancelProcessRunTool(deps.processRuns)]),
   ];
 }

@@ -13,6 +13,11 @@ export function pageLink(publicUrl: URL, id: string): string {
   return new URL(`/app/changesets/${id}`, publicUrl).href;
 }
 
+/** PRC-7, UI-8: the page of a process run. Built from the configured public URL only; the run ID is a UUID the server made. */
+export function runPageLink(publicUrl: URL, runId: string): string {
+  return new URL(`/app/processes/${encodeURIComponent(runId)}`, publicUrl).href;
+}
+
 const uuid = (value: unknown): string | undefined => (typeof value === 'string' && CHANGESET_ID.test(value) ? value : undefined);
 
 /** The UUID-shaped `changeset.id` or `changesetId` of structured content, else undefined. */

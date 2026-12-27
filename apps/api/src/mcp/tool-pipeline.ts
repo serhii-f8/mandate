@@ -360,7 +360,7 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         // The input is an object: the schema root of a process is `type: object`.
         const started = await deps.processes.start({ definition: process, caller: req.caller, correlationId: req.correlationId, input: validArgs, configHash: configuration.hash });
         report({ runId: started.ok ? started.view.runId : started.runId });
-        return started.ok ? runAnswer(started.view) : startFailedAnswer(started.runId);
+        return started.ok ? runAnswer(started.view, deps.publicUrl) : startFailedAnswer(started.runId, deps.publicUrl);
       }
       if (viewed !== undefined) {
         // Step 1 found the report only with the report service.

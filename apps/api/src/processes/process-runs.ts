@@ -2,10 +2,11 @@
 // Copyright 2026 The Mandate Authors
 /**
  * Process runs as the api sees them (PRC-7, ADR 0080): it stores a run and starts its one
- * workflow, shows a run to its starter and takes the starter's cancel request. Everything a run
- * does afterwards happens in the worker. The authorization to start is the caller's of this
- * service (the tool pipeline, PRC-3 and PRC-4); a run is shown to and cancelled by its starter
- * only, and any other caller learns nothing, not even that it exists (SEC-1).
+ * workflow, shows a run and takes a cancel request. Everything a run does afterwards happens in
+ * the worker. The authorization to start is the caller's of this service (the tool pipeline,
+ * PRC-3 and PRC-4). A run is shown to and cancelled by its starter, and a run a trigger started
+ * by a caller one of whose roles lists the process (TRG-2); any other caller learns nothing, not
+ * even that it exists (SEC-1).
  */
 import { startRun, type StartRunInput } from '@mandate/upstream';
 
@@ -45,7 +46,7 @@ export interface RunStepView {
   readonly changesetId?: string;
 }
 
-/** What the starter sees of a run: identifiers, statuses and codes. Never an input or anything a step read. */
+/** What a caller who may see a run sees of it: identifiers, statuses and codes. Never an input or anything a step read. */
 export interface RunView {
   readonly runId: string;
   readonly processId: string;
@@ -70,13 +71,13 @@ export class ProcessRuns {
     return started.ok ? { ok: true, view: await this.viewOf(started.run) } : started;
   }
 
-  /** The run, for its starter; `undefined` for anyone else and for an unknown or malformed ID. */
+  /** The run, for a caller who may see it (`own`); `undefined` for anyone else and for an unknown or malformed ID. */
   async view(runId: string, caller: Pick<Caller, 'subject' | 'groups'>): Promise<RunView | undefined> {
     const run = await this.own(runId, caller);
     return run === undefined ? undefined : this.viewOf(run);
   }
 
-  /** `not_found` for anyone but the starter and for an unknown or malformed ID. */
+  /** `not_found` for a caller who may not see the run (`own`) and for an unknown or malformed ID. */
   async cancel(runId: string, caller: Pick<Caller, 'subject' | 'groups'>): Promise<'requested' | 'not_running' | 'not_found'> {
     const run = await this.own(runId, caller);
     if (run === undefined) return 'not_found';

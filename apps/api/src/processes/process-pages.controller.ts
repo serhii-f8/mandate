@@ -2,8 +2,9 @@
 // Copyright 2026 The Mandate Authors
 /**
  * The page of a process run (UI-8, ADR 0080): read-only. Denied by default (`@PageAccess`, SEC-1);
- * a run is shown to its starter and to roles with `view_audit`, and anyone else, an unknown ID
- * and a malformed ID get the same 404. The page has no action, so there is no CSRF surface.
+ * a run is shown to its starter, to roles with `view_audit` and, when a trigger started it, to
+ * roles that list its process (TRG-2); anyone else, an unknown ID and a malformed ID get the
+ * same 404. The page has no action, so there is no CSRF surface.
  */
 import { Controller, Get, Inject, Param, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';

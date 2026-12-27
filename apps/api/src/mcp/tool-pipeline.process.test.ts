@@ -165,7 +165,7 @@ describe('PRC-4 starting a process', () => {
     const t = setup();
     const result = plain(await callTool(t.deps, t.req(alice), PROCESS, { brand: MARKER }));
     expect(result.isError).toBeUndefined();
-    expect(result.structuredContent).toEqual({ run_id: RUN, process: PROCESS, status: 'running', steps: [{ id: 'products', status: 'pending' }] });
+    expect(result.structuredContent).toEqual({ run_id: RUN, process: PROCESS, status: 'running', steps: [{ id: 'products', status: 'pending' }], pageUrl: `https://mandate.example.test/app/processes/${RUN}` });
     expect(t.rows('policy.decision')).toHaveLength(1);
     expect(t.rows('policy.decision')[0]).toMatchObject({ actor: 'alice-id', clientId: 'mandate-mcp', decision: 'allow', subject: PROCESS, correlationId: 'corr-1', details: { rule: 'role:content_manager/process:catalog.audit_brand' } });
     expect(t.starts).toEqual([{ definition: CONFIGURATION.processes.get(PROCESS), caller: alice, correlationId: 'corr-1', input: { brand: MARKER }, configHash: CONFIGURATION.hash }]);
@@ -195,7 +195,7 @@ describe('PRC-4 starting a process', () => {
     const t = setup({ result: { ok: false, reason: 'executor_unavailable', runId: RUN } });
     const result = plain(await callTool(t.deps, t.req(alice), PROCESS, { brand: 'acme' }));
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN });
+    expect(result.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: `https://mandate.example.test/app/processes/${RUN}` });
     expect(t.rows('tool.call')[0]).toMatchObject({ outcome: 'error', details: { process: PROCESS, runId: RUN } });
   });
 });
