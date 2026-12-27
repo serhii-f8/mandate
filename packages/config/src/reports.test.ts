@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { diffConfigurations } from './diff.js';
+import { loadConfigurationSources, type LoadedConfiguration } from './load.js';
+import { reportViewCheck } from './report-grant.js';
+
+const BASE = `version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Search issues.
+    upstream: { method: GET, path: /issues, query: { milestone: { arg: milestone }, page: { arg: page }, limit: { arg: limit } }, response: { items: $, fields_from_arg: fields } }
+    input_schema:
+      type: object
+      properties: { milestone: { type: string }, page: { type: integer }, limit: { type: integer }, fields: { type: array, items: { type: string } } }
+      required: [fields]
+      additionalProperties: false
+    fields_arg: fields
+    paging: { page_arg: page, page_size_arg: limit }
+  - id: issues.closed_fields
+    connection: tracker
+    risk: read
+    description: Search issues, closed field list.
+    upstream: { method: GET, path: /closed, response: { items: $, fields_from_arg: fields } }
+    input_schema: { type: object, properties: { fields: { type: array, items: { type: string, enum: [id, title] } } }, required: [fields] }
+    fields_arg: fields
+    paging: none
+  - id: issues.comment
+    connection: tracker
+    risk: write_opaque
+    description: Comment on issues.
+    upstream: { method: POST, path: /comments }
+    input_schema: { type: object, properties: { ids: { type: array, items: { type: string } } }, required: [ids] }
+processes:
+  - { id: release.close, title: Close, input_schema: { type: object }, steps: [{ id: a, call: issues.closed_fields, args: { fields: [id] } }] }
+`;
+const ROLES = `roles:
+  - id: release_manager
+    grants:
+      - { operation: issues.search }
+    reports: [release.status]
+  - id: onlooker
+    grants: []
+    reports: [release.status]
+  - id: outsider
+    grants:
+      - { operation: issues.search }
+role_mapping:
+  - { group: release, roles: [release_manager] }
+  - { group: onlookers, roles: [onlooker] }
+  - { group: outside, roles: [outsider] }
+`;
+const SOURCES = `      - { id: issues, call: issues.search, args: { milestone: { input: milestone }, fields: [id, title, state, labels, points] }, max_records: 2000 }
+`;
+const BLOCKS = `      - stat: { title: Issues, source: issues, count: true }
+      - stat: { title: Points, source: issues, sum: points }
+      - bars: { title: By state, source: issues, count_by: state }
+      - table: { title: Open, source: issues, where: [{ equals: [{ record: state }, { value: open }] }], columns: [id, title, labels] }
+`;
+const report = (sources = SOURCES, blocks = BLOCKS, id = 'release.status') => `reports:
+  - id: ${id}
+    title: Release status
+    input_schema: { type: object, additionalProperties: false, required: [milestone], properties: { milestone: { type: string, maxLength: 100 }, state: { type: string } } }
+    sources:
+${sources}    blocks:
+${blocks}`;
+
+async function load(...parts: string[]) {
+  return loadConfigurationSources([{ file: 'config.yaml', text: BASE + parts.join('') }]);
+}
+async function loaded(...parts: string[]): Promise<LoadedConfiguration> {
+  const result = await load(...parts);
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.configuration;
+}
+async function messages(...parts: string[]): Promise<string> {
+  const result = await load(...parts);
+  return result.ok ? '' : result.issues.map((i) => `${i.path}: ${i.message}`).join('\n');
+}
+
+describe('RPT-1 loading reports', () => {
+  it('RPT-1 a valid report loads with its sources, blocks and input validator', async () => {
+    const config = await loaded(ROLES, report());
+    const definition = config.reports.get('release.status');
+    expect(definition).toMatchObject({ id: 'release.status', title: 'Release status' });
+    expect(definition?.sources).toEqual([{ id: 'issues', call: 'issues.search', args: { milestone: { input: 'milestone' }, fields: ['id', 'title', 'state', 'labels', 'points'] }, maxRecords: 2000 }]);
+    expect(definition?.blocks).toEqual([
+      { kind: 'stat', title: 'Issues', source: 'issues', where: [] },
+      { kind: 'stat', title: 'Points', source: 'issues', where: [], sum: 'points' },
+      { kind: 'bars', title: 'By state', source: 'issues', where: [], countBy: 'state' },
+      // A record field is the field of the source's own record.
+      { kind: 'table', title: 'Open', source: 'issues', where: [{ equals: [{ from: 'issues', value: 'state' }, { value: 'open' }] }], columns: ['id', 'title', 'labels'] },
+    ]);
+    expect(config.reportValidators.get('release.status')?.({ milestone: 'v1' })).toEqual({ ok: true });
+    expect(config.reportValidators.get('release.status')?.({}).ok).toBe(false);
+  });
+
+  it('RPT-1 max_records is 5000 unless given, and without the key there are no reports', async () => {
+    const config = await loaded(ROLES, report(SOURCES.replace(', max_records: 2000', '')));
+    expect(config.reports.get('release.status')?.sources[0]?.maxRecords).toBe(5000);
+    expect((await loaded()).reports.size).toBe(0);
+  });
+
+  it.each([
+    ['a duplicate report ID', report() + report().replace('reports:\n', ''), 'reports[1].id: duplicate ID'],
+    ['a report named like an operation', report(SOURCES, BLOCKS, 'issues.search'), 'reports[0].id: is the name of an operation, a process or a built-in tool'],
+    ['a report named like a process', report(SOURCES, BLOCKS, 'release.close'), 'reports[0].id: is the name of an operation, a process or a built-in tool'],
+    ['a report named like a built-in tool', report(SOURCES, BLOCKS, 'get_changeset'), 'reports[0].id: is the name of an operation, a process or a built-in tool'],
+    ['a source over an undefined operation', report(SOURCES.replace('issues.search', 'issues.gone')), 'reports[0].sources[0].call: names an operation that is not defined'],
+    ['a source over a write', report(`      - { id: issues, call: issues.comment, args: { ids: [a] } }\n`, `      - stat: { title: N, source: issues, count: true }\n`), 'reports[0].sources[0].call: must name a read operation'],
+    ['a duplicate source ID', report(SOURCES + SOURCES), 'reports[0].sources[1].id: duplicate source ID'],
+    ['an argument the operation does not have', report(SOURCES.replace('milestone: { input: milestone }', 'sprint: s1')), 'reports[0].sources[0].args.sprint: is not an argument of operation issues.search'],
+    ['a source without a required argument', report(`      - { id: issues, call: issues.search, args: { milestone: v1 } }\n`, `      - stat: { title: N, source: issues, count: true }\n`), 'reports[0].sources[0].args: lacks the required argument fields of operation issues.search'],
+    ['an input that is not declared', report(SOURCES.replace('{ input: milestone }', '{ input: sprint }')), 'reports[0].sources[0].args.milestone.input: is not a property of input_schema'],
+    ['an optional input as an argument', report(SOURCES.replace('{ input: milestone }', '{ input: state }')), 'reports[0].sources[0].args.milestone.input: must be a required property of input_schema'],
+    ['a reference to a step', report(SOURCES.replace('{ input: milestone }', '{ from: other, value: id }')), 'reports[0].sources[0].args.milestone: a report source takes literals and inputs only'],
+    ['a block over an unknown source', report(SOURCES, `      - stat: { title: N, source: other, count: true }\n`), 'reports[0].blocks[0].stat.source: names a source that is not defined'],
+    ['a count_by field the source does not ask for', report(SOURCES, `      - bars: { title: B, source: issues, count_by: assignee }\n`), 'reports[0].blocks[0].bars.count_by: field assignee is not requested by source issues'],
+    ['a column the source does not ask for', report(SOURCES, `      - table: { title: T, source: issues, columns: [id, assignee] }\n`), 'reports[0].blocks[0].table.columns[1]: field assignee is not requested by source issues'],
+    ['a sum field the source does not ask for', report(SOURCES, `      - stat: { title: S, source: issues, sum: hours }\n`), 'reports[0].blocks[0].stat.sum: field hours is not requested by source issues'],
+    ['a where field the source does not ask for', report(SOURCES, `      - stat: { title: S, source: issues, count: true, where: [{ present: { record: assignee } }] }\n`), 'reports[0].blocks[0].stat.where[0].present.record: field assignee is not requested by source issues'],
+    ['a where input that is not declared', report(SOURCES, `      - stat: { title: S, source: issues, count: true, where: [{ equals: [{ record: state }, { input: wanted }] }] }\n`), 'reports[0].blocks[0].stat.where[0].equals[1].input: is not a property of input_schema'],
+    ['a field outside the closed field list of the operation', report(`      - { id: closed, call: issues.closed_fields, args: { fields: [id, state] } }\n`, `      - stat: { title: N, source: closed, count: true }\n`), 'reports[0].sources[0].args: do not match the input_schema of operation issues.closed_fields'],
+    ['a role that lists an undefined report', ROLES.replace('reports: [release.status]\n  - id: onlooker', 'reports: [release.gone]\n  - id: onlooker') + report(), 'roles[0].reports[0]: names a report that is not defined'],
+  ])('RPT-1 refuses %s', async (_name, yaml, expected) => {
+    const text = yaml.startsWith('roles:') ? yaml : ROLES + yaml;
+    expect(await messages(text)).toContain(expected);
+  });
+
+  it.each([
+    ['six sources', report(Array.from({ length: 6 }, (_, i) => SOURCES.replace('id: issues', `id: s${String(i)}`)).join(''))],
+    ['no block', report(SOURCES, '      []\n').replace('    blocks:\n      []\n', '    blocks: []\n')],
+    ['thirteen blocks', report(SOURCES, `      - stat: { title: N, source: issues, count: true }\n`.repeat(13))],
+    ['max_records above 5000', report(SOURCES.replace('2000', '5001'))],
+    ['a block of an unknown kind', report(SOURCES, `      - chart: { title: N, source: issues }\n`)],
+    ['a stat with neither count nor sum', report(SOURCES, `      - stat: { title: N, source: issues }\n`)],
+    ['a table with 21 columns', report(SOURCES, `      - table: { title: T, source: issues, columns: [${Array.from({ length: 21 }, () => 'id').join(', ')}] }\n`)],
+  ])('RPT-1 the schema refuses %s', async (_name, yaml) => {
+    expect((await load(ROLES, yaml)).ok).toBe(false);
+  });
+});
+
+describe('RPT-2 who may see a report', () => {
+  const caller = (groups: string[]) => ({ subject: 'u', groups });
+
+  it('RPT-2 a caller whose role lists the report and grants every source operation may see it, by the rule role/report', async () => {
+    const config = await loaded(ROLES, report());
+    expect(reportViewCheck(config, caller(['release']), 'release.status')).toEqual({ effect: 'allow', role: 'release_manager', rule: 'role:release_manager/report:release.status' });
+  });
+
+  it('RPT-2 SEC-1 a role that grants the operations but does not list the report is denied', async () => {
+    const config = await loaded(ROLES, report());
+    expect(reportViewCheck(config, caller(['outside']), 'release.status')).toEqual({ effect: 'deny', reason: 'no_grant' });
+    expect(reportViewCheck(config, caller([]), 'release.status')).toEqual({ effect: 'deny', reason: 'no_grant' });
+  });
+
+  it('RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied, and the operation is named', async () => {
+    const config = await loaded(ROLES, report());
+    expect(reportViewCheck(config, caller(['onlookers']), 'release.status')).toEqual({ effect: 'deny', reason: 'operation_not_granted', role: 'onlooker', missing: ['issues.search'] });
+  });
+
+  it('RPT-2 an unknown report is denied as unknown', async () => {
+    const config = await loaded(ROLES, report());
+    expect(reportViewCheck(config, caller(['release']), 'release.gone')).toEqual({ effect: 'deny', reason: 'unknown_report' });
+  });
+
+  it('CFG-2 a report and a role\'s reports show in the configuration diff', async () => {
+    const before = await loaded(ROLES.replaceAll('    reports: [release.status]\n', ''));
+    const after = await loaded(ROLES, report());
+    expect(diffConfigurations(before, after).changes).toEqual(
+      expect.arrayContaining([
+        { kind: 'report', id: 'release.status', change: 'added', keys: [] },
+        { kind: 'role', id: 'release_manager', change: 'changed', keys: ['reports'] },
+      ]),
+    );
+  });
+});

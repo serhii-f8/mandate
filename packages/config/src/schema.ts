@@ -21,6 +21,7 @@ import { changesetsSchema, manifestSchema } from './manifest.js';
 import { presetParamValuesSchema } from './preset-params.js';
 import { fileArgumentsSchema, fileSettingsSchema } from './files.js';
 import { pagingSchema, processRunsSchema, processSchema } from './process-schema.js';
+import { reportSchema } from './report-schema.js';
 
 export { OPERATION_ID };
 const credentialRef = id;
@@ -131,6 +132,8 @@ const role = z.strictObject({
   notify: z.strictObject({ approval_requests: z.array(id).default([]), results: z.array(id).default([]) }).optional(),
   /** PRC-3: the processes the role may start. */
   processes: z.array(operationId).optional(),
+  /** RPT-2: the reports the role may see. */
+  reports: z.array(operationId).optional(),
 });
 
 const roleMapping = z.strictObject({ group: z.string().min(1).max(255), roles: z.array(id).min(1) });
@@ -186,6 +189,8 @@ export const configDocumentSchema = z.strictObject({
   overrides: z.array(override).optional(),
   /** PRC-1: declared processes, collected across documents. */
   processes: z.array(processSchema).optional(),
+  /** RPT-1: declared reports, collected across documents. */
+  reports: z.array(reportSchema).optional(),
   /** PRC-7: at most one document may set it. */
   process_runs: processRunsSchema.optional(),
   /** CS-6: at most one document may set it. */

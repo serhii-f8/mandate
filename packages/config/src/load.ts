@@ -10,10 +10,12 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { CodeOperation, ConnectionSettings, CredentialScheme, SpecIssue, ToolListOutcome, UpstreamResolver } from '@mandate/connector-sdk';
-import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type RoleApprovalRule, type TriggerDefinition, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
+import { grantReference, type DisabledOperation, type FileSettings, type FieldApprovalRule, type GrantDefinition, type PolicyConfiguration, type ProcessDefinition, type ReportDefinition, type RoleApprovalRule, type TriggerDefinition, type RoleDefinition, type RoleNotifyTargets } from '@mandate/core';
 import { createSchemaCompiler, type ArgumentValidator } from './argument-validators.js';
 import { toFileSettings } from './files.js';
 import { pathToString, type ConfigIssue } from './issues.js';
+import { checkReports } from './reports.js';
+import type { ReportConfig } from './report-schema.js';
 import { checkProcesses, toProcessRunSettings, type OperationPaging, type ProcessRunSettings } from './processes.js';
 import type { ProcessConfig } from './process-schema.js';
 import { checkManifests, DEFAULT_EXPIRE_AFTER_HOURS, DEFAULT_FAILURE_THRESHOLD, DEFAULT_ITEMS_PER_WORKFLOW_RUN, DEFAULT_ROLLBACK_WINDOW_HOURS } from './manifest.js';
@@ -138,6 +140,10 @@ export interface LoadedConfiguration {
   readonly processGrants: ReadonlyMap<string, ReadonlySet<string>>;
   /** PRC-5: how each enabled read operation that declares it pages. */
   readonly paging: ReadonlyMap<string, OperationPaging>;
+  /** RPT-1: the declared reports by ID, their input validators, and (RPT-2) role ID → the reports it may see. */
+  readonly reports: ReadonlyMap<string, ReportDefinition>;
+  readonly reportValidators: ReadonlyMap<string, ArgumentValidator>;
+  readonly reportGrants: ReadonlyMap<string, ReadonlySet<string>>;
   /** TRG-1: trigger ID → the schedule trigger of a process. */
   readonly triggers: ReadonlyMap<string, TriggerDefinition>;
   /** PRC-7. */
@@ -263,7 +269,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   }
   if (issues.length > 0) return { ok: false, issues };
 
-  const collect = <T>(key: 'connections' | 'operations' | 'roles' | 'role_mapping' | 'service_accounts' | 'presets' | 'notifications' | 'overrides' | 'processes') =>
+  const collect = <T>(key: 'connections' | 'operations' | 'roles' | 'role_mapping' | 'service_accounts' | 'presets' | 'notifications' | 'overrides' | 'processes' | 'reports') =>
     documents.flatMap(({ source, doc }) =>
       ((doc[key] ?? []) as T[]).map((value, index): Located<T> => ({ value, source, path: [key, index] })),
     );
@@ -276,6 +282,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const notifications = collect<NotificationConfig>('notifications');
   const overrides = collect<OverrideConfig>('overrides');
   const processConfigs = collect<ProcessConfig>('processes');
+  const reportConfigs = collect<ReportConfig>('reports');
 
   const indexById = <L extends Located<{ id: string }>>(items: readonly L[]): Map<string, L> => {
     const byId = new Map<string, L>();
@@ -565,6 +572,17 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     operations: registry.all,
     operationsIncomplete,
     reserved: new Set(options.reservedToolNames ?? BUILTIN_TOOL_NAMES),
+    compile,
+    at,
+  });
+
+  // Reports (RPT-1, RPT-2): need the registry and the process IDs.
+  const reportPass = checkReports({
+    reports: reportConfigs,
+    roles,
+    operations: registry.all,
+    operationsIncomplete,
+    reserved: new Set([...(options.reservedToolNames ?? BUILTIN_TOOL_NAMES), ...processPass.processes.keys()]),
     compile,
     at,
   });
@@ -867,6 +885,9 @@ export async function loadConfigurationSources(sources: readonly { file: string;
       processGrants: processPass.processGrants,
       paging: processPass.paging,
       triggers: processPass.triggers,
+      reports: reportPass.reports,
+      reportValidators: reportPass.reportValidators,
+      reportGrants: reportPass.reportGrants,
       processRuns: toProcessRunSettings(processRunsBlock?.value),
       auditViewers: new Set(roles.filter(({ value }) => value.view_audit).map(({ value }) => value.id)),
       sensitiveFields: new Set([...registry.all.values()].flatMap((op) => op.located.value.manifest?.sensitive_fields ?? [])),

@@ -95,7 +95,7 @@ function toPaging(paging: PagingConfig): OperationPaging {
 }
 
 /** Every reference in a template, with the path of the mapping that is the reference. */
-function templateReferences(template: unknown, path: readonly PropertyKey[], into: { ref: ProcessReference; path: readonly PropertyKey[] }[]): void {
+export function templateReferences(template: unknown, path: readonly PropertyKey[], into: { ref: ProcessReference; path: readonly PropertyKey[] }[]): void {
   const ref = asReference(template);
   if (ref !== undefined) into.push({ ref, path });
   else if (Array.isArray(template)) {
@@ -112,7 +112,7 @@ function templateReferences(template: unknown, path: readonly PropertyKey[], int
  * of them against the operation's input schema. Arguments with references are validated when the
  * step is reached, like any call's.
  */
-function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<string, unknown>>, literal: boolean, source: SourceDocument, path: readonly PropertyKey[], at: At): void {
+export function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<string, unknown>>, literal: boolean, source: SourceDocument, path: readonly PropertyKey[], at: At): void {
   const schema = op.definition.inputSchema;
   const id = op.definition.id;
   let reported = false;

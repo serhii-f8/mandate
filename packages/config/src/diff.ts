@@ -3,7 +3,7 @@
 import { canonicalJson } from '@mandate/core';
 import type { LoadedConfiguration } from './load.js';
 
-export type EntityKind = 'connection' | 'operation' | 'role' | 'service_account' | 'notification' | 'preset' | 'process' | 'disabled' | 'setting';
+export type EntityKind = 'connection' | 'operation' | 'role' | 'service_account' | 'notification' | 'preset' | 'process' | 'report' | 'disabled' | 'setting';
 
 export interface EntityChange {
   readonly kind: EntityKind;
@@ -19,7 +19,7 @@ export interface ConfigDiff {
   readonly changes: readonly EntityChange[];
 }
 
-const KIND_ORDER: readonly EntityKind[] = ['connection', 'operation', 'role', 'service_account', 'notification', 'preset', 'process', 'disabled', 'setting'];
+const KIND_ORDER: readonly EntityKind[] = ['connection', 'operation', 'role', 'service_account', 'notification', 'preset', 'process', 'report', 'disabled', 'setting'];
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -79,6 +79,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
     // TRG-1: a trigger is part of its process.
     put('process', process.id, triggers.length === 0 ? process : { ...process, triggers });
   }
+  for (const report of configuration.reports.values()) put('report', report.id, report);
   for (const operation of configuration.policy.operations) {
     put('operation', operation.id, { ...operation, binding: configuration.bindings.get(operation.id), paging: configuration.paging.get(operation.id) });
   }
@@ -88,6 +89,7 @@ function entitiesOf(configuration: LoadedConfiguration): ReadonlyMap<EntityKind,
       ...role,
       limits: configuration.limits.get(role.id),
       processes: configuration.processGrants.get(role.id),
+      reports: configuration.reportGrants.get(role.id),
       approval: configuration.approval.get(role.id),
       // POL-5: a grant's own approval rule is part of the role it belongs to.
       grant_approval: grantApprovalOf(configuration, role.id),

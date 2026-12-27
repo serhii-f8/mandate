@@ -268,3 +268,4 @@ export * from './approval/index.js';
 export * from './notification/index.js';
 export * from './files/index.js';
 export * from './process/index.js';
+export { MAX_REPORT_BARS, MAX_REPORT_RECORDS, MAX_REPORT_ROWS, type ReportBlock, type ReportDefinition, type ReportSource } from './report/model.js';

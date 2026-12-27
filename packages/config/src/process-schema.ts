@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { id, openObject, operationId } from './upstream-schema.js';
 
 const name = z.string().min(1).max(128);
+export { name as nameSchema };
 
 /** The closed set of references (PRC-2): each a strict object, so nothing else is taken for one. */
 const reference = z.union([
@@ -20,6 +21,7 @@ const reference = z.union([
 ]);
 
 const literal = z.union([z.string().max(4000), z.number(), z.boolean()]);
+export { literal as literalSchema };
 
 const predicate = z.union([
   z.strictObject({ present: reference }),
@@ -45,6 +47,7 @@ export const MAX_WAIT_SECONDS = 2_592_000;
 
 /** A tree of literals; the loader finds the references in it (a mapping with exactly a reference's keys). */
 type Template = null | string | number | boolean | Template[] | { [key: string]: Template };
+export { template as templateSchema };
 const template: z.ZodType<Template> = z.lazy(() => z.union([z.null(), z.string().max(4000), z.number(), z.boolean(), z.array(template).max(1000), z.record(z.string().min(1).max(128), template)]));
 
 const callStep = z.strictObject({

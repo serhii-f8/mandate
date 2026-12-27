@@ -73,3 +73,4 @@ export { configurationProbe, probeWithin, readinessStatus, type Probe, type Read
 export { type OperationPaging, type ProcessRunSettings } from './processes.js';
 export { type PagingConfig, type ProcessConfig } from './process-schema.js';
 export { processStartCheck, type ProcessStartCheck } from './process-grant.js';
+export { reportViewCheck, type ReportViewCheck } from './report-grant.js';
