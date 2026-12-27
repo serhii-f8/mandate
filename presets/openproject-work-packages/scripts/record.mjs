@@ -14,6 +14,10 @@
 // { "exchanges": [ { request: {method, path, query?, body?}, response: {status, body?} } ] }, the
 // type RecordedExchange of @mandate/testing, with the path as the preset sends it (from /api/v3 on).
 // A recording of a case that no longer exists is removed.
+//   pnpm --filter @mandate/openproject-work-packages record -- <case> [<case> ...]
+// records only the named cases, of whichever of the three files, and removes nothing. The
+// recordings of the other cases stay as they are; that is how a recording made against an earlier
+// state of the sandbox is kept.
 //
 // The requests are sent the way the preset sends them: the token as a bearer token, a JSON body on
 // a write. No request or response header is written and the token is never printed. A body value
@@ -26,7 +30,7 @@
 //
 // After each write or observation case the script puts back what the case changed: the subject,
 // the status and the target versions of every work package a PATCH addressed are set to what was
-// read before the case. What stays in any case: a comment (OpenProject 17.9 has no call that
+// read before the case, and so is the status of every version a PATCH addressed. What stays in any case: a comment (OpenProject 17.9 has no call that
 // removes one, and refuses to empty it), the entries in the work packages' activity, their
 // `updatedAt` times and their lock versions.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -42,6 +46,10 @@ if (baseUrl === '' || token === '') {
 }
 
 const WORK_PACKAGE = /^\/api\/v3\/work_packages\/[1-9][0-9]*$/;
+const VERSION = /^\/api\/v3\/versions\/[1-9][0-9]*$/;
+/** The cases named on the command line; none means every case. */
+const ONLY = process.argv.slice(2).filter((a) => a !== '--');
+const wanted = (c) => ONLY.length === 0 || ONLY.includes(c.name);
 const ACTIVITIES = /^(\/api\/v3\/work_packages\/[1-9][0-9]*)\/activities$/;
 const LOCK = '$lockVersion';
 /** What no recording may hold, compared in lower case. The token itself is checked as well. */
@@ -125,20 +133,24 @@ async function removeStale(dir, names) {
 
 const hrefs = (links) => (Array.isArray(links) ? links.map((l) => l?.href).filter((h) => typeof h === 'string') : []);
 
-/** The subject, status and target versions of a work package as OpenProject has them now; undefined when it has none. */
+/**
+ * The subject, status and target versions of a work package as OpenProject has them now, or the
+ * status of a version; undefined when it has none.
+ */
 async function stateOf(path) {
   const now = await call('GET', path);
+  if (VERSION.test(path)) return now.status === 200 && typeof now.body?.status === 'string' ? { version: now.body.status } : undefined;
   if (now.status !== 200 || typeof now.body?.subject !== 'string') return undefined;
   return { lockVersion: now.body.lockVersion, subject: now.body.subject, status: now.body._links?.status?.href, versions: hrefs(now.body._links?.targetVersions) };
 }
 
-const same = (a, b) => a.subject === b.subject && a.status === b.status && JSON.stringify(a.versions) === JSON.stringify(b.versions);
+const same = (a, b) => a.version === b.version && a.subject === b.subject && a.status === b.status && JSON.stringify(a.versions) === JSON.stringify(b.versions);
 
-/** The state of each existing work package that a PATCH of the case addresses, by path. */
+/** The state of each existing work package or version that a PATCH of the case addresses, by path. */
 async function statesBefore(steps) {
   const states = new Map();
   for (const step of steps) {
-    if (step.method !== 'PATCH' || !WORK_PACKAGE.test(step.path) || states.has(step.path)) continue;
+    if (step.method !== 'PATCH' || !(WORK_PACKAGE.test(step.path) || VERSION.test(step.path)) || states.has(step.path)) continue;
     const state = await stateOf(step.path);
     if (state !== undefined) states.set(step.path, state);
   }
@@ -155,7 +167,11 @@ async function restore(states, comments) {
       continue;
     }
     if (same(now, before)) continue;
-    const body = { lockVersion: now.lockVersion, subject: before.subject, _links: { status: { href: before.status }, targetVersions: before.versions.map((href) => ({ href })) } };
+    // A version has no lock version: its status is written as it is.
+    const body =
+      before.version === undefined
+        ? { lockVersion: now.lockVersion, subject: before.subject, _links: { status: { href: before.status }, targetVersions: before.versions.map((href) => ({ href })) } }
+        : { status: before.version };
     const res = await call('PATCH', path, undefined, body);
     const after = res.status === 200 ? await stateOf(path) : undefined;
     if (after === undefined || !same(after, before)) left.push(`state of ${path} (HTTP ${res.status})`);
@@ -166,8 +182,8 @@ async function restore(states, comments) {
 /** Records the cases of `file`, each a list of steps, into `dir`, and puts back what each one changed. */
 async function recordSteps(file, dir) {
   const cases = JSON.parse(await readFile(join(root, 'test', file), 'utf8'));
-  await removeStale(dir, cases.map((c) => c.name));
-  for (const c of cases) {
+  if (ONLY.length === 0) await removeStale(dir, cases.map((c) => c.name));
+  for (const c of cases.filter(wanted)) {
     const exchanges = [];
     const comments = [];
     const locks = new Map();
@@ -191,8 +207,12 @@ async function recordSteps(file, dir) {
 async function main() {
   const readDir = join(root, 'test', 'recordings');
   const cases = JSON.parse(await readFile(join(root, 'test', 'cases.json'), 'utf8'));
-  await removeStale(readDir, cases.map((c) => c.name));
-  for (const c of cases) {
+  const steps = ['write-cases.json', 'observation-cases.json'];
+  const known = [...cases, ...(await Promise.all(steps.map(async (file) => JSON.parse(await readFile(join(root, 'test', file), 'utf8'))))).flat()].map((c) => c.name);
+  const unknown = ONLY.filter((name) => !known.includes(name));
+  if (unknown.length > 0) throw new Error(`no such case: ${unknown.join(', ')}`);
+  if (ONLY.length === 0) await removeStale(readDir, cases.map((c) => c.name));
+  for (const c of cases.filter(wanted)) {
     const exchanges = [];
     for (const request of c.requests) exchanges.push(await exchange(request));
     await save(readDir, c.name, exchanges);

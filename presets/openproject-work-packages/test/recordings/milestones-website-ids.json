@@ -1,0 +1,123 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v3/projects/3/versions"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "_type": "Collection",
+          "total": 2,
+          "count": 2,
+          "_embedded": {
+            "elements": [
+              {
+                "_type": "Version",
+                "id": 6,
+                "name": "1.1",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:05:16.447Z",
+                "updatedAt": "2026-12-27T14:58:24.579Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/6",
+                    "title": "1.1"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/6/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/6",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/6",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/6/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  }
+                }
+              },
+              {
+                "_type": "Version",
+                "id": 5,
+                "name": "1.0",
+                "description": {
+                  "format": "plain",
+                  "raw": "",
+                  "html": ""
+                },
+                "startDate": null,
+                "endDate": null,
+                "status": "open",
+                "sharing": "none",
+                "createdAt": "2026-12-26T19:05:16.412Z",
+                "updatedAt": "2026-12-26T19:05:16.412Z",
+                "_links": {
+                  "self": {
+                    "href": "/api/v3/versions/5",
+                    "title": "1.0"
+                  },
+                  "schema": {
+                    "href": "/api/v3/versions/schema"
+                  },
+                  "update": {
+                    "href": "/api/v3/versions/5/form",
+                    "method": "post"
+                  },
+                  "updateImmediately": {
+                    "href": "/api/v3/versions/5",
+                    "method": "patch"
+                  },
+                  "delete": {
+                    "href": "/api/v3/versions/5",
+                    "method": "delete"
+                  },
+                  "availableInProjects": {
+                    "href": "/api/v3/versions/5/workspaces"
+                  },
+                  "definingProject": {
+                    "href": "/api/v3/projects/3",
+                    "title": "Acme website"
+                  }
+                }
+              }
+            ]
+          },
+          "_links": {
+            "self": {
+              "href": "/api/v3/workspaces/3/versions"
+            },
+            "createVersionImmediately": {
+              "href": "/api/v3/versions",
+              "method": "post"
+            },
+            "createVersion": {
+              "href": "/api/v3/versions/form",
+              "method": "post"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

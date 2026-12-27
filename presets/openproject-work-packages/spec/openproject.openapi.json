@@ -3,7 +3,7 @@
   "info": {
     "title": "OpenProject API V3 (Stable)",
     "version": "3",
-    "description": "Reduced to the seven operations the preset uses. No description in this file is text of the vendor."
+    "description": "Reduced to the nine operations the preset uses. No description in this file is text of the vendor."
   },
   "paths": {
     "/api/v3/work_packages": {
@@ -192,6 +192,74 @@
         }
       }
     },
+    "/api/v3/versions/{id}": {
+      "get": {
+        "operationId": "get_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_Version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionWriteModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded."
+          },
+          "400": {
+            "description": "The request was malformed."
+          },
+          "403": {
+            "description": "The token may not do this."
+          },
+          "404": {
+            "description": "There is no such record, or the token may not see it."
+          },
+          "406": {
+            "description": "The requested media type is not offered."
+          },
+          "415": {
+            "description": "The body is not JSON."
+          },
+          "422": {
+            "description": "A value was refused."
+          }
+        }
+      }
+    },
     "/api/v3/projects/{id}/versions": {
       "get": {
         "operationId": "list_versions_available_in_a_project",
@@ -267,6 +335,19 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "VersionWriteModel": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "locked",
+              "closed"
+            ]
           }
         }
       }

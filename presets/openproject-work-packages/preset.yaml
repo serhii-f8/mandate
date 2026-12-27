@@ -1,12 +1,13 @@
-# OpenProject work packages preset 1.0.0 (CONN-8, OPS-2, OPS-3, OPS-5, OPS-6), written to the
-# operation profile for tracker presets (docs/conventions/tracker-profile.md, ADR 0078).
+# OpenProject work packages preset 2.0.0 (CONN-8, OPS-2, OPS-3, OPS-5, OPS-6), written to the
+# operation profile for tracker presets (docs/conventions/tracker-profile.md, ADR 0078, ADR 0087).
 # Bind it to an openapi connection whose base_url is the root of the OpenProject installation,
 # without /api/v3 (the code sends paths that start with it, as in the vendored spec), for example
 #   base_url: https://openproject.example.test
 # The credential is an API token of an OpenProject user, sent as a bearer token.
 # Every operation is code (dist/index.js): OpenProject answers HAL+JSON, in which the profile's
-# fields have other names (`subject`, `_links.status.title`, `_links.targetVersions`), and a
-# mapping can rename neither a field nor an argument. The README says so per operation.
+# fields have other names (`subject`, `_links.status.title`, `_links.targetVersions`), an ID is a
+# number and `open` is the opposite of a status's `isClosed`, and a mapping can rename neither a
+# field nor an argument and translates no value. The README says so per operation.
 version: 1
 spec: spec/openproject.openapi.json
 auth: { scheme: bearer }
@@ -18,8 +19,8 @@ operations:
     title: Search work packages
     description: >-
       List work packages, newest first, of one project or of every project the token can see,
-      optionally by status name, by version name or by a search text. Returns only the requested
-      fields, at most 100 per page, and the total.
+      optionally only the open or only the closed ones, by status name, by version name or by a
+      search text. Returns only the requested fields, at most 100 per page, and the total.
     input_schema:
       type: object
       properties:
@@ -40,6 +41,9 @@ operations:
           # One line, no control characters.
           pattern: '^[^\x00-\x1f\x7f]+$'
           description: The exact name of a status of the installation, for example "New" or "Closed". Without it, every status.
+        open: &open
+          type: boolean
+          description: true for the open ones only, false for the closed ones only. Without it, both.
         milestone: &milestone
           type: string
           minLength: 1
@@ -62,13 +66,15 @@ operations:
           description: Work package fields to return.
           items:
             type: string
-            enum: [id, title, state, milestone, milestones, assignees, updated_at, scope]
+            enum: [id, title, state, open, milestone, milestones, assignees, updated_at, scope]
       required: [fields]
       additionalProperties: false
     fields_arg: fields
+    # A page is as large as `page_size` allows and as one answer may hold.
+    paging: { page_arg: page, page_size_arg: page_size, page_size: 100 }
     upstream:
       code: search_issues
-      response: { fields_from_arg: fields }
+      response: { fields_from_arg: fields, max_items: 100 }
 
   # The manifest's read_before: it takes the ids and declares fields_arg.
   - id: issues.get_many
@@ -99,10 +105,12 @@ operations:
           description: Work package fields to return.
           items:
             type: string
-            enum: [id, title, state, milestone, milestones, assignees, updated_at, scope, body]
+            enum: [id, title, state, open, milestone, milestones, assignees, updated_at, scope, body]
       required: [ids, fields]
       additionalProperties: false
     fields_arg: fields
+    # The answer is the whole list: one record per ID that was found.
+    paging: none
     upstream:
       code: get_issues
       response: { fields_from_arg: fields }
@@ -111,8 +119,9 @@ operations:
     risk: read
     title: List versions
     description: >-
-      List the versions a project can use, or every version the token can see, optionally by
-      state. A version is what other trackers call a milestone. Returns only the requested fields.
+      List the versions a project can use, or every version the token can see, optionally only
+      the open or only the closed ones, by state or by ID. A version is what other trackers call a
+      milestone; a locked version counts as open. Returns only the requested fields.
     input_schema:
       type: object
       properties:
@@ -121,6 +130,14 @@ operations:
           type: string
           enum: [open, locked, closed]
           description: Only versions in this state. Without it, every state.
+        open: *open
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: Only these versions, by ID as decimal strings (for example "5"). An ID the list does not have is left out.
+          items: *id
         fields:
           type: array
           minItems: 1
@@ -128,13 +145,15 @@ operations:
           description: Version fields to return.
           items:
             type: string
-            enum: [id, title, state, due_on]
+            enum: [id, title, state, open, due_on, scope]
       required: [fields]
       additionalProperties: false
     fields_arg: fields
+    # OpenProject answers every version at once and ignores a page size on this list.
+    paging: none
     upstream:
       code: search_milestones
-      response: { fields_from_arg: fields }
+      response: { fields_from_arg: fields, max_items: 500 }
 
   - id: issues.update_fields
     risk: write
@@ -194,6 +213,66 @@ operations:
       batch_size: 50
       max_targets: 500
       rollback: { strategy: replay_previous_state }
+
+  - id: issues.close_milestone
+    risk: write
+    title: Close versions
+    description: >-
+      Close versions of one project, named by ID. A version that is open or locked becomes
+      closed; one that is closed already is left out. Prepared as a change-set for approval;
+      nothing is written until approved.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          description: Version IDs, as decimal strings (for example "5").
+          items: *id
+        changes:
+          type: object
+          additionalProperties: false
+          description: 'What the versions are to be: always open false.'
+          properties:
+            open:
+              type: boolean
+              enum: [false]
+              description: false, the only value. The operation closes; only a rollback reopens.
+          required: [open]
+      # The scope is required here: a write compares it with the project that defines every
+      # version, and a missing scope matches nothing.
+      required: [scope, ids, changes]
+      additionalProperties: false
+    upstream: { code: close_milestones }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      fields: [open]
+      scope_args: { scope: scope }
+      # Every record carries the project that defines the version: the code writer compares it with
+      # the scope of the call and with the defining project of the version it reads itself.
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.milestones
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 20
+      max_targets: 20
+      rollback: { strategy: replay_previous_state }
+      # OpenProject changes a version at once, so one look right after the last batch confirms it.
+      verify_after:
+        after_seconds: 0
+        every_seconds: 10
+        timeout_seconds: 60
+        checks:
+          - code: not_closed
+            title: The version is not closed
+            require:
+              - { equals: [{ record: open }, { after: open }] }
 
   # Opaque: a comment cannot be shown as a before and after, and OpenProject offers no call that removes one.
   - id: issues.comment

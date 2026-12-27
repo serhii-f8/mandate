@@ -4,17 +4,21 @@
  * What the code operations read from OpenProject's HAL+JSON answers (OPS-5). Upstream content is
  * data (SEC-5): only the keys named here leave this module, every one is checked for its type, and
  * a resource that does not have the expected shape is `undefined`, never a guess. The names are
- * those of the operation profile for tracker presets (ADR 0078): `subject` is `title`, the name of
- * the status is `state`, the name of the target version is `milestone`.
+ * those of the operation profile for tracker presets (ADR 0078, ADR 0087): `subject` is `title`, the
+ * name of the status is `state`, the name of the target version is `milestone`, an ID is a string,
+ * and `open` says whether the status of a work package, or a version, is not a closed one.
  */
 import type { CodeHttpResponse } from '@mandate/connector-sdk';
 
 /** A work package under the profile's names. `scope` is the ID of its project, as the `scope` argument has it. */
 export interface Issue {
-  readonly id: number;
+  /** The work package ID as a decimal string, as `ids` takes it. */
+  readonly id: string;
   readonly title: string;
   /** The name of the status. */
   readonly state: string;
+  /** False when the status is one OpenProject counts as closed (`isClosed`), true otherwise. */
+  readonly open: boolean;
   /**
    * The name of the only target version, or null when the work package has none. With several
    * target versions it is the list of their names: such a work package has no single milestone,
@@ -38,12 +42,33 @@ export interface Current {
   readonly targetVersions: number;
 }
 
+/** A work package of a list. `open` is there when the status list was read for it. */
+export type SearchedIssue = Omit<Issue, 'open'> & { readonly open?: boolean };
+
+/** The states of a version. */
+export const VERSION_STATES = ['open', 'locked', 'closed'] as const;
+
+export type VersionState = (typeof VERSION_STATES)[number];
+
 /** A version under the profile's names for a milestone. */
 export interface Milestone {
-  readonly id: number;
+  /** The version ID as a decimal string, as `ids` takes it. */
+  readonly id: string;
   readonly title: string;
-  readonly state: string;
+  readonly state: VersionState;
+  /**
+   * False for `closed`, true for `open` and for `locked`: a locked version takes no new work
+   * packages and is not finished, so it is not a closed one.
+   */
+  readonly open: boolean;
   readonly due_on: string | null;
+  /**
+   * The ID of the project that defines the version, as the `scope` argument has it. A project's
+   * list also holds versions other projects share with it; those have another scope. Null when
+   * OpenProject does not link the defining project, as for a user who cannot see it: such a
+   * version is in the scope of no call.
+   */
+  readonly scope: string | null;
 }
 
 /** A status or a version by name, with the link OpenProject gives for it. */
@@ -51,6 +76,11 @@ export interface Named {
   readonly id: number;
   readonly name: string;
   readonly href: string;
+}
+
+/** A status of the installation, with whether OpenProject counts it as closed. */
+export interface Status extends Named {
+  readonly isClosed: boolean;
 }
 
 const PROJECT_HREF = /\/api\/v3\/projects\/([1-9][0-9]{0,9})$/;
@@ -88,9 +118,9 @@ function linkTitle(links: Record<string, unknown>, name: string): string | undef
   return isRecord(link) && typeof link.href === 'string' && typeof link.title === 'string' ? link.title : undefined;
 }
 
-/** The project ID of `_links.project`; undefined when the link is not a project of this API. */
-function projectOf(links: Record<string, unknown>): string | undefined {
-  const link = links.project;
+/** The project ID of `_links.<name>`; undefined when the link is not a project of this API. */
+function projectOf(links: Record<string, unknown>, name: 'project' | 'definingProject' = 'project'): string | undefined {
+  const link = links[name];
   if (!isRecord(link) || typeof link.href !== 'string') return undefined;
   return PROJECT_HREF.exec(link.href)?.[1];
 }
@@ -107,8 +137,8 @@ function targetVersions(links: Record<string, unknown>): string[] | undefined {
   return titles;
 }
 
-/** The work package under the profile's names; undefined for anything that is not a complete work package. */
-export function toIssue(raw: unknown): Issue | undefined {
+/** A work package without `open`, and the link of its status, by which the status list is searched. */
+function parseIssue(raw: unknown): { readonly issue: Omit<Issue, 'open'>; readonly status: string } | undefined {
   if (!isRecord(raw) || !isRecord(raw._links)) return undefined;
   const { id, subject, updatedAt, description, _links: links } = raw;
   if (!positiveInteger(id) || typeof subject !== 'string' || typeof updatedAt !== 'string') return undefined;
@@ -116,6 +146,9 @@ export function toIssue(raw: unknown): Issue | undefined {
   const scope = projectOf(links);
   const milestones = targetVersions(links);
   if (state === undefined || scope === undefined || milestones === undefined) return undefined;
+  // `linkTitle` found a string there.
+  const status = isRecord(links.status) && typeof links.status.href === 'string' ? links.status.href : undefined;
+  if (status === undefined) return undefined;
   // An unassigned work package has `assignee: { href: null }`.
   const assignee = links.assignee;
   if (assignee !== undefined && !isRecord(assignee)) return undefined;
@@ -123,16 +156,53 @@ export function toIssue(raw: unknown): Issue | undefined {
   if (assignee !== undefined && assignee.href !== null && assigned === undefined) return undefined;
   const body = isRecord(description) && typeof description.raw === 'string' ? description.raw : '';
   return {
-    id,
-    title: subject,
-    state,
-    milestone: milestones.length > 1 ? milestones : (milestones[0] ?? null),
-    milestones,
-    assignees: assigned === undefined ? [] : [assigned],
-    updated_at: updatedAt,
-    scope,
-    body,
+    issue: {
+      id: String(id),
+      title: subject,
+      state,
+      milestone: milestones.length > 1 ? milestones : (milestones[0] ?? null),
+      milestones,
+      assignees: assigned === undefined ? [] : [assigned],
+      updated_at: updatedAt,
+      scope,
+      body,
+    },
+    status,
   };
+}
+
+/** `isClosed` of the status a work package read on its own embeds; undefined unless it is the status its link names. */
+function embeddedClosed(raw: Record<string, unknown>, href: string): boolean | undefined {
+  const status = isRecord(raw._embedded) ? raw._embedded.status : undefined;
+  if (!isRecord(status) || typeof status.isClosed !== 'boolean') return undefined;
+  const self = isRecord(status._links) && isRecord(status._links.self) ? status._links.self.href : undefined;
+  return self === href ? status.isClosed : undefined;
+}
+
+/**
+ * A work package read on its own, under the profile's names; undefined for anything that is not a
+ * complete work package. `open` comes from the status OpenProject embeds in such an answer, so it
+ * costs no further request; without that status the work package is not read.
+ */
+export function toIssue(raw: unknown): Issue | undefined {
+  const parsed = parseIssue(raw);
+  // `parseIssue` returned something, so `raw` is an object.
+  if (parsed === undefined || !isRecord(raw)) return undefined;
+  const closed = embeddedClosed(raw, parsed.status);
+  return closed === undefined ? undefined : { ...parsed.issue, open: !closed };
+}
+
+/**
+ * A work package of a list, which embeds no status. With `closed` (the status list, by link)
+ * `open` is looked up, and a status the list does not have is answered `unknown_status`, apart
+ * from a malformed work package (undefined); without `closed`, `open` is left out.
+ */
+export function toSearched(raw: unknown, closed: ReadonlyMap<string, boolean> | undefined): SearchedIssue | 'unknown_status' | undefined {
+  const parsed = parseIssue(raw);
+  if (parsed === undefined) return undefined;
+  if (closed === undefined) return parsed.issue;
+  const isClosed = closed.get(parsed.status);
+  return isClosed === undefined ? 'unknown_status' : { ...parsed.issue, open: !isClosed };
 }
 
 /** The lock version, project and number of target versions of a work package; undefined when one is missing. */
@@ -176,11 +246,25 @@ export function toNamed(raw: unknown, kind: 'statuses' | 'versions'): Named | un
   return { id, name, href };
 }
 
-/** The version under the profile's names; undefined for anything that is not a complete version. */
+/** A status with its link and whether it is a closed one; undefined when either is missing. */
+export function toStatus(raw: unknown): Status | undefined {
+  const named = toNamed(raw, 'statuses');
+  if (named === undefined || !isRecord(raw) || typeof raw.isClosed !== 'boolean') return undefined;
+  return { ...named, isClosed: raw.isClosed };
+}
+
+/**
+ * The version under the profile's names; undefined for anything that is not a complete version,
+ * and for a status that is not one of the three known (an unknown one is not called open). A
+ * version that links no defining project of this API is read with the scope null.
+ */
 export function toMilestone(raw: unknown): Milestone | undefined {
   if (!isRecord(raw)) return undefined;
   const { id, name, status, endDate } = raw;
-  if (!positiveInteger(id) || typeof name !== 'string' || typeof status !== 'string') return undefined;
+  if (!positiveInteger(id) || typeof name !== 'string') return undefined;
+  const state = VERSION_STATES.find((s) => s === status);
+  if (state === undefined) return undefined;
   if (endDate !== null && endDate !== undefined && typeof endDate !== 'string') return undefined;
-  return { id, title: name, state: status, due_on: endDate ?? null };
+  const scope = (isRecord(raw._links) ? projectOf(raw._links, 'definingProject') : undefined) ?? null;
+  return { id: String(id), title: name, state, open: state !== 'closed', due_on: endDate ?? null, scope };
 }

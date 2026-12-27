@@ -6,7 +6,9 @@
  * spec and the built code module (`mandate.code`, dist/index.js). The recordings, recorded from the
  * OpenProject sandbox (17.9.12, `scripts/record.mjs`), pin the requests each operation must send,
  * in order, and hold what OpenProject answered. `test/cases.json` and `test/write-cases.json` name
- * the cases for the recorder and for this test.
+ * the cases for the recorder and for this test. The preset states the tracker profile, so the test
+ * calls the profile's suite over the loaded operations and over records read from recordings
+ * (PSET-14, ADR 0087).
  */
 import { readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -17,7 +19,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOpenApiAdapter } from '@mandate/adapters';
 import { loadConfigurationSources, type LoadedConfiguration, type OperationBinding } from '@mandate/config';
 import type { CodeOperation, ConnectionSettings, CredentialSource, ReadOutcome } from '@mandate/connector-sdk';
-import { contractRead, contractWrite, presetConnectionYaml, recordingsFreeOf, startFakeUpstream, type FakeUpstream, type RecordedExchange } from '@mandate/testing';
+import {
+  contractRead,
+  contractWrite,
+  presetConnectionYaml,
+  profileOperationsOf,
+  recordingsFreeOf,
+  startFakeUpstream,
+  trackerProfileContract,
+  type FakeUpstream,
+  type RecordedExchange,
+} from '@mandate/testing';
 
 const PRESET_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY = resolve(PRESET_DIR, '..', '..');
@@ -28,6 +40,7 @@ const RISKS = {
   'issues.get_many': 'read',
   'issues.milestones': 'read',
   'issues.update_fields': 'write',
+  'issues.close_milestone': 'write',
   'issues.comment': 'write_opaque',
 } as const;
 const CODE = {
@@ -35,6 +48,7 @@ const CODE = {
   'issues.get_many': ['get_issues', 'read'],
   'issues.milestones': ['search_milestones', 'read'],
   'issues.update_fields': ['update_fields', 'write'],
+  'issues.close_milestone': ['close_milestones', 'write'],
   'issues.comment': ['comment', 'call'],
 } as const;
 const OPERATIONS = Object.keys(RISKS).sort();
@@ -102,7 +116,7 @@ async function loadPreset(baseUrl: string, extra?: string, operationPrefix?: str
   const yaml = presetConnectionYaml({
     presetId: 'openproject-work-packages',
     package: '@mandate/openproject-work-packages',
-    version: '1.0.0',
+    version: '2.0.0',
     connectionId: 'openproject',
     baseUrl,
     credentialRef: 'openproject-token',
@@ -169,10 +183,11 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     config = await loadPreset(UNBOUND);
   });
 
-  it('NFR-17 CONN-8 the preset loads against its vendored spec: three reads, a manifest write and an opaque call, all code, bearer auth', async () => {
+  it('NFR-17 CONN-8 the preset loads against its vendored spec: three reads, two manifest writes and an opaque call, all code, bearer auth', async () => {
     const pkg = JSON.parse(await readFile(join(PRESET_DIR, 'package.json'), 'utf8')) as { mandate: Record<string, string> };
-    expect(pkg.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.0.0', code: 'dist/index.js' });
-    expect(config.loadedPresets.get('openproject-work-packages')).toMatchObject({ package: '@mandate/openproject-work-packages', version: '1.0.0', adapter: 'openapi' });
+    // Declared paging is a feature of SDK 1.5.0.
+    expect(pkg.mandate).toEqual({ preset: 'preset.yaml', sdk: '^1.5.0', code: 'dist/index.js' });
+    expect(config.loadedPresets.get('openproject-work-packages')).toMatchObject({ package: '@mandate/openproject-work-packages', version: '2.0.0', adapter: 'openapi' });
     const risks = Object.fromEntries(config.policy.operations.map((o) => [o.id, o.risk]));
     expect(Object.keys(risks).sort()).toEqual(OPERATIONS);
     expect(risks).toEqual(RISKS);
@@ -183,13 +198,24 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     }
   });
 
-  it('NFR-19 CONN-8 the preset loads bound with an operation_prefix: what follows the first segment of each operation ID is unique, so the prefix yields five operations', async () => {
+  it('NFR-19 CONN-8 the preset loads bound with an operation_prefix: what follows the first segment of each operation ID is unique, so the prefix yields six operations', async () => {
     const prefixed = await loadPreset(UNBOUND, undefined, 'op');
-    expect(prefixed.policy.operations.map((o) => o.id).sort()).toEqual(['op.comment', 'op.get_many', 'op.milestones', 'op.search', 'op.update_fields']);
-    for (const id of ['op.search', 'op.get_many', 'op.milestones', 'op.update_fields', 'op.comment']) expect(prefixed.bindings.get(id), id).toMatchObject({ kind: 'code' });
+    expect(prefixed.policy.operations.map((o) => o.id).sort()).toEqual(['op.close_milestone', 'op.comment', 'op.get_many', 'op.milestones', 'op.search', 'op.update_fields']);
+    for (const id of ['op.search', 'op.get_many', 'op.milestones', 'op.update_fields', 'op.close_milestone', 'op.comment']) expect(prefixed.bindings.get(id), id).toMatchObject({ kind: 'code' });
     // References inside the preset follow the prefix.
     expect(prefixed.policy.operations.find((o) => o.id === 'op.update_fields')?.manifest?.readBefore.operation).toBe('op.get_many');
+    expect(prefixed.policy.operations.find((o) => o.id === 'op.close_milestone')?.manifest?.readBefore.operation).toBe('op.milestones');
     expect(prefixed.connectionTests.get('openproject')?.operation).toBe('op.search');
+  });
+
+  it('PRC-5 PSET-14 every read says how it pages: the search by page and page_size with a page no larger than one answer, the other two answer the whole list', () => {
+    expect(config.paging.get('issues.search')).toEqual({ pageArg: 'page', pageSizeArg: 'page_size', pageSize: 100 });
+    expect(config.paging.get('issues.get_many')).toBe('none');
+    expect(config.paging.get('issues.milestones')).toBe('none');
+    // The page of the search is what one answer may hold, and what `page_size` allows at most.
+    expect(codeBindingOf(config, 'issues.search').response.maxItems).toBe(100);
+    // The versions come in one answer, so the answer may hold as many as the platform allows.
+    expect(codeBindingOf(config, 'issues.milestones').response.maxItems).toBe(500);
   });
 
   it('NFR-17 CONN-7 the connection test of the preset is a search for one work package of any project', () => {
@@ -215,7 +241,25 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     expect(config.policy.operations.find((o) => o.id === 'issues.comment')?.manifest).toBeUndefined();
   });
 
-  it('NFR-17 POL-2 PSET-13 the sample grant of the README loads: the roles block as the README shows it, a project scope on all five operations', async () => {
+  it('NFR-17 OPS-2 OPS-3 PSET-14 issues.close_milestone has a manifest: read_before issues.milestones by ids, the field open, the defining project as scope, verify after, replay_previous_state', () => {
+    const manifest = config.policy.operations.find((o) => o.id === 'issues.close_milestone')?.manifest;
+    expect(manifest).toMatchObject({
+      idField: 'id',
+      idsArg: 'ids',
+      valuesArg: 'changes',
+      fields: ['open'],
+      scopeArgs: { scope: 'scope' },
+      // The writer compares the defining project of each record with the scope of the call (POL-2).
+      write: { carryFields: ['scope'] },
+      readBefore: { operation: 'issues.milestones', idsArg: 'ids', args: { scope: { arg: 'scope' } } },
+      batchSize: 20,
+      maxTargets: 20,
+      rollback: { strategy: 'replay_previous_state' },
+    });
+    expect(manifest?.verifyAfter).toMatchObject({ afterSeconds: 0, checks: [{ code: 'not_closed' }] });
+  });
+
+  it('NFR-17 POL-2 PSET-13 the sample grant of the README loads: the roles block as the README shows it, a project scope on all six operations', async () => {
     const readme = await readFile(join(PRESET_DIR, 'README.md'), 'utf8');
     // The fenced YAML block that starts with `roles:`, character for character.
     const blocks = [...readme.matchAll(/^```yaml\n(roles:\n[\s\S]*?)^```$/gm)].map((m) => m[1]);
@@ -230,6 +274,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
           { operation: 'issues.get_many', scope },
           { operation: 'issues.milestones', scope },
           { operation: 'issues.update_fields', scope },
+          { operation: 'issues.close_milestone', scope },
           { operation: 'issues.comment', scope },
         ],
       },
@@ -285,18 +330,18 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     }
     expect(Object.fromEntries([...table].map(([id, cells]) => [id, cells[0]]))).toEqual(expected);
     expect(expected).toEqual({
-      'issues.search': 'conforms, without: `open`, `labels`, `ids`, `url`',
-      'issues.get_many': 'conforms, without: `open`, `labels`, `url`',
+      'issues.search': 'conforms, without: `labels`, `ids`, `url`',
+      'issues.get_many': 'conforms, without: `labels`, `url`',
       'issues.update_fields': 'conforms',
       'issues.set_labels': 'not offered',
       'issues.comment': 'conforms',
-      'issues.milestones': 'conforms, without: `open`, `ids`, `page`, `page_size`',
-      'issues.close_milestone': 'not offered',
+      'issues.milestones': 'conforms, without: `page`, `page_size`',
+      'issues.close_milestone': 'conforms',
     });
-    // `scope` may be required on a write that has a manifest, and is optional everywhere else.
+    // `scope` is required on the two writes that have a manifest, and optional everywhere else.
     for (const op of config.policy.operations) {
       const required = (objectOf(op.inputSchema).required ?? []) as string[];
-      expect(required.includes('scope'), op.id).toBe(op.id === 'issues.update_fields');
+      expect(required.includes('scope'), op.id).toBe(op.id === 'issues.update_fields' || op.id === 'issues.close_milestone');
     }
   });
 
@@ -327,10 +372,38 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     expect(readme).not.toContain('`notify`');
   });
 
+  it('PSET-12 PSET-14 the README says how open maps, for a work package and for a version with the locked state, and what changed from 1.0.0', async () => {
+    const text = await readFile(join(PRESET_DIR, 'README.md'), 'utf8');
+    const part = (title: string): string => section(text, title).replace(/\s+/g, ' ');
+    const operations = part('Operations');
+    expect(text).toContain('### How `open` maps');
+    expect(operations).toContain('| Work package | its status is not a closed one (`isClosed` of the status is false) | its status is a closed one (`isClosed` is true) |');
+    expect(operations).toContain('| Version | its `state` is `open` or `locked` | its `state` is `closed` |');
+    expect(operations).toContain('A locked version takes no new work packages and is not finished, so it is not closed');
+    expect(operations).toContain('`open: false` returns the closed ones only');
+    expect(operations).toContain('`state` stays beside `open` with OpenProject\'s own values');
+    const changes = part('Changes from 1.0.0');
+    expect(changes).toContain('**`id` is a string in every record**');
+    expect(changes).toContain('**New: `open`**');
+    expect(changes).toContain('**New: `ids`** on `issues.milestones`');
+    expect(changes).toContain('`mandate.sdk` is `^1.5.0`');
+    expect(changes).toContain('**New: `issues.close_milestone`**');
+    // What a rollback of a closed version restores, where a locked one is concerned.
+    expect(operations).toContain('a rollback reopens it as `open`, not as `locked`');
+    const rollback = part('What cannot be rolled back');
+    expect(rollback).toContain('**A version that was `locked` is not locked again.**');
+    expect(rollback).toContain('The lock is not restored');
+    // A version another project shares is outside the scope of the call.
+    expect(text.replace(/\s+/g, ' ')).toContain('A version that another project defines and shares with the project is outside that scope');
+  });
+
   it('PSET-4 the input schemas are closed and bounded: scope and ids are decimal strings, names are one line, lists have a size', () => {
     const search = config.validators.get('issues.search');
     expect(search?.({ fields: ['id'] }).ok).toBe(true);
-    expect(search?.({ scope: '3', q: 'footer', state: 'In progress', milestone: '1.0', page: 2, page_size: 100, fields: ['id', 'title', 'state', 'milestone', 'milestones', 'assignees', 'updated_at', 'scope'] }).ok).toBe(true);
+    expect(search?.({ scope: '3', q: 'footer', state: 'In progress', open: true, milestone: '1.0', page: 2, page_size: 100, fields: ['id', 'title', 'state', 'open', 'milestone', 'milestones', 'assignees', 'updated_at', 'scope'] }).ok).toBe(true);
+    expect(search?.({ fields: ['id'], open: false }).ok).toBe(true);
+    expect(search?.({ fields: ['id'], open: 'true' }).ok).toBe(false);
+    expect(search?.({ fields: ['id'], open: null }).ok).toBe(false);
     expect(search?.({}).ok).toBe(false);
     expect(search?.({ fields: [] }).ok).toBe(false);
     expect(search?.({ fields: ['body'] }).ok).toBe(false);
@@ -359,7 +432,13 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     expect(getMany?.({ ids: ['38'] }).ok).toBe(false);
 
     const milestones = config.validators.get('issues.milestones');
-    expect(milestones?.({ fields: ['id', 'title', 'state', 'due_on'] }).ok).toBe(true);
+    expect(milestones?.({ fields: ['id', 'title', 'state', 'open', 'due_on', 'scope'] }).ok).toBe(true);
+    expect(milestones?.({ scope: '3', open: false, ids: ['5', '6'], fields: ['id'] }).ok).toBe(true);
+    expect(milestones?.({ fields: ['id'], open: 'closed' }).ok).toBe(false);
+    expect(milestones?.({ fields: ['id'], ids: [5] }).ok).toBe(false);
+    expect(milestones?.({ fields: ['id'], ids: [] }).ok).toBe(false);
+    expect(milestones?.({ fields: ['id'], ids: ['5', '5'] }).ok).toBe(false);
+    expect(milestones?.({ fields: ['id'], ids: Array.from({ length: 101 }, (_, i) => String(i + 1)) }).ok).toBe(false);
     expect(milestones?.({ scope: '3', state: 'locked', fields: ['id'] }).ok).toBe(true);
     expect(milestones?.({ state: 'opened', fields: ['id'] }).ok).toBe(false);
     expect(milestones?.({ fields: ['name'] }).ok).toBe(false);
@@ -379,6 +458,20 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     expect(update?.({ scope: '3', ids: ['38'], changes: { body: 'x' } }).ok).toBe(false);
     expect(update?.({ scope: '3', ids: [], changes: { state: 'Closed' } }).ok).toBe(false);
     expect(update?.({ scope: '3', ids: Array.from({ length: 501 }, (_, i) => String(i + 1)), changes: { state: 'Closed' } }).ok).toBe(false);
+
+    const close = config.validators.get('issues.close_milestone');
+    expect(close?.({ scope: '3', ids: ['5'], changes: { open: false } }).ok).toBe(true);
+    expect(close?.({ scope: '3', ids: Array.from({ length: 20 }, (_, i) => String(i + 1)), changes: { open: false } }).ok).toBe(true);
+    // `false` is the only value: the operation closes, and only a rollback reopens.
+    expect(close?.({ scope: '3', ids: ['5'], changes: { open: true } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: ['5'], changes: {} }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: ['5'], changes: { open: false, state: 'closed' } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: ['5'] }).ok).toBe(false);
+    expect(close?.({ ids: ['5'], changes: { open: false } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: [], changes: { open: false } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: [5], changes: { open: false } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: ['5', '5'], changes: { open: false } }).ok).toBe(false);
+    expect(close?.({ scope: '3', ids: Array.from({ length: 21 }, (_, i) => String(i + 1)), changes: { open: false } }).ok).toBe(false);
 
     const comment = config.validators.get('issues.comment');
     expect(comment?.({ id: '38', body: 'Reproduced.' }).ok).toBe(true);
@@ -426,12 +519,17 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       'POST /api/v3/work_packages/{id}/activities': ['id'],
       'GET /api/v3/statuses': [],
       'GET /api/v3/versions': [],
+      'GET /api/v3/versions/{id}': ['id'],
+      'PATCH /api/v3/versions/{id}': ['id'],
       'GET /api/v3/projects/{id}/versions': ['id'],
     });
+    // Of a version the code writes its status and nothing else.
+    expect(objectOf(objectOf(objectOf(spec).components).schemas).VersionWriteModel).toEqual({ type: 'object', properties: { status: { type: 'string', enum: ['open', 'locked', 'closed'] } } });
     expect(Object.keys(objectOf(objectOf(spec).paths)).sort()).toEqual([
       '/api/v3/projects/{id}/versions',
       '/api/v3/statuses',
       '/api/v3/versions',
+      '/api/v3/versions/{id}',
       '/api/v3/work_packages',
       '/api/v3/work_packages/{id}',
       '/api/v3/work_packages/{id}/activities',
@@ -523,6 +621,49 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       return undone.ok ? undone.outcomes : undone;
     }
 
+    /** The records a read case returns over its recording. */
+    async function readRecorded(name: string, args?: Readonly<Record<string, unknown>>): Promise<readonly Readonly<Record<string, unknown>>[]> {
+      const c = readCase(name);
+      expectExchanges(await recorded(c.name));
+      const outcome = await read(c.operation, args ?? c.args);
+      expect(sent()).toEqual(c.requests);
+      if (!outcome.ok) throw new Error(`${name} was not read`);
+      return outcome.items ?? [];
+    }
+
+    /** `issues.milestones` of the project over one recorded answer of its version list. */
+    async function versionsOver(list: RecordedExchange, args: Readonly<Record<string, unknown>> = {}): Promise<readonly Readonly<Record<string, unknown>>[]> {
+      expectExchanges([list]);
+      const outcome = await read('issues.milestones', { scope: SCOPE, fields: ['id', 'state', 'open'], ...args });
+      expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/projects/3/versions']);
+      if (!outcome.ok) throw new Error('the versions were not read');
+      return outcome.items ?? [];
+    }
+
+    /** `issues.close_milestone` over `targets`, each made the record core builds: the ID, the carried scope, then `open`. */
+    async function close(targets: readonly { readonly id: string; readonly open: boolean; readonly scope?: string }[], direction: 'forward' | 'rollback' = 'forward'): Promise<unknown> {
+      const records = targets.map(({ id, open, scope }) => ({ id, scope: scope ?? SCOPE, open }));
+      // In a rollback the arguments are still those of the forward change.
+      const args = { scope: SCOPE, ids: [...new Set(records.map((r) => r.id))], changes: { open: false } };
+      expect(bound.validators.get('issues.close_milestone')?.(args).ok).toBe(true);
+      const operation = operationOf('issues.close_milestone');
+      if (operation?.kind !== 'write') throw new Error('issues.close_milestone is not a write');
+      if (direction === 'forward') {
+        return contractWrite({ adapter: createOpenApiAdapter(), connection: settingsOf(bound), binding: codeBindingOf(bound, 'issues.close_milestone'), codeOperation: operation, records, args, credential });
+      }
+      const undone = await createOpenApiAdapter().codeWrite({ connection: settingsOf(bound), name: 'close_milestones', operation, records, args, direction: 'rollback', credential });
+      return undone.ok ? undone.outcomes : undone;
+    }
+
+    /** What the manifest's read_before returns for these versions over one recorded answer of the project's list. */
+    async function versionsBefore(list: RecordedExchange | undefined, ids: readonly string[]): Promise<unknown> {
+      if (list === undefined) throw new Error('the recording has no version list there');
+      expectExchanges([list]);
+      const outcome = await read('issues.milestones', { scope: SCOPE, ids, fields: ['id', 'state', 'open', 'scope'] });
+      expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/projects/3/versions']);
+      return outcome.ok ? outcome.items : outcome;
+    }
+
     async function comment(args: Readonly<Record<string, unknown>>): Promise<unknown> {
       expect(bound.validators.get('issues.comment')?.(args).ok).toBe(true);
       const operation = operationOf('issues.comment');
@@ -567,11 +708,21 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       const exchanges = await recorded(c.name);
       expectExchanges(exchanges);
       const outcome = await read('issues.search', c.args);
-      expect(outcome).toMatchObject({ ok: true, items: [{ id: 47, title: HOSTILE_TITLE, state: 'New' }] });
+      expect(outcome).toMatchObject({ ok: true, items: [{ id: '47', title: HOSTILE_TITLE, state: 'New' }] });
       // One request, built from the arguments: the search text is the caller's, and nothing followed the answer.
       expect(sent()).toHaveLength(1);
       // OpenProject did nothing with the text either: the work package is still New in the answer.
       expect(objectOf(objectOf(exchanges[0]?.response.body)._embedded).elements).toHaveLength(1);
+    });
+
+    it('PRC-5 a page past the end of the list is answered empty, with the total: a walker that asks for one page more than there are ends there', async () => {
+      const c = readCase('search-website-past-end');
+      const [exchange] = await recorded(c.name);
+      const body = objectOf(exchange?.response.body);
+      // Ten work packages in pages of three: the fifth page is past the fourth and last.
+      expect(body).toMatchObject({ total: 10, count: 0, pageSize: 3, offset: 5 });
+      expect(objectOf(body._embedded).elements).toEqual([]);
+      expect(await readRecorded(c.name)).toEqual([]);
     });
 
     it('NFR-17 issues.search without a state asks for every status, and with a scope for exactly that project', async () => {
@@ -581,11 +732,90 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       expect(body).toMatchObject({ total: 10, count: 3, pageSize: 3, offset: 2 });
     });
 
+    it('PSET-14 NFR-19 the preset passes the suite of the tracker profile: its loaded operations, and one record of each read as it answered a recording', async () => {
+      const [searched] = await readRecorded('search-website-open-field');
+      const [got] = await readRecorded('get-many-from-search');
+      const [version] = await readRecorded('milestones-website-ids');
+      if (searched === undefined || got === undefined || version === undefined) throw new Error('a recording returned no record');
+      const operations = profileOperationsOf(bound, 'openproject');
+      expect(operations.map((o) => o.id).sort()).toEqual(OPERATIONS);
+      trackerProfileContract({ operations, records: { 'issues.search': searched, 'issues.get_many': got, 'issues.milestones': version } });
+      // Bound under a prefix the operations are the same ones.
+      const prefixed = await loadPreset(fake.url, undefined, 'op');
+      trackerProfileContract({ operations: profileOperationsOf(prefixed, 'openproject'), records: { 'op.search': searched, 'op.get_many': got, 'op.milestones': version }, prefix: 'op' });
+    });
+
+    it('PSET-14 open of a work package is false for a status OpenProject counts as closed and true for any other, in a search and in a read by ID', async () => {
+      const c = readCase('search-website-open-field');
+      const [statuses, page] = await recorded(c.name);
+      // What OpenProject says: of the 14 statuses two are closed ones, and the page holds one closed work package.
+      const closedNames = (objectOf(objectOf(statuses?.response.body)._embedded).elements as { name: string; isClosed: boolean }[]).filter((s) => s.isClosed).map((s) => s.name);
+      expect(closedNames).toEqual(['Closed', 'Rejected']);
+      const elements = objectOf(objectOf(page?.response.body)._embedded).elements as { id: number; _links: { status: { title: string } } }[];
+      expect(elements.map((e) => [String(e.id), e._links.status.title])).toEqual([['44', 'Closed'], ['43', 'New'], ['42', 'New']]);
+      expect(await readRecorded(c.name)).toEqual([{ id: '44', open: false }, { id: '43', open: true }, { id: '42', open: true }]);
+      // The read by ID of the same three work packages says the same, from the status each one embeds: no request beyond the three reads.
+      expect(await readRecorded('get-many-from-search', { scope: SCOPE, ids: ['44', '43', '42'], fields: ['id', 'state', 'open'] })).toEqual([
+        { id: '44', state: 'Closed', open: false },
+        { id: '43', state: 'New', open: true },
+        { id: '42', state: 'New', open: true },
+      ]);
+    });
+
+    it('PSET-14 the open argument of issues.search filters both ways with the status filter of OpenProject, and with a state it keeps the statuses of that name that fit', async () => {
+      const operatorOf = (c: ReadCase): unknown => (JSON.parse(c.requests[1]?.query?.filters ?? 'null') as { status?: { operator: string } }[]).find((f) => f.status !== undefined)?.status?.operator;
+      expect(operatorOf(readCase('search-website-open'))).toBe('o');
+      expect(operatorOf(readCase('search-website-not-open'))).toBe('c');
+      const open = await readRecorded('search-website-open');
+      const closed = await readRecorded('search-website-not-open');
+      expect(open.map((i) => i.open)).toEqual(Array.from({ length: 8 }, () => true));
+      expect(closed).toEqual([{ id: '45', state: 'Closed', open: false }, { id: '44', state: 'Closed', open: false }]);
+      // Left out, both are answered: the total OpenProject gave for the project without the argument, in the
+      // same state of the sandbox (`search-website-open-field`), is these eight and these two.
+      const [, both] = await recorded('search-website-open-field');
+      expect(JSON.parse(both?.request.query?.filters ?? 'null')).toEqual([{ project: { operator: '=', values: ['3'] } }, { status: { operator: '*', values: [] } }]);
+      expect(objectOf(both?.response.body).total).toBe(open.length + closed.length);
+      expect(new Set([...open, ...closed].map((i) => i.id)).size).toBe(open.length + closed.length);
+      // `Closed` is a closed status, so the open ones of that name are none, and no work package is asked for.
+      expect(await readRecorded('search-closed-name-open')).toEqual([]);
+    });
+
+    it('PSET-14 a version is open unless its state is closed, so a locked one is open, and the open argument of issues.milestones filters both ways', async () => {
+      const [locked, closed, list] = await recorded('observed/version-states');
+      if (list === undefined) throw new Error('observed/version-states has three exchanges');
+      // The sandbox was asked to lock version 5 and to close version 6, and listed them so.
+      expect([locked?.response.status, closed?.response.status, list.response.status]).toEqual([200, 200, 200]);
+      expect((objectOf(objectOf(list.response.body)._embedded).elements as { id: number; status: string }[]).map((v) => [v.id, v.status])).toEqual([[6, 'closed'], [5, 'locked']]);
+      expect(await versionsOver(list)).toEqual([{ id: '6', state: 'closed', open: false }, { id: '5', state: 'locked', open: true }]);
+      expect(await versionsOver(list, { open: true })).toEqual([{ id: '5', state: 'locked', open: true }]);
+      expect(await versionsOver(list, { open: false })).toEqual([{ id: '6', state: 'closed', open: false }]);
+      // `state` stays beside it with OpenProject's values, and the two narrow together.
+      expect(await versionsOver(list, { state: 'locked' })).toEqual([{ id: '5', state: 'locked', open: true }]);
+      expect(await versionsOver(list, { state: 'locked', open: false })).toEqual([]);
+      // `ids` restricts the answer, in the order asked; an ID the project does not have is left out.
+      expect(await versionsOver(list, { ids: ['5', '9999', '6'] })).toEqual([{ id: '5', state: 'locked', open: true }, { id: '6', state: 'closed', open: false }]);
+      // A version in the state `open` is open (`milestones-website`, before the two were changed).
+      expect(await readRecorded('milestones-website')).toMatchObject([{ id: '6', state: 'open', open: true }, { id: '5', state: 'open', open: true }]);
+    });
+
+    it('PSET-14 the id values of issues.search are handed to issues.get_many and to issues.update_fields as ids, unchanged', async () => {
+      const ids = (await readRecorded('search-website-open-field')).map((i) => i.id);
+      expect(ids).toEqual(['44', '43', '42']);
+      const c = readCase('get-many-from-search');
+      expect(ids).toEqual(c.args.ids);
+      expectExchanges(await recorded(c.name));
+      // `read` runs the input schema over the arguments first.
+      const got = await read('issues.get_many', { scope: SCOPE, ids, fields: ['id'] });
+      expect(sent()).toEqual(c.requests);
+      expect(got).toMatchObject({ ok: true, items: [{ id: '44' }, { id: '43' }, { id: '42' }] });
+      expect(bound.validators.get('issues.update_fields')?.({ scope: SCOPE, ids, changes: { state: 'Closed' } }).ok).toBe(true);
+    });
+
     it('NFR-17 OPS-5 issues.update_fields writes a title and a status by name: read for the lock version, the status list, one PATCH', async () => {
       const exchanges = await recorded('write/update-title-state-40');
       expectExchanges(exchanges);
-      // The record as core builds it: the id, then the new values.
-      const outcomes = await update([{ id: 40, title: 'Website item 03 (reviewed)', state: 'Closed' }], { title: 'Website item 03 (reviewed)', state: 'Closed' });
+      // The record as core builds it: the id as the read returned it (a string), then the new values.
+      const outcomes = await update([{ id: '40', title: 'Website item 03 (reviewed)', state: 'Closed' }], { title: 'Website item 03 (reviewed)', state: 'Closed' });
       expect(outcomes).toEqual(['ok']);
       const requests = sent();
       expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/40', 'GET /api/v3/statuses', 'PATCH /api/v3/work_packages/40']);
@@ -598,7 +828,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
     it('NFR-17 OPS-6 NFR-2 a repeated record is safe: the second PATCH asks for the status the work package has, is answered 200 and changes nothing', async () => {
       const exchanges = await recorded('write/update-state-repeat-43');
       expectExchanges(exchanges);
-      const outcomes = await update([{ id: 43, state: 'Closed' }, { id: 43, state: 'Closed' }], { state: 'Closed' });
+      const outcomes = await update([{ id: '43', state: 'Closed' }, { id: '43', state: 'Closed' }], { state: 'Closed' });
       expect(outcomes).toEqual(['ok', 'ok']);
       // The status list is read once per batch.
       expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -621,7 +851,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
 
       // Forward: the version list of the work package's project is read once, then one PATCH per record.
       expectExchanges(exchanges.slice(0, 5));
-      expect(await update([{ id: 41, milestone: '1.0' }, { id: 42, milestone: '1.0' }], { milestone: '1.0' })).toEqual(['ok', 'ok']);
+      expect(await update([{ id: '41', milestone: '1.0' }, { id: '42', milestone: '1.0' }], { milestone: '1.0' })).toEqual(['ok', 'ok']);
       const forward = sent();
       expect(forward.map((r) => `${r.method} ${r.path}`)).toEqual([
         'GET /api/v3/work_packages/41',
@@ -640,16 +870,16 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
         { status: { operator: '*', values: [] } },
         { version: { operator: '=', values: ['5'] } },
       ]);
-      expect(found).toMatchObject({ ok: true, total: 2, items: [{ id: 42, milestone: '1.0', milestones: ['1.0'] }, { id: 41, milestone: '1.0', milestones: ['1.0'] }] });
+      expect(found).toMatchObject({ ok: true, total: 2, items: [{ id: '42', milestone: '1.0', milestones: ['1.0'] }, { id: '41', milestone: '1.0', milestones: ['1.0'] }] });
 
       // The read the manifest uses returns it too.
       expectExchanges(exchanges.slice(7, 8));
-      expect(await read('issues.get_many', { scope: SCOPE, ids: ['41'], fields: ['id', 'milestone'] })).toMatchObject({ ok: true, items: [{ id: 41, milestone: '1.0' }] });
+      expect(await read('issues.get_many', { scope: SCOPE, ids: ['41'], fields: ['id', 'milestone'] })).toMatchObject({ ok: true, items: [{ id: '41', milestone: '1.0' }] });
       sent();
 
       // Rollback: the records carry what was read before the change, no version.
       expectExchanges(exchanges.slice(8));
-      expect(await update([{ id: 41, milestone: null }, { id: 42, milestone: null }], { milestone: '1.0' }, 'rollback')).toEqual(['ok', 'ok']);
+      expect(await update([{ id: '41', milestone: null }, { id: '42', milestone: null }], { milestone: '1.0' }, 'rollback')).toEqual(['ok', 'ok']);
       const back = sent();
       // No version list is read to remove one.
       expect(back.map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -662,11 +892,81 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       expect(objectOf(objectOf(exchanges[11]?.response.body)._links).targetVersions).toEqual([]);
     });
 
+    it('NFR-17 OPS-5 EXE-8 issues.close_milestone closes an open version with one read and one PATCH, the read before and after shows open true then false, and the rollback record reopens it', async () => {
+      const exchanges = await recorded('write/close-milestone-6');
+      expect(exchanges).toHaveLength(7);
+      // What the platform reads before: the diff's `before`, and the scope the record carries.
+      expect(await versionsBefore(exchanges[0], ['6'])).toEqual([{ id: '6', state: 'open', open: true, scope: SCOPE }]);
+      expectExchanges(exchanges.slice(1, 3));
+      expect(await close([{ id: '6', open: false }])).toEqual(['ok']);
+      const forward = sent();
+      expect(forward.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/versions/6', 'PATCH /api/v3/versions/6']);
+      expect(forward[1]?.body).toEqual({ status: 'closed' });
+      expect(exchanges[2]?.response.status).toBe(200);
+      // The verify read: OpenProject closed it.
+      expect(await versionsBefore(exchanges[3], ['6'])).toEqual([{ id: '6', state: 'closed', open: false, scope: SCOPE }]);
+      // Rollback: the record holds what was read before the change, open true.
+      expectExchanges(exchanges.slice(4, 6));
+      expect(await close([{ id: '6', open: true }], 'rollback')).toEqual(['ok']);
+      const back = sent();
+      expect(back.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/versions/6', 'PATCH /api/v3/versions/6']);
+      expect(back[1]?.body).toEqual({ status: 'open' });
+      expect(await versionsBefore(exchanges[6], ['6'])).toEqual([{ id: '6', state: 'open', open: true, scope: SCOPE }]);
+    });
+
+    it('NFR-17 OPS-6 EXE-8 for a version that was closed beforehand the read before answers open false, the writer sends no PATCH, and a rollback record that would close is refused unsent: it stays closed', async () => {
+      // The first exchange is the recorder closing the version, as someone did before the call.
+      const [setup, before, current] = await recorded('write/close-milestone-closed-before-6');
+      if (current === undefined) throw new Error('write/close-milestone-closed-before-6 has three exchanges');
+      expect(setup?.response.status).toBe(200);
+      // `open` before is already what `changes` asks for. What the platform makes of that is not run here.
+      expect(await versionsBefore(before, ['6'])).toEqual([{ id: '6', state: 'closed', open: false, scope: SCOPE }]);
+      // Were the record sent all the same (a retried batch), the writer reads and writes nothing.
+      expectExchanges([current]);
+      expect(await close([{ id: '6', open: false }])).toEqual(['ok']);
+      expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/versions/6']);
+      // The writer reopens in a rollback and does nothing else: a record that says `open: false` there is refused unread.
+      expectExchanges([]);
+      expect(await close([{ id: '6', open: false }], 'rollback')).toEqual(['failed']);
+      expect(sent()).toEqual([]);
+      expect(objectOf(current.response.body).status).toBe('closed');
+    });
+
+    it('NFR-17 EXE-8 a locked version is open and is closed like one, and the rollback reopens it as open: the lock is not restored', async () => {
+      // The first exchange is the recorder locking the version, as someone did before the call.
+      const exchanges = await recorded('write/close-milestone-locked-5');
+      expect(exchanges).toHaveLength(8);
+      expect(exchanges[0]?.request.body).toEqual({ status: 'locked' });
+      expect(await versionsBefore(exchanges[1], ['5'])).toEqual([{ id: '5', state: 'locked', open: true, scope: SCOPE }]);
+      expectExchanges(exchanges.slice(2, 4));
+      expect(await close([{ id: '5', open: false }])).toEqual(['ok']);
+      expect(sent()[1]?.body).toEqual({ status: 'closed' });
+      expect(await versionsBefore(exchanges[4], ['5'])).toEqual([{ id: '5', state: 'closed', open: false, scope: SCOPE }]);
+      // The rollback record holds `open: true` and nothing of the state, so the status written is `open`.
+      expectExchanges(exchanges.slice(5, 7));
+      expect(await close([{ id: '5', open: true }], 'rollback')).toEqual(['ok']);
+      expect(sent()[1]?.body).toEqual({ status: 'open' });
+      expect(await versionsBefore(exchanges[7], ['5'])).toEqual([{ id: '5', state: 'open', open: true, scope: SCOPE }]);
+    });
+
+    it('NFR-17 POL-2 issues.close_milestone does not write a version that another project defines: nothing is sent after the read, and nothing at all when the record itself says so', async () => {
+      const exchanges = await recorded('write/close-milestone-other-project-1');
+      expect(objectOf(objectOf(exchanges[0]?.response.body)._links).definingProject).toMatchObject({ href: '/api/v3/projects/2' });
+      // The record says project 3; OpenProject says project 2.
+      expectExchanges(exchanges);
+      expect(await close([{ id: '1', open: false }])).toEqual(['failed']);
+      expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/versions/1']);
+      // The record as the platform would read it, with the scope of its own project: not even read.
+      expectExchanges([]);
+      expect(await close([{ id: '1', open: false, scope: '2' }])).toEqual(['failed']);
+      expect(sent()).toEqual([]);
+    });
+
     it('NFR-17 OPS-6 a work package OpenProject does not have is answered 404 on the read and fails for that record only, without a PATCH', async () => {
       const exchanges = await recorded('write/update-missing-9999');
       expect(exchanges[0]?.response.status).toBe(404);
       expectExchanges(exchanges);
-      expect(await update([{ id: 9999, state: 'Closed' }], { state: 'Closed' })).toEqual(['failed']);
+      expect(await update([{ id: '9999', state: 'Closed' }], { state: 'Closed' })).toEqual(['failed']);
       expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/9999']);
     });
 
@@ -676,7 +976,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       for (const changes of [{ state: 'Closed' }, { milestone: '1.0' }, { title: 'Moved' }]) {
         expectExchanges(exchanges);
         // The record says project 3, as the read at preparation did; OpenProject now says project 4.
-        expect(await update([{ id: 48, ...changes }], changes)).toEqual(['failed']);
+        expect(await update([{ id: '48', ...changes }], changes)).toEqual(['failed']);
         // No status list, no version list of either project, no PATCH.
         expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/48']);
       }
@@ -687,7 +987,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       expect(bound.validators.get('issues.update_fields')?.({ scope: SCOPE, ids: ['46'], changes: { title } }).ok).toBe(false);
       const exchanges = await recorded('write/update-title-control-characters-46');
       expectExchanges(exchanges);
-      expect(await update([{ id: 46, title }], { title: 'Website item 09 (renamed)' }, 'rollback')).toEqual(['ok']);
+      expect(await update([{ id: '46', title }], { title: 'Website item 09 (renamed)' }, 'rollback')).toEqual(['ok']);
       const requests = sent();
       expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/46', 'PATCH /api/v3/work_packages/46']);
       expect(requests[1]?.body).toEqual({ lockVersion: objectOf(exchanges[0]?.response.body).lockVersion, subject: title });
@@ -703,11 +1003,11 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       expectExchanges([after]);
       const outcome = await read('issues.get_many', { scope: SCOPE, ids: ['46'], fields: ['id', 'milestone', 'milestones'] });
       // What the platform puts in the diff as `before`: equal to neither input, so neither is `no_change`.
-      expect(outcome).toMatchObject({ ok: true, items: [{ id: 46, milestone: ['1.0', '1.1'], milestones: ['1.0', '1.1'] }] });
+      expect(outcome).toMatchObject({ ok: true, items: [{ id: '46', milestone: ['1.0', '1.1'], milestones: ['1.0', '1.1'] }] });
       sent();
       for (const milestone of ['1.0', null]) {
         expectExchanges([after]);
-        expect(await update([{ id: 46, milestone }], { milestone })).toEqual(['failed']);
+        expect(await update([{ id: '46', milestone }], { milestone })).toEqual(['failed']);
         expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/46']);
       }
     });
@@ -716,7 +1016,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       const exchanges = await recorded('write/search-comment-text');
       expectExchanges(exchanges);
       const outcome = await read('issues.search', { scope: SCOPE, q: 'staging shop', fields: ['id', 'title', 'state', 'milestone', 'milestones', 'assignees', 'updated_at', 'scope'] });
-      expect(outcome).toMatchObject({ ok: true, total: 1, items: [{ id: 40, title: 'Website item 03' }] });
+      expect(outcome).toMatchObject({ ok: true, total: 1, items: [{ id: '40', title: 'Website item 03' }] });
       sent();
       // The phrase is in a comment (write/comment-40), which no field of the operation returns.
       expect(JSON.stringify(outcome)).not.toContain('staging shop');
@@ -745,7 +1045,7 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       expect(sent().map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v3/work_packages/48']);
     });
 
-    it('NFR-17 what OpenProject did with requests the preset does not send: no lock version, an unknown ID in the id filter, the deprecated version link', async () => {
+    it('NFR-17 what OpenProject did with requests the preset does not send: no lock version, an unknown ID in the id filter, the deprecated version link, a page of a list that is not paged', async () => {
       // A PATCH without the lock version is refused: the writer reads the work package first.
       const [unlocked] = await recorded('observed/patch-without-lock-version');
       expect(unlocked?.response.status).toBe(409);
@@ -758,6 +1058,16 @@ describe('NFR-17 CONN-8 OpenProject work packages preset contract', () => {
       const after = objectOf(objectOf(deprecated[2]?.response.body)._links);
       expect(after.targetVersions).toEqual([]);
       expect(after).not.toHaveProperty('version');
+      // The lists of versions and of statuses are not paged: asked for the second page of one element, OpenProject answers every element.
+      const lists = await recorded('observed/lists-ignore-page-size');
+      expect(lists.map((e) => e.request.query)).toEqual([{ pageSize: '1', offset: '2' }, { pageSize: '1', offset: '2' }, { pageSize: '1', offset: '2' }]);
+      for (const e of lists) {
+        const body = objectOf(e.response.body);
+        expect(e.response.status, e.request.path).toBe(200);
+        expect(body.total, e.request.path).toBeGreaterThan(1);
+        expect(body.count, e.request.path).toBe(body.total);
+        expect(objectOf(body._embedded).elements, e.request.path).toHaveLength(body.total as number);
+      }
       // Two target versions are accepted: a work package can have several (17.9.12).
       const several = await recorded('observed/two-target-versions');
       expect(several.map((e) => e.response.status)).toEqual([200, 200, 200]);

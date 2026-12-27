@@ -46,6 +46,7 @@ interface Target {
  * never a version to write.
  */
 function toTarget(record: WriteRecord, scope: string, direction: CodeWriteDirection): Target | undefined {
+  // The ID as the read returned it, a decimal string; a whole number is taken as well.
   const raw = record.id;
   const id = typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 1 ? raw : isDecimal(raw) ? Number(raw) : undefined;
   if (id === undefined) return undefined;

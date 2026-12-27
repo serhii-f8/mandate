@@ -5,6 +5,7 @@
  * but the connection test passes its declared arguments unchecked and Ajv applies no defaults, so
  * every value is checked here before any request; a bad value throws `TypeError`.
  */
+import { VERSION_STATES, type VersionState } from './hal.js';
 
 /** A project or work package ID as core passes target IDs: a decimal string. */
 const DECIMAL = /^[1-9][0-9]{0,9}$/;
@@ -15,29 +16,35 @@ const MAX_NAME = 255;
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_IDS = 50;
+const MAX_VERSION_IDS = 100;
 const MAX_BODY = 65_535;
-const VERSION_STATES = ['open', 'locked', 'closed'] as const;
-
-export type VersionState = (typeof VERSION_STATES)[number];
 
 export interface SearchArgs {
   readonly scope?: string;
   readonly q?: string;
   readonly state?: string;
+  /** Only work packages whose status is open (true) or closed (false). */
+  readonly open?: boolean;
   readonly milestone?: string;
   readonly page: number;
   readonly pageSize: number;
+  /** Whether `open` is among the fields asked for: only then is it worth a read of the status list. */
+  readonly wantsOpen: boolean;
 }
 
 export interface GetManyArgs {
   readonly scope?: string;
-  /** Work package IDs, in argument order. */
-  readonly ids: readonly number[];
+  /** Work package IDs as decimal strings, in argument order. */
+  readonly ids: readonly string[];
 }
 
 export interface MilestoneArgs {
   readonly scope?: string;
   readonly state?: VersionState;
+  /** Only versions that are not closed (true) or closed (false). */
+  readonly open?: boolean;
+  /** Only these versions, as decimal strings, in argument order. */
+  readonly ids?: readonly string[];
 }
 
 export interface CommentArgs {
@@ -89,14 +96,27 @@ function integer(value: unknown, fallback: number, max: number, what: string): n
   return value;
 }
 
-/** `fields` is used by the platform's projection only; here it must be a non-empty list of strings. */
-function fields(value: unknown): void {
-  if (!Array.isArray(value) || value.length < 1 || !value.every((f) => typeof f === 'string')) fail('fields');
+/** `fields` is what the platform's projection keeps; here it must be a non-empty list of strings. */
+function fields(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length < 1 || !value.every((f): f is string => typeof f === 'string')) fail('fields');
+  return value;
+}
+
+function flag(value: unknown, what: string): { open?: boolean } {
+  if (value === undefined) return {};
+  if (typeof value !== 'boolean') fail(what);
+  return { open: value };
+}
+
+/** A list of 1 to `max` different decimal IDs. */
+function decimals(value: unknown, max: number): readonly string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > max || !value.every(isDecimal) || new Set(value).size !== value.length) fail('ids');
+  return value;
 }
 
 export function parseSearchArgs(args: unknown): SearchArgs {
-  const a = record(args, ['scope', 'q', 'state', 'milestone', 'page', 'page_size', 'fields']);
-  fields(a.fields);
+  const a = record(args, ['scope', 'q', 'state', 'open', 'milestone', 'page', 'page_size', 'fields']);
+  const wanted = fields(a.fields);
   const q = a.q;
   if (q !== undefined && (typeof q !== 'string' || q.length < 1 || q.length > MAX_NAME)) fail('q');
   const state = name(a.state, 'state');
@@ -105,26 +125,26 @@ export function parseSearchArgs(args: unknown): SearchArgs {
     ...scopeOf(a.scope),
     ...(q === undefined ? {} : { q }),
     ...(state === undefined ? {} : { state }),
+    ...flag(a.open, 'open'),
     ...(milestone === undefined ? {} : { milestone }),
     page: integer(a.page, 1, Number.MAX_SAFE_INTEGER, 'page'),
     pageSize: integer(a.page_size, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, 'page_size'),
+    wantsOpen: wanted.includes('open'),
   };
 }
 
 export function parseGetManyArgs(args: unknown): GetManyArgs {
   const a = record(args, ['scope', 'ids', 'fields']);
   fields(a.fields);
-  const raw = a.ids;
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_IDS || !raw.every(isDecimal) || new Set(raw).size !== raw.length) fail('ids');
-  return { ...scopeOf(a.scope), ids: raw.map(Number) };
+  return { ...scopeOf(a.scope), ids: decimals(a.ids, MAX_IDS) };
 }
 
 export function parseMilestoneArgs(args: unknown): MilestoneArgs {
-  const a = record(args, ['scope', 'state', 'fields']);
+  const a = record(args, ['scope', 'state', 'open', 'ids', 'fields']);
   fields(a.fields);
   const state = a.state === undefined ? undefined : VERSION_STATES.find((s) => s === a.state);
   if (a.state !== undefined && state === undefined) fail('state');
-  return { ...scopeOf(a.scope), ...(state === undefined ? {} : { state }) };
+  return { ...scopeOf(a.scope), ...(state === undefined ? {} : { state }), ...flag(a.open, 'open'), ...(a.ids === undefined ? {} : { ids: decimals(a.ids, MAX_VERSION_IDS) }) };
 }
 
 export function parseCommentArgs(args: unknown): CommentArgs {
