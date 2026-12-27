@@ -23,6 +23,14 @@ describe('PRC-13 UI-11 the list of process runs', () => {
     }
   });
 
+  it('PRC-13 a cursor that names a time before any run could exist is refused: PostgreSQL has no year 0000 and would answer an error', () => {
+    const cursor = (instant: string): string => Buffer.from(`${instant}|${ID}`, 'utf8').toString('base64url');
+    expect(decodeRunCursor(cursor('0000-01-01T00:00:00.000Z'))).toBeUndefined();
+    expect(decodeRunCursor(cursor('1969-12-31T23:59:59.999Z'))).toBeUndefined();
+    expect(decodeRunCursor(cursor('1970-01-01T00:00:00.000Z'))).toEqual({ createdAt: new Date(0), id: ID });
+    expect(parseRunListQuery({ cursor: cursor('0000-01-01T00:00:00.000Z') }, LIMITS)).toEqual({ ok: false });
+  });
+
   it('PRC-13 a query takes a status, a process, a cursor and a limit; without a limit the default applies', () => {
     expect(parseRunListQuery({}, LIMITS)).toEqual({ ok: true, query: { limit: 50 } });
     const cursor = encodeRunCursor({ createdAt: new Date('2026-03-01T10:00:00Z'), id: ID });

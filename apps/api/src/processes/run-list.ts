@@ -50,8 +50,10 @@ export function decodeRunCursor(cursor: string): { readonly createdAt: Date; rea
   const [instant, id, ...rest] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
   if (instant === undefined || id === undefined || rest.length > 0 || !INSTANT.test(instant) || !UUID.test(id)) return undefined;
   const createdAt = new Date(instant);
-  // A date the calendar does not have (month 13) parses to no time.
-  return Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== instant ? undefined : { createdAt, id };
+  // A date the calendar does not have (month 13) parses to no time. One before 1970 is of no run,
+  // and PostgreSQL has no year 0000: it would answer an error where a refusal is due.
+  const time = createdAt.getTime();
+  return Number.isNaN(time) || time < 0 || createdAt.toISOString() !== instant ? undefined : { createdAt, id };
 }
 
 /**
