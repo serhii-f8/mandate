@@ -139,7 +139,8 @@ describe('CS-10 staging files', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ actor: 'ed-id', outcome: 'ok', correlation_id: answer.correlationId, details: { size: 10, mediaType: 'image/png', sha256: sha256Of(PNG) } });
     expect(Object.keys(rows[0]?.details ?? {}).sort()).toEqual(['mediaType', 'sha256', 'size']);
-    expect(JSON.stringify(rows)).not.toContain('caf');
+    // The name in neither of its forms. Not `caf` alone: the IDs in a row are random hex and now and then spell it.
+    for (const part of ['café', 'caf%', '.png']) expect(JSON.stringify(rows)).not.toContain(part);
   });
 
   it('CS-10 a listing shows only the caller own files', async () => {
