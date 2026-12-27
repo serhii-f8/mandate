@@ -231,11 +231,12 @@ npx mandate-kit check . --with code=../gitea-issues --with plan=../openproject-w
 | Step | What it checks |
 | --- | --- |
 | `load` | The files have the form of a packaged process and report |
-| `bound` | With `--with`: every call names an operation of the preset its slot is bound to; its risk fits the step; the arguments fit the operation's input schema; a list reference has declared paging; a report source is a read |
+| `bound` | With `--with`: every call names an operation of the preset its slot is bound to; its risk fits the step; the operation takes each argument and none it requires is missing, and a step that takes no reference has its values checked against the input schema (values beside a reference are checked when the step runs); a list reference has declared paging; a report source is a read; and nothing the loader would warn an installation about, such as a requirement that never holds |
 
 The example package bound to `@mandate/openproject-work-packages` is refused at `bound`: work
 packages carry no labels, and the check says so before an installation finds out. A `test` script
-that is `mandate-kit check` itself is not run by the check.
+that is `mandate-kit check` and nothing else is not run by the check; one that chains the check
+with other commands is refused, because skipping it would skip them.
 
 ## Limits
 

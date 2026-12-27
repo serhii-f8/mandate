@@ -610,7 +610,7 @@ A requirement is a list of predicates that must all hold:
 | `{ present: <ref> }`, `{ absent: <ref> }` | The value is, or is not, there. An optional input that was not given and a `null` field are absent |
 | `{ equals: [<ref>, <ref> or { value: <literal> }] }` | The two are the same value, compared strictly: the number `1` is not the text `"1"` |
 | `{ in: <ref>, values: [<literal>, …] }` | The value is one of the literals |
-| `{ in: <ref>, of: { from: <read step>, items: <field> } }` | Since 1.6.0. The value is one of that field over the items of an earlier list read. An empty list holds nothing |
+| `{ in: <ref>, of: { from: <read step>, items: <field> } }` | Since 1.6.0. The value is one of that field over the items of an earlier list read. An empty list holds nothing, and `null` is one of nothing |
 
 A list is not a value. `equals` or `in` over `{ from: …, items: … }` or `{ from: …, targets: written }`
 never holds, and the loader warns about it; to ask whether a value is among the items of a list, use

@@ -83,4 +83,5 @@ another place), and the days on which a schedule says nothing. An empty list is 
 `mandate-kit check <dir> --with <slot>=<preset dir>` ends with `preset check: PASS` for every
 binding the README names. `files` ships every file the manifest names. The check does not run a
 `test` script that is the check itself, so a binding written into that script proves nothing:
-run each binding as a command. *Checked by the command.*
+run each binding as a command. A `test` script that chains the check with other commands is
+refused. *Checked by the command.*

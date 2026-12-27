@@ -288,7 +288,20 @@ export async function loadBoundContent(input: { readonly packageDir: string; rea
     '',
   ].join('\n');
   const result = await loadConfigurationSources([{ file: 'config.yaml', text }], { resolver: createOpenApiAdapter().resolver, presetDirs });
-  if (result.ok) return { ok: true, bound };
+  const kitIssue = (issue: { file: string; path: string; message: string; line?: number; column?: number }): KitIssue => ({
+    file: issue.file,
+    path: issue.path,
+    message: plain(issue.message),
+    ...(issue.line === undefined ? {} : { line: issue.line }),
+    ...(issue.column === undefined ? {} : { column: issue.column }),
+  });
+  if (result.ok) {
+    // What an installation is only warned about (ADR 0085) the author is told as a finding: a
+    // requirement that never holds, an argument that is not sent. Warnings about the generated
+    // configuration are not the package's.
+    const own = result.warnings.filter((warning) => warning.file !== 'config.yaml').map(kitIssue);
+    return own.length === 0 ? { ok: true, bound } : { ok: false, issues: own };
+  }
   // One call of an operation the preset lacks is refused twice by the loader, once without the
   // slot; the line that names the slot is the one an author can act on.
   const slotted = new Set(result.issues.filter((issue) => issue.message.includes('which slot "')).map((issue) => `${issue.file} ${issue.path}`));
@@ -296,12 +309,6 @@ export async function loadBoundContent(input: { readonly packageDir: string; rea
     ok: false,
     issues: result.issues
       .filter((issue) => !(issue.message === 'names an operation that is not defined' && slotted.has(`${issue.file} ${issue.path}`)))
-      .map((issue) => ({
-        file: issue.file,
-        path: issue.path,
-        message: plain(issue.message),
-        ...(issue.line === undefined ? {} : { line: issue.line }),
-        ...(issue.column === undefined ? {} : { column: issue.column }),
-      })),
+      .map(kitIssue),
   };
 }

@@ -251,6 +251,23 @@ describe('EXT-5 mandate-kit check --with: a content package against the presets 
     expect(await check(await copyOfTemplate(), () => 0, { tracker: gitea })).toMatchObject({ code: 2, lines: ['--with is for a package of processes and reports only'] });
   });
 
+  it('EXT-5 PRC-2 what the loader only warns an installation about refuses the package: a requirement that never holds is the author\'s to fix', async () => {
+    const dir = await copyOfExample();
+    await edit(dir, 'processes.yaml', (text) => text.replace('equals: [{ from: deferred, count: true }, { value: 0 }]', 'equals: [{ from: deferred, items: id }, { value: 0 }]'));
+    const checked = await check(dir, () => 0, { tracker: preset('gitea-issues') });
+    expect(checked.code).toBe(1);
+    expect(bound(checked.lines)).toEqual([expect.stringMatching(/processes\.yaml processes\[0\]\.steps\[2\]\.require\[0\]\.require\[0\]\.equals\[0\]: is a list, which equals no value/)]);
+    expect(checked.lines.some((l) => l.startsWith('ok bound'))).toBe(false);
+  });
+
+  it('EXT-5 --with on a package that has no slot is a usage error, not a pass', async () => {
+    const dir = await copyOfExample();
+    await edit(dir, 'package.json', (text) => text.replace('    "processes": "processes.yaml",\n', '').replace('    "processes.yaml",\n', ''));
+    await edit(dir, 'reports.yaml', () => 'version: 1\nreports: []\n');
+    const checked = await check(dir, () => 0, { tracker: preset('gitea-issues') });
+    expect([checked.code, checked.lines.at(-1)]).toEqual([2, '@mandate-examples/issue-triage has no slot to bind']);
+  });
+
   it('EXT-5 two slots may bind the same preset: each gets a connection of its own', async () => {
     const dir = await copyOfExample();
     await edit(dir, 'reports.yaml', (text) => text.replaceAll('slot: tracker', 'slot: plan'));
@@ -290,5 +307,32 @@ describe('EXT-5 mandate-kit init --content', () => {
     expect(boundCheck.lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
     expect(boundCheck.code).toBe(0);
     expect(lines.at(-1)).toContain('mandate-kit check');
+  });
+});
+
+describe('EXT-5 a script that is the check itself', () => {
+  async function withTest(script: string) {
+    const root = await mkdtemp(join(tmpdir(), 'mandate-kit-script-'));
+    dirs.push(root);
+    const dir = join(root, 'issue-triage');
+    await cp(EXAMPLE_PACKAGE, dir, { recursive: true });
+    await edit(dir, 'package.json', (text) => text.replace('"test": "mandate-kit check ."', `"test": ${JSON.stringify(script)}`));
+    return check(dir);
+  }
+
+  it('EXT-5 is skipped only when the check is all it runs; chained with another command it is a finding, since skipping it would skip that command', async () => {
+    for (const alone of ['mandate-kit check .', 'npx mandate-kit check . --with tracker=../gitea-issues', '  mandate-kit check  ']) {
+      const checked = await withTest(alone);
+      expect(checked.lines, alone).toContain('skipped test: the script runs mandate-kit check');
+      expect([checked.code, checked.ran], alone).toEqual([0, []]);
+    }
+    for (const chained of ['mandate-kit check . && vitest run', 'vitest run && mandate-kit check .', 'mandate-kit check .; vitest run', 'mandate-kit check . | tee log', 'vitest run $(mandate-kit check .)']) {
+      const checked = await withTest(chained);
+      expect(checked.lines, chained).toContain('FAIL test: the script runs mandate-kit check beside other commands; this check cannot run it without starting itself, so those commands would not run: give them a script of their own');
+      expect([checked.code, checked.ran], chained).toEqual([1, []]);
+    }
+    // A script that only mentions the words runs.
+    const other = await withTest('vitest run # not mandate-kit checking');
+    expect(other.ran).toEqual(['test']);
   });
 });

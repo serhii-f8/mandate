@@ -33,7 +33,7 @@
 # Tests the committed HEAD (a fresh clone sees only commits). Both sandboxes are brought up and
 # seeded idempotently; what the script closes it opens again, also when it stops half-way.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
-# Runs in CI in the weekly job `trackers-weekly`; the OpenProject sandbox needs several minutes on
+# Runs in CI in the weekly job `release-weekly`; the OpenProject sandbox needs several minutes on
 # its first start.
 # Secrets: access tokens, the tracker tokens and session cookies travel through variables, stdin and
 # the environment of node only, never argv; they are never printed or written to a file.

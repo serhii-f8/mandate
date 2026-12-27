@@ -135,7 +135,7 @@ function holds(predicate: ProcessPredicate, ctx: ResolveContext): boolean {
   if (one.kind !== 'value') return false;
   if ('values' in predicate) return predicate.values.some((v) => v === one.value);
   // A list is not a value, and a list that was not read (skipped, or not a list read) holds nothing.
-  if (Array.isArray(one.value)) return false;
+  if (Array.isArray(one.value) || one.value === null || one.value === undefined) return false;
   const list = ctx.results.get(predicate.of.from);
   if (list?.kind !== 'list') return false;
   const among = resolveReference(predicate.of, ctx, 'require');

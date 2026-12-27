@@ -34,7 +34,7 @@ because a list is not a value; the author had tried it and could not tell.
 `in` takes either `values` (a list of literals, as before) or `of` (a field over the items of an
 earlier list read). `of` is checked like every reference: the step is before this one, it is a
 list read with declared paging, the field is one the read keeps. It holds when the left value,
-which is not a list, is strictly equal to one of the items; an empty list, a skipped step and a
+which is not a list and not `null`, is strictly equal to one of the items; an empty list, a skipped step and a
 read of a single record hold nothing.
 
 `equals` and `in` over a list reference (`items`, `targets`) keep loading and now warn that the

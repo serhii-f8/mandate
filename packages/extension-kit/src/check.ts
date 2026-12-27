@@ -168,6 +168,10 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
       content = resolved.preset.content;
     }
     report('load', issues);
+    if (!state.failed && content?.slots.length === 0 && deps.with !== undefined) {
+      out(`${name} has no slot to bind`);
+      return 2;
+    }
     if (!state.failed && content !== undefined && content.slots.length > 0) {
       if (deps.with === undefined) {
         out(`skipped bound: whether each call names an operation of its slot and fits its arguments; give ${content.slots.map((slot) => `--with ${slot}=<preset dir>`).join(' ')}`);
@@ -207,9 +211,15 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
   for (const script of SCRIPTS) {
     const command = scripts[script];
     if (typeof command !== 'string') continue;
-    if (/\bmandate-kit(\.cmd)?\s+check\b/.test(command)) {
+    if (/(^|[\s;&|(`])mandate-kit(\.cmd)?\s+check(\s|$)/.test(command.replace(/#.*$/, ''))) {
       // A package whose test is the check itself, as a package without code has: it would start this check again.
-      out(`skipped ${script}: the script runs mandate-kit check`);
+      if (/^\s*(npx\s+)?mandate-kit(\.cmd)?\s+check(\s+[^\s;&|<>()`$]+)*\s*$/.test(command)) {
+        out(`skipped ${script}: the script runs mandate-kit check`);
+      } else {
+        // Skipping it would skip what it runs beside the check, a contract test for one.
+        state.failed = true;
+        out(`FAIL ${script}: the script runs mandate-kit check beside other commands; this check cannot run it without starting itself, so those commands would not run: give them a script of their own`);
+      }
       continue;
     }
     if ((await deps.run(script)) === 0) out(`ok ${script}`);

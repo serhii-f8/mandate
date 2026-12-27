@@ -119,6 +119,9 @@ describe('PRC-2 requirements over references', () => {
     expect(among('one')).toBe('issues_still_open');
     expect(among('missing')).toBe('issues_still_open');
     expect(among('found', { from: 'found', items: 'title' })).toBe('issues_still_open');
+    // Nothing is not a member: a field that is null in a record does not make an input that is null one of them.
+    const holes = { found: { kind: 'list', items: [{ title: null }] } } satisfies Record<string, StepResult>;
+    expect(failedRequirement(req([{ in: { input: 'milestone' }, of: { from: 'found', items: 'title' } }]), ctx(holes, { milestone: null }))).toBe('issues_still_open');
     // Strict: the number 1 is not the text "1".
     expect(failedRequirement(req([{ in: { input: 'n' }, of: { from: 'found', items: 'id' } }]), ctx(lists, { n: 7 }))).toBe('issues_still_open');
   });
