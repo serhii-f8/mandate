@@ -82,7 +82,7 @@ const REPORT_VIEW_REASONS = {
   operation_not_granted: true,
 } as const satisfies Record<Extract<ReportViewCheck, { readonly effect: 'deny' }>['reason'], true>;
 // Carried as the prefix of a load issue's message; there is no union to check them against.
-const PACKAGE_CODES = ['preset_integrity_mismatch', 'preset_integrity_required'];
+const PACKAGE_CODES = ['preset_integrity_mismatch', 'preset_integrity_required', 'preset_sdk_incompatible'];
 
 const codes = DENIAL_PATHS.map((p) => p.code);
 /** The codes that have no entry under any of the requirements. */
@@ -132,8 +132,12 @@ describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16
     expect(missing(['RPT-2'], Object.keys(REPORT_VIEW_REASONS))).toEqual([]);
   });
 
-  it('SEC-11 EXT-2 EXT-3 both refusals of a package pin have an entry', () => {
-    expect(missing(['EXT-2', 'EXT-3'], PACKAGE_CODES)).toEqual([]);
+  it('SEC-11 EXT-1 EXT-2 EXT-3 the refusals of a package, its SDK range and its pin, have an entry', () => {
+    expect(missing(['EXT-1', 'EXT-2', 'EXT-3'], PACKAGE_CODES)).toEqual([]);
+  });
+
+  it('SEC-11 PRC-8 both refusals of the order of a run, a start and a rollback, have an entry', () => {
+    expect(missing(['PRC-8'], ['process_blocked', 'process_order'])).toEqual([]);
   });
 
   it('SEC-11 entry ids are unique', () => {

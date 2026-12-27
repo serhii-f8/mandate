@@ -31,14 +31,20 @@
     },
     "test:int": {
       "outputs": [],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "MANDATE_TEST_HOST_GATEWAY"
+      ]
     },
     "test:e2e": {
       "dependsOn": [
         "^build"
       ],
       "outputs": [],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "MANDATE_TEST_HOST_GATEWAY"
+      ]
     }
   }
 }

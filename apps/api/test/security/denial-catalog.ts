@@ -11,7 +11,7 @@ export interface DenialPath {
   readonly requirement:
     | 'MCP-3' | 'POL-1' | 'POL-2' | 'POL-3' | 'POL-4' | 'POL-5' | 'POL-6' | 'POL-7' | 'POL-8' | 'SEC-10'
     // Sections 5.13 to 5.16: processes, triggers, reports, extension packages.
-    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-2' | 'EXT-3';
+    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-1' | 'EXT-2' | 'EXT-3';
   readonly code: string;
   readonly surface: 'mcp' | 'page' | 'worker' | 'cli' | 'loader';
   readonly test: { readonly file: string; readonly title: string };
@@ -58,6 +58,7 @@ export const DENIAL_PATHS: readonly DenialPath[] = [
   { id: 'PRC-7/wait_timeout', requirement: 'PRC-7', code: 'wait_timeout', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'PRC-12 PRC-7 a condition that does not hold by the timeout stops the run wait_timeout; the last wait is no longer than the deadline allows' } },
   { id: 'TRG-2/unconfirmed_write', requirement: 'TRG-2', code: 'unconfirmed_write', surface: 'worker', test: { file: 'packages/upstream/src/process/advance-step.test.ts', title: 'TRG-2 PRC-6 a triggered run whose write needs no approval stops unconfirmed_write: nobody is there to confirm, and nothing executes' } },
   { id: 'PRC-8/process_blocked', requirement: 'PRC-8', code: 'process_blocked', surface: 'worker', test: { file: 'packages/testing/src/changeset-repository-contract.ts', title: 'PRC-8 a step does not start while an earlier step of its run is not completed: process_blocked, nothing written' } },
+  { id: 'PRC-8/process_order', requirement: 'PRC-8', code: 'process_order', surface: 'page', test: { file: 'packages/core/src/changeset/rollback.test.ts', title: 'PRC-8 a step whose later step holds writes is not_rollbackable process_order' } },
   { id: 'PRC-3/unknown_process', requirement: 'PRC-3', code: 'unknown_process', surface: 'mcp', test: { file: 'packages/config/src/process-grant.test.ts', title: 'an unknown process is unknown_process' } },
   { id: 'PRC-3/no_grant', requirement: 'PRC-3', code: 'no_grant', surface: 'mcp', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'SEC-11 a caller whose roles do not list the process gets tool not found, audited no_grant' } },
   { id: 'PRC-3/operation_not_granted', requirement: 'PRC-3', code: 'operation_not_granted', surface: 'mcp', test: { file: 'packages/config/src/process-grant.test.ts', title: 'PRC-3 denies a role that grants the process but not one of its operations as operation_not_granted, naming each missing operation once' } },
@@ -73,6 +74,7 @@ export const DENIAL_PATHS: readonly DenialPath[] = [
   { id: 'RPT-2/unknown_report', requirement: 'RPT-2', code: 'unknown_report', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 an unknown report is denied as unknown_report' } },
   { id: 'RPT-2/no_grant', requirement: 'RPT-2', code: 'no_grant', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that grants the operations but does not list the report is denied no_grant' } },
   { id: 'RPT-2/operation_not_granted', requirement: 'RPT-2', code: 'operation_not_granted', surface: 'mcp', test: { file: 'packages/config/src/reports.test.ts', title: 'RPT-2 SEC-1 a role that lists the report without a grant for a source operation is denied operation_not_granted, and the operation is named' } },
+  { id: 'EXT-1/preset_sdk_incompatible', requirement: 'EXT-1', code: 'preset_sdk_incompatible', surface: 'loader', test: { file: 'packages/config/src/presets.test.ts', title: 'CONN-8 NFR-18 a preset whose sdk range the platform does not satisfy is refused with preset_sdk_incompatible' } },
   { id: 'EXT-2/preset_integrity_mismatch', requirement: 'EXT-2', code: 'preset_integrity_mismatch', surface: 'loader', test: { file: 'apps/api/test/e2e/example-config.e2e.test.ts', title: 'EXT-2 one changed byte in the installed package is refused with preset_integrity_mismatch' } },
   { id: 'EXT-2/preset_integrity_required', requirement: 'EXT-2', code: 'preset_integrity_required', surface: 'loader', test: { file: 'packages/config/src/load.test.ts', title: 'EXT-2 EXT-3 with the key set an entry without integrity is refused preset_integrity_required; a pinned one loads' } },
 ];

@@ -32,7 +32,7 @@
 # The Gitea sandbox (port MANDATE_GITEA_PORT, default 4391) is brought up and seeded idempotently;
 # the seed resets issues 1-6 and 30 only, so the script restores what it changed itself.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
-# Not part of CI: it builds the images and needs the sandbox.
+# Runs in CI (job `acceptance`): it builds the images and brings the sandbox up itself.
 # Secrets: access tokens, the Gitea tokens and session cookies travel through variables, stdin and the
 # environment of node only, never argv; they are never printed or written to a file.
 # Needs: docker with compose v2, git, node, curl, and `pnpm install` in this checkout.
@@ -72,11 +72,14 @@ GTOKEN=''
 SEED_TOKEN=''
 
 cleanup() {
+  # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
+  if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color >"$MANDATE_ACCEPT_LOG_DIR/process.log" 2>&1) || true; fi
+  (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   # Whatever stopped the script, the sandbox gets its seeded labels back: the other acceptance
-  # scripts expect them. Best effort; without a token there is nothing to restore with.
+  # scripts expect them. After the stack is down, so a worker that is still executing cannot write
+  # after the restore. Best effort; without a token there is nothing to restore with.
   if [[ -n "$GTOKEN" ]]; then restore_labels >/dev/null 2>&1 || true; fi
   unset GTOKEN SEED_TOKEN
-  (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT

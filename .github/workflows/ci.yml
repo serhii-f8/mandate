@@ -76,6 +76,11 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/acceptance/${{ matrix.script }}.sh
+        env:
+          MANDATE_ACCEPT_LOG_DIR: ${{ runner.temp }}/acceptance-logs
+      # The script removes its stack on exit; this is what is left of a failure.
+      - if: failure()
+        run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
 
   restart:
     if: github.event_name != 'schedule'

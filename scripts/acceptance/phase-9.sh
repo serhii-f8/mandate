@@ -148,6 +148,8 @@ FAKE="http://127.0.0.1:${MANDATE_FAKE_MCP_PORT}"
 compose() { docker compose -p "$PROJECT" -f compose.yaml -f scripts/acceptance/phase-9.compose.yaml "$@"; }
 
 cleanup() {
+  # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
+  if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color >"$MANDATE_ACCEPT_LOG_DIR/phase-9.log" 2>&1) || true; fi
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$WORK"
 }

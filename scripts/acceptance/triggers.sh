@@ -21,7 +21,7 @@
 # acceptance. The Gitea sandbox (port MANDATE_GITEA_PORT, default 4391) is brought up and seeded
 # idempotently; the labels this script changes are restored on exit.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
-# Not part of CI: it builds the images, needs the sandbox and waits for schedule firings (about ten minutes).
+# Runs in CI (job `acceptance`): it builds the images, brings the sandbox up itself and waits for schedule firings (about ten minutes).
 # Secrets: access tokens, the Gitea tokens and session cookies travel through variables, stdin and the
 # environment of node only, never argv; they are never printed or written to a file.
 # Needs: docker with compose v2, git, node, curl, and `pnpm install` in this checkout.
@@ -65,6 +65,8 @@ compose() { docker compose -p "$PROJECT" -f compose.yaml -f scripts/acceptance/p
 cleanup() {
   # The labels the run changed go back whatever happened; no token is left behind in a file.
   [[ -n "${GTOKEN:-}" ]] && restore_labels >/dev/null 2>&1
+  # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
+  if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color >"$MANDATE_ACCEPT_LOG_DIR/triggers.log" 2>&1) || true; fi
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$WORK"
 }
