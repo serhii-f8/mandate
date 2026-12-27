@@ -32,6 +32,7 @@ MCP endpoint per single-tenant installation.
 | Rules for workflow code | [docs/conventions/temporal-workflows.md](docs/conventions/temporal-workflows.md) |
 | Rules for presets | [docs/conventions/presets.md](docs/conventions/presets.md) |
 | Declaring and running a process | [docs/guide/processes.md](docs/guide/processes.md) |
+| Declaring a report | [docs/guide/reports.md](docs/guide/reports.md) |
 | Operation names for tracker presets | [docs/conventions/tracker-profile.md](docs/conventions/tracker-profile.md) |
 | Every command | [docs/commands.md](docs/commands.md) |
 

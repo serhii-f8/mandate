@@ -43,6 +43,7 @@ production values see [Production hardening](production.md).
 | `files` | object | see below | Staging of files that operations take as arguments (since 1.4.0) |
 | `processes` | list | none | Declared processes (since 1.5.0) |
 | `process_runs` | object | see below | Settings of process runs (since 1.5.0) |
+| `reports` | list | none | Declared reports (since 1.5.0) |
 
 ### `version`
 
@@ -394,6 +395,7 @@ no scope value could match.
 | `notify.approval_requests` | list of notification IDs | `[]` | Told when an approval step of this role becomes current |
 | `notify.results` | list of notification IDs | `[]` | Told of results |
 | `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
+| `reports` | list of report IDs | none | Since 1.5.0. The reports the role may see; each must be defined. Seeing one also needs a grant on every operation its sources read |
 
 ```yaml
 roles:
@@ -645,6 +647,43 @@ At most one document may set it (since 1.5.0).
 | Key | Type | Default | Bounds / notes |
 | --- | --- | --- | --- |
 | `expire_after_hours` | integer | 168 | 1-8760. A run without progress for this long ends |
+
+### `reports`
+
+Declared reports (RPT-1, since 1.5.0), collected across documents. A report is a read-only view
+computed on request, as its viewer, from read operations. See [Reports](reports.md).
+
+| Key | Type | Default | Bounds / notes |
+| --- | --- | --- | --- |
+| `id` | operation ID | required | Unique; not the name of an operation, a process or a built-in tool |
+| `title` | string | required | 1-200 characters |
+| `description` | string | none | Up to 2000 characters |
+| `input_schema` | JSON Schema object | required | `type: object` at its root |
+| `sources` | list | required | 1-5 |
+| `sources[].id` | ID | required | Unique in the report |
+| `sources[].call` | operation ID | required | An enabled read operation (HTTP or code binding) |
+| `sources[].args` | mapping | `{}` | Literals and `{ input: <name> }`; the name is a required property of `input_schema` |
+| `sources[].max_records` | integer | 5000 | 1-5000. A source with more keeps the first and marks the report incomplete |
+| `blocks` | list | required | 1-12; each a mapping with one key: `stat`, `bars` or `table` |
+| `blocks[].<kind>.title` | string | required | 1-200 characters |
+| `blocks[].<kind>.source` | ID | required | A source of the report |
+| `blocks[].<kind>.where` | list | `[]` | Up to 20 of `present`, `absent`, `equals`, `in` over `{ record: <field> }` and `{ input: <name> }`; all must hold |
+| `blocks[].stat.count` | `true` | | The number of records. Either `count` or `sum` |
+| `blocks[].stat.sum` | field name | | The sum of a numeric field |
+| `blocks[].bars.count_by` | field name | required | Records per value; at most 50 bars |
+| `blocks[].table.columns` | list of field names | required | 1-20; at most 500 rows are shown |
+
+```yaml
+reports:
+  - id: issues.overview
+    title: Issues of a repository
+    input_schema: { type: object, required: [repo], properties: { repo: { type: string } } }
+    sources:
+      - { id: issues, call: issues.search, args: { repo: { input: repo }, fields: [number, state] }, max_records: 2000 }
+    blocks:
+      - stat: { title: Open, source: issues, count: true, where: [{ equals: [{ record: state }, { value: open }] }] }
+      - bars: { title: By state, source: issues, count_by: state }
+```
 
 ## Environment variables
 

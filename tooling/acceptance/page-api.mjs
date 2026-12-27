@@ -11,6 +11,8 @@
 //   page-api.mjs <api-base-url> test <connection-id>      → {"status":200,"body":<CONN-7 report>}
 //   page-api.mjs <api-base-url> approvals [after] | changeset <id> | items <id> [after]
 //   page-api.mjs <api-base-url> process-run <id>          → {"status":<n>,"body":<the run's page view>} (UI-8)
+//   page-api.mjs <api-base-url> reports                   → {"status":<n>,"body":{"reports":[…]}} (UI-9)
+//   page-api.mjs <api-base-url> report-result <id> <json> → {"status":<n>,"body":<the computed report or the refusal>} (UI-9, RPT-5)
 //   page-api.mjs <api-base-url> decide <id> <approve|reject|return> <hash> <count> [comment] | start <id>
 //                                                         → {"status":<n>,"body":<json>} (APR-7)
 //   page-api.mjs <api-base-url> rollback <id> <hash>      → {"status":<n>,"body":<json>} (EXE-8, UI-4; needs a fresh login)
@@ -25,7 +27,7 @@ import { writeFile } from 'node:fs/promises';
 const [base, command, ...args] = process.argv.slice(2);
 const cookie = process.env.MANDATE_PAGE_COOKIE;
 const USAGE =
-  'usage: page-api.mjs <api-base-url> session | put-credential <ref> | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
+  'usage: page-api.mjs <api-base-url> session | put-credential <ref> | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | reports | report-result <id> <input-json> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
 // Required and optional argument counts per subcommand.
 const ARITY = {
   session: [0, 0],
@@ -34,6 +36,8 @@ const ARITY = {
   approvals: [0, 1],
   changeset: [1, 1],
   'process-run': [1, 1],
+  reports: [0, 0],
+  'report-result': [2, 2],
   items: [1, 2],
   decide: [4, 5],
   start: [1, 1],
@@ -105,6 +109,19 @@ if (command === 'put-credential') {
   await printResponse(await fetch(new URL(`/api/v1/changesets/${id}`, api), { headers: { cookie } }));
 } else if (command === 'process-run') {
   await printResponse(await fetch(new URL(`/api/v1/process-runs/${id}`, api), { headers: { cookie } }));
+} else if (command === 'reports') {
+  await printResponse(await fetch(new URL('/api/v1/reports', api), { headers: { cookie } }));
+} else if (command === 'report-result') {
+  let input;
+  try {
+    input = JSON.parse(args[1]);
+  } catch {
+    console.error('page-api.mjs: the report input is not JSON');
+    process.exit(2);
+  }
+  await printResponse(
+    await fetch(new URL(`/api/v1/reports/${id}/result`, api), { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ input }) }),
+  );
 } else if (command === 'items') {
   await printResponse(await fetch(new URL(cursor(`/api/v1/changesets/${id}/items`, args[1]), api), { headers: { cookie } }));
 } else if (command === 'decide') {
