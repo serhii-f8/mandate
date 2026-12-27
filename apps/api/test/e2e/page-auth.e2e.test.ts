@@ -154,6 +154,8 @@ describe('AUTH-5 pages log in through the identity provider', () => {
       fresh: true,
       expiresAt: expect.any(String) as unknown,
       viewAudit: false,
+      // UI-10: no role of carol lists a process, and she may not view the audit log.
+      processes: false,
     });
     secrets.add(String(body.csrfToken));
 
