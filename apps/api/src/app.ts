@@ -44,6 +44,7 @@ import { createLogger, PinoNestLogger } from './logger.js';
 import { ApprovalService } from './approvals/approval-service.js';
 import { AuditController } from './audit/audit.controller.js';
 import { ProcessPagesController } from './processes/process-pages.controller.js';
+import { ReportPagesController } from './reports/report-pages.controller.js';
 import { ApprovalsController } from './approvals/approvals.controller.js';
 import { ChangeSetPagesController } from './approvals/changeset-pages.controller.js';
 import { ChangeSetActionsController } from './changesets/changeset-actions.controller.js';
@@ -264,7 +265,7 @@ class AppModule {
     const pageChecks: PageChecks = { publicOrigin: env.publicUrl.origin, freshAuthSeconds: env.freshAuthSeconds };
     return {
       module: AppModule,
-      controllers: [McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController],
+      controllers: [ReportPagesController, McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController],
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: LOGGER, useValue: logger },

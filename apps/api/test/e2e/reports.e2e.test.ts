@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer } from '@mandate/testing';
+import { pageLogin, startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer, type TestLoginUser } from '@mandate/testing';
 import { auditRows, connectClient, startApi, startDatabase, tokenFor, vaultOf, type RunningApi } from './helpers.js';
 
 const CONFIG = fileURLToPath(new URL('./fixtures/report-config', import.meta.url));
@@ -179,3 +179,127 @@ describe('RPT-6 a report as a tool', () => {
     expect(JSON.stringify(result)).not.toContain('zz-upstream-text');
   });
 });
+
+describe('UI-9 report pages', () => {
+  interface Session {
+    cookie: string;
+    csrfToken: string;
+  }
+  async function login(user: TestLoginUser): Promise<Session> {
+    issuer.setLoginUser(user);
+    const { cookie, csrfToken } = await pageLogin(api.url, user.username ?? user.sub, 'unused');
+    return { cookie, csrfToken };
+  }
+  async function get(path: string, session?: Session): Promise<{ status: number; body: unknown; cache: string | null }> {
+    const response = await fetch(`${api.url}${path}`, { headers: session === undefined ? {} : { cookie: session.cookie } });
+    const text = await response.text();
+    return { status: response.status, body: text === '' ? undefined : (JSON.parse(text) as unknown), cache: response.headers.get('cache-control') };
+  }
+  async function compute(session: Session, id: string, body: unknown, headers: Record<string, string | undefined> = {}): Promise<{ status: number; body: Record<string, unknown>; correlationId: string; retryAfter: string | null }> {
+    const all: Record<string, string | undefined> = { cookie: session.cookie, origin: api.url, 'x-csrf-token': session.csrfToken, 'content-type': 'application/json', ...headers };
+    const response = await fetch(`${api.url}/api/v1/reports/${id}/result`, {
+      method: 'POST',
+      headers: Object.fromEntries(Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown>, correlationId: response.headers.get('x-correlation-id') ?? '', retryAfter: response.headers.get('retry-after') };
+  }
+  const ALICE: TestLoginUser = { sub: 'alice-id', username: 'alice', groups: ['content'] };
+
+  it('UI-9 RPT-2 the list shows a viewer the reports a role of theirs lists, with the input schema; no session is 401', async () => {
+    const mine = await get('/api/v1/reports', await login(ALICE));
+    expect(mine.status).toBe(200);
+    expect(mine.cache).toBe('no-store');
+    expect(mine.body).toEqual({
+      reports: [
+        {
+          id: REPORT,
+          title: 'Brand overview',
+          description: 'The products of a brand by status.',
+          inputSchema: { type: 'object', additionalProperties: false, required: ['brand'], properties: { brand: { type: 'string', maxLength: 50 } } },
+        },
+      ],
+    });
+    expect((await get('/api/v1/reports', await login({ sub: 'dev-id', username: 'dev', groups: ['developers'] }))).body).toEqual({ reports: [] });
+    expect((await get('/api/v1/reports')).status).toBe(401);
+  });
+
+  it('UI-9 SEC-1 one report is described to a viewer who is listed it; an unlisted viewer, an unknown and a malformed ID get the same 404', async () => {
+    const session = await login(ALICE);
+    expect(await get(`/api/v1/reports/${REPORT}`, session)).toMatchObject({ status: 200, body: { id: REPORT, title: 'Brand overview' } });
+    const outsider = await login({ sub: 'dev-id', username: 'dev', groups: ['developers'] });
+    const answers = [await get(`/api/v1/reports/${REPORT}`, outsider), await get('/api/v1/reports/catalog.nothing', session), await get(`/api/v1/reports/${encodeURIComponent('a b\u0000')}`, session), await get(`/api/v1/reports/${'x'.repeat(300)}`, session)];
+    expect(answers.map((a) => [a.status, a.body])).toEqual(Array.from({ length: 4 }, () => [404, { error: 'not_found' }]));
+    expect((await compute(outsider, REPORT, { input: { brand: 'acme' } })).status).toBe(404);
+  });
+
+  it('UI-9 RPT-6 the page answers the report the tool answers, and audits it the same way', async () => {
+    const session = await login(ALICE);
+    const tool = (await call(alice, REPORT, { brand: 'acme' })).result.structuredContent as { report: unknown };
+    const page = await compute(session, REPORT, { input: { brand: 'acme' } });
+    expect(page.status).toBe(200);
+    expect(page.body).toEqual({ report: tool.report });
+    const rows = await auditRows(databaseUrl, 'correlation_id = $1', [page.correlationId]);
+    expect(rows.map((r) => [r.action, r.subject, r.outcome, r.actor])).toEqual([
+      ['policy.decision', REPORT, 'ok', 'alice-id'],
+      ['policy.decision', 'shop.search_products', 'ok', 'alice-id'],
+      ['report.viewed', REPORT, 'ok', 'alice-id'],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(MARKER);
+    expect(JSON.stringify(rows)).not.toContain('acme');
+  });
+
+  it('SEC-8 computing a report without the CSRF token or from another origin is 403 csrf and reads nothing', async () => {
+    const session = await login(ALICE);
+    searches.length = 0;
+    expect(await compute(session, REPORT, { input: { brand: 'acme' } }, { 'x-csrf-token': undefined })).toMatchObject({ status: 403, body: { error: 'csrf' } });
+    expect(await compute(session, REPORT, { input: { brand: 'acme' } }, { origin: 'http://evil.example' })).toMatchObject({ status: 403, body: { error: 'csrf' } });
+    expect(searches).toEqual([]);
+  });
+
+  it.each([
+    ['a body that is not an object', [1], 'invalid_body'],
+    ['no input', {}, 'invalid_body'],
+    ['an input that is not an object', { input: [1] }, 'invalid_body'],
+    ['an input the report schema refuses', { input: { brand: 5 } }, 'invalid_input'],
+    ['an input with a property the report does not have', { input: { brand: 'acme', extra: 1 } }, 'invalid_input'],
+  ])('UI-9 %s is 400 and reads nothing', async (_name, body, error) => {
+    const session = await login(ALICE);
+    searches.length = 0;
+    expect(await compute(session, REPORT, body)).toMatchObject({ status: 400, body: { error } });
+    expect(searches).toEqual([]);
+  });
+
+  it('RPT-5 SEC-1 a denied source is 403 policy_denied with nothing partial; a role without the grant is denied before anything is read', async () => {
+    const session = await login(ALICE);
+    searches.length = 0;
+    expect(await compute(session, REPORT, { input: { brand: 'initech' } })).toMatchObject({ status: 403, body: { error: 'policy_denied', source: 'products', detail: 'out_of_scope' } });
+    const olgaSession = await login({ sub: 'olga-id', username: 'olga', groups: ['onlookers'] });
+    const denied = await compute(olgaSession, REPORT, { input: { brand: 'acme' } });
+    expect(denied).toMatchObject({ status: 403, body: { error: 'policy_denied' } });
+    expect(denied.body).not.toHaveProperty('report');
+    expect(searches).toEqual([]);
+    const rows = await auditRows(databaseUrl, 'correlation_id = $1', [denied.correlationId]);
+    expect(rows.map((r) => [r.action, r.subject, r.outcome])).toEqual([['policy.decision', REPORT, 'denied']]);
+  });
+
+  it('RPT-5 SEC-3 a failed read is 502 read_failed with a code and none of the upstream text', async () => {
+    const answer = await compute(await login(ALICE), REPORT, { input: { brand: 'globex' } });
+    expect(answer).toMatchObject({ status: 502, body: { error: 'read_failed', source: 'products' } });
+    expect(JSON.stringify(answer.body)).not.toContain('zz-upstream-text');
+  });
+
+  it('POL-4 over calls_per_minute the page answers 429 with retry-after and reads nothing more', async () => {
+    const session = await login({ sub: 'busy-id', username: 'busy', groups: ['content'] });
+    let limited: Awaited<ReturnType<typeof compute>> | undefined;
+    // The role allows 30 calls a minute; each view of the report is one call of its source.
+    for (let i = 0; i < 31 && limited === undefined; i++) {
+      const answer = await compute(session, REPORT, { input: { brand: 'acme' } });
+      if (answer.status !== 200) limited = answer;
+    }
+    expect(limited).toMatchObject({ status: 429, body: { error: 'rate_limited' } });
+    expect(Number(limited?.retryAfter)).toBeGreaterThan(0);
+    expect(Number(limited?.retryAfter)).toBeLessThanOrEqual(60);
+  });
+});
+
