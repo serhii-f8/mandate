@@ -12,13 +12,19 @@
 #   write-submitted     the write step is a change-set of the service account, submitted for approval
 #                       and shown to the approver, not to those who merely see the run;
 #                       nothing is written to Gitea before the approval (TRG-2, PRC-6);
+#   unattended-stopped  a second process, started by its own trigger as an account whose role asks for no
+#                       approval, stops `unconfirmed_write` with its change-set prepared and Gitea
+#                       unchanged; the webhook of the account's role is told once, with the process,
+#                       the code and the address of the run's page, and nothing of the input (NTF-1, TRG-2);
+#   runs-listed         alice finds both triggered runs with `list_process_runs` and on the list of the
+#                       pages, narrowed by status; bob finds none and has no such tool (UI-11, PRC-13);
 #   firing-skipped      a firing while the run still runs starts no second run and is audited (TRG-3);
 #   run-completed       dave approves; the change-set executes, the run completes, Gitea has the labels;
 #   next-firing-guarded the next firing starts a new run, which its guard stops (TRG-3, PRC-7);
 #   trigger-removed     the trigger is taken out of the configuration and applied: the worker deletes
 #                       the schedule and nothing fires any more (TRG-3, CFG-2).
 # Tests the committed HEAD (a fresh clone sees only commits), with the Compose override of the process
-# acceptance. The Gitea sandbox (port MANDATE_GITEA_PORT, default 4391) is brought up and seeded
+# acceptance and a webhook target of its own (triggers.compose.yaml). The Gitea sandbox (port MANDATE_GITEA_PORT, default 4391) is brought up and seeded
 # idempotently; the labels this script changes are restored on exit.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
 # Runs in CI (job `acceptance`): it builds the images, brings the sandbox up itself and waits for schedule firings (about ten minutes).
@@ -60,7 +66,7 @@ GITEA="http://127.0.0.1:${MANDATE_GITEA_PORT:-4391}"
 MCP="http://127.0.0.1:${MANDATE_API_PORT}/mcp"
 API="$MANDATE_PUBLIC_URL"
 
-compose() { docker compose -p "$PROJECT" -f compose.yaml -f scripts/acceptance/process.compose.yaml "$@"; }
+compose() { docker compose -p "$PROJECT" -f compose.yaml -f scripts/acceptance/process.compose.yaml -f scripts/acceptance/triggers.compose.yaml "$@"; }
 
 cleanup() {
   # The labels the run changed go back whatever happened; no token is left behind in a file.
@@ -159,6 +165,12 @@ DEFERRED='{"3":["bug","wontfix"],"8":["bug","wontfix"],"13":["bug","wontfix"],"1
 PROCESS=triage.nightly
 TRIGGER=nightly-triage
 BOT=service:triage-bot
+# The second process: its account's role asks for no approval, so its write is nobody's to confirm.
+UPROCESS=triage.unattended
+UTRIGGER=unattended-triage
+UTITLE='Mark untriaged issues unattended'
+# A value of the trigger's input that must reach no channel (NTF-2, SEC-3).
+MARKER="input-marker-$$-not-for-any-channel"
 
 echo "# Waits and triggers acceptance of ${SHA:0:12} (project $PROJECT, api port $MANDATE_API_PORT)"
 
@@ -173,6 +185,37 @@ mkdir -p "$MANDATE_ACCEPT_CONFIG_DIR"
 cp deploy/config/*.yaml "$MANDATE_ACCEPT_CONFIG_DIR/"
 sed "s|cron: '0 2 \* \* \*', timezone: Europe/Berlin|cron: '* * * * *', timezone: Europe/Berlin|" examples/processes/nightly-triage.yaml >"$MANDATE_ACCEPT_CONFIG_DIR/processes.yaml"
 grep -q "cron: '\* \* \* \* \*'" "$MANDATE_ACCEPT_CONFIG_DIR/processes.yaml" || { fail configuration "the example's schedule was not found to replace"; result; }
+cat >"$MANDATE_ACCEPT_CONFIG_DIR/unattended.yaml" <<YAML
+version: 1
+processes:
+  - id: $UPROCESS
+    title: $UTITLE
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [scope, note]
+      properties:
+        scope: { type: string, minLength: 1, maxLength: 200 }
+        note: { type: string, maxLength: 200 }
+    triggers:
+      - id: $UTRIGGER
+        schedule: { cron: '* * * * *', timezone: Europe/Berlin }
+        as: unattended-bot
+        input: { scope: acme/website, note: $MARKER }
+    steps:
+      # As in the example: the credentials are entered while the run waits.
+      - id: settle
+        wait: { seconds: 60 }
+      - id: untriaged
+        call: issues.search
+        args: { scope: { input: scope }, labels: [triage], open: true, fields: [id] }
+      - id: mark
+        call: issues.set_labels
+        submit: auto
+        args: { scope: { input: scope }, ids: { from: untriaged, items: id }, changes: { labels: [bug, wontfix] } }
+notifications:
+  - { id: ops-hook, kind: webhook, url_credential_ref: ops-hook-url, allowed_hosts: [webhook-listener], allow_private_network: true }
+YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/gitea.yaml" <<'YAML'
 version: 1
 presets:
@@ -190,6 +233,7 @@ cat >"$MANDATE_ACCEPT_CONFIG_DIR/roles.yaml" <<'YAML'
 version: 1
 service_accounts:
   - { client_id: triage-bot, role: issue_manager }
+  - { client_id: unattended-bot, role: unattended_bot }
 roles:
   - id: issue_manager
     grants:
@@ -197,13 +241,21 @@ roles:
       - { operation: issues.get_many, id: website-get, scope: { scope: [acme/website] } }
       - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
-    processes: [triage.nightly]
+    processes: [triage.nightly, triage.unattended]
+  # No approval is asked of this account, and its role's channel hears how its runs end.
+  - id: unattended_bot
+    grants:
+      - { operation: issues.search, id: bot-issues, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, id: bot-labels, scope: { scope: [acme/website] } }
+    approval: { required: never }
+    processes: [triage.unattended]
+    notify: { results: [ops-hook] }
   - id: content_lead
     grants: []
   - id: support_agent
     grants:
       - { operation: support.lookup_order }
-  - { id: gitea_admin, grants: [], manage_credentials: [gitea-integration] }
+  - { id: gitea_admin, grants: [], manage_credentials: [gitea-integration, ops-hook-url] }
 role_mapping:
   - { group: content, roles: [issue_manager] }
   - { group: content-leads, roles: [content_lead] }
@@ -260,10 +312,12 @@ diagnose() { compose logs --no-color worker api | grep -iE 'trigger|schedule|pro
 carol="$(page_login carol /app/credentials 2>&1)" || { fail gitea-credential "page login: $carol"; result; }
 put="$(page_api "$carol" put-credential gitea-integration <<<"$GTOKEN" 2>&1 || true)"
 conn_test="$(page_api "$carol" test gitea 2>&1 || true)"
-if [[ "$put" == '{"status":204}' && "$(json "$conn_test" '.body.ok')" == true ]]; then
-  pass gitea-credential "carol: put-credential gitea-integration → $put; test gitea → $(json "$conn_test" '.body')"
+# The webhook's address is a credential too: entered on the page, never in the configuration (CFG-5).
+hook="$(page_api "$carol" put-credential ops-hook-url url <<<'http://webhook-listener:8080/hook' 2>&1 || true)"
+if [[ "$put" == '{"status":204}' && "$hook" == '{"status":204}' && "$(json "$conn_test" '.body.ok')" == true ]]; then
+  pass gitea-credential "carol: put-credential gitea-integration → $put; test gitea → $(json "$conn_test" '.body'); put-credential ops-hook-url → $hook"
 else
-  fail gitea-credential "put-credential: $put; test: ${conn_test:0:800}"; result
+  fail gitea-credential "put-credential: $put; test: ${conn_test:0:800}; webhook address: $hook"; result
 fi
 
 # ---- trigger-fired (TRG-2, TRG-3) ------------------------------------------------------------------
@@ -324,6 +378,64 @@ else
   fail write-submitted "change-set '$cs' status '${POLL_STATUS:-}' items '$targets' hash '$hash' requester '$requester' shown to alice: '$alice_cs'; run: ${RUN:0:500}; Gitea $(gitea_labels "$ISSUES")"; diagnose; result
 fi
 
+# ---- unattended-stopped (NTF-1, TRG-2) -------------------------------------------------------------
+# What the listener was sent so far, as a JSON list of bodies; [] when it cannot be read.
+hook_messages() { compose exec -T webhook-listener node -e "fetch('http://127.0.0.1:8080/messages').then((r) => r.text()).then((t) => console.log(t), () => console.log('[]'))" 2>/dev/null || echo '[]'; }
+# How many of the bodies name $1.
+hook_count() { node -e 'const m=JSON.parse(process.argv[1]);console.log(m.filter((b)=>b.includes(process.argv[2])).length)' "$(hook_messages)" "$1" 2>/dev/null || echo 0; }
+urun=""
+if poll_sql "select id from process_run where trigger = '$UTRIGGER' and status <> 'running' order by created_at limit 1" 300 '^[0-9a-f-]{36}$'; then urun="$SQL_VALUE"; fi
+urow="$(psql_q "select status || '|' || coalesce(stop_code,'') || '|' || (starter->>'subject') from process_run where id = '${urun:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
+ustep="$(psql_q "select status || '|' || coalesce(code,'') from process_run_step where run_id = '${urun:-00000000-0000-0000-0000-000000000000}' and step_id = 'mark'" 2>/dev/null || true)"
+# The step's change-set: the one that names the run.
+ucs_status="$(psql_q "select string_agg(status, ',') from change_set where process_run_id = '${urun:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
+ulink="$API/app/processes/$urun"
+deadline=$((SECONDS + 90))
+until [[ "$(hook_count "$ulink")" != 0 ]] || ((SECONDS >= deadline)); do sleep 3; done
+# The dispatcher looks every five seconds: four more looks must add nothing.
+sleep 20
+told="$(hook_count "$ulink")"
+message="$(node -e 'const m=JSON.parse(process.argv[1]).find((b)=>b.includes(process.argv[2]));console.log(m===undefined?"":(JSON.parse(m).text??""))' "$(hook_messages)" "$ulink" 2>/dev/null || true)"
+leaked="$(hook_count "$MARKER")"
+outbox="$(psql_q "select string_agg(kind || ':' || state, ',') from notification_outbox where process_run_id = '${urun:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
+notified="$(psql_q "select details->>'notified' from audit_event where action = 'process.ended' and details->>'run_id' = '$urun'" 2>/dev/null || true)"
+if [[ "$urow" == "stopped|unconfirmed_write|service:unattended-bot" && "$ustep" == "stopped|no_approval_required" && "$ucs_status" == prepared &&
+  "$told" == 1 && "$message" == *"$UTITLE"* && "$message" == *unconfirmed_write* && "$message" == *"at step mark"* && "$leaked" == 0 &&
+  "$outbox" == "run_stopped:sent" && "$notified" == 1 && "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
+  pass unattended-stopped "run $urun of $UPROCESS: $urow, step mark $ustep (change-set $ucs_status); the webhook was told once: \"$message\"; no message holds the input's marker; outbox $outbox; process.ended notified $notified; Gitea unchanged"
+else
+  fail unattended-stopped "run '$urun': '$urow'; step mark: '$ustep' (change-set '$ucs_status'); messages naming the run: $told; message: '${message:0:300}'; messages holding the marker: $leaked; outbox: '$outbox'; notified: '$notified'; Gitea $(gitea_labels "$ISSUES")"; diagnose
+fi
+
+# ---- runs-listed (UI-11, PRC-13) -------------------------------------------------------------------
+# ids of the runs an answer lists, sorted, space-separated; $2 is the path to the list.
+ids_of() { node -e "try{console.log((JSON.parse(process.argv[1])$2??[]).map((r)=>r.run_id??r.id).sort().join(' '))}catch{console.log('?')}" "$1"; }
+both="$(printf '%s\n' "$run" "$urun" | sort | tr '\n' ' ' | sed 's/ $//')"
+alice_tool="$(user_mcp alice list_process_runs '{"limit":50}')"
+alice_stopped="$(user_mcp alice list_process_runs '{"status":"stopped"}')"
+bob_tool="$(user_mcp bob list_process_runs '{}')"
+bob_tools="$(user_client bob --list)"
+alice_list="$(page_api "$alice_page" process-runs 2>&1 || true)"
+alice_list_stopped="$(page_api "$alice_page" process-runs status=stopped 2>&1 || true)"
+alice_bad="$(page_api "$alice_page" process-runs status=bogus 2>&1 || true)"
+alice_startable="$(page_api "$alice_page" processes 2>&1 || true)"
+bob_list="$(page_api "$bob_page" process-runs 2>&1 || true)"
+urow_tool="$(node -e 'try{const r=JSON.parse(process.argv[1]).structuredContent.runs.find((x)=>x.run_id===process.argv[2]);console.log([r.status,r.stop_code,r.trigger,r.mine,r.pageUrl].join("|"))}catch{console.log("")}' "$alice_tool" "$urun")"
+# Every run alice is shown is one a trigger started for a process her role lists; the two are among them.
+has_both() { [[ " $1 " == *" $run "* && " $1 " == *" $urun "* ]]; }
+if has_both "$(ids_of "$alice_tool" '.structuredContent.runs')" && has_both "$(ids_of "$alice_list" '.body.runs')" &&
+  [[ "$urow_tool" == "stopped|unconfirmed_write|$UTRIGGER|false|$ulink" &&
+  " $(ids_of "$alice_stopped" '.structuredContent.runs') " == *" $urun "* && " $(ids_of "$alice_stopped" '.structuredContent.runs') " != *" $run "* &&
+  " $(ids_of "$alice_list_stopped" '.body.runs') " == *" $urun "* && " $(ids_of "$alice_list_stopped" '.body.runs') " != *" $run "* &&
+  "$(json "$alice_list" '.status')" == 200 && "$(json "$alice_bad" '.status')" == 400 &&
+  "$(json "$alice_startable" '.body.processes.map((p)=>p.id).sort().join(",")')" == "$PROCESS,$UPROCESS" &&
+  -z "$(json "$bob_tool" '.structuredContent')" && "$bob_tools" != *list_process_runs* && "$bob_tools" == *lookup_order* &&
+  "$(json "$bob_list" '.status')" == 200 && "$(json "$bob_list" '.body.runs.length')" == 0 ]]; then
+  pass runs-listed "alice: list_process_runs and the page list both hold the runs $both; the unattended one reads $urow_tool; status=stopped holds it and not the running one; status=bogus → 400; she can start $PROCESS and $UPROCESS. bob: no such tool, the page lists no run"
+else
+  fail runs-listed "alice tool: ${alice_tool:0:500}; stopped: ${alice_stopped:0:300}; page: ${alice_list:0:500}; page stopped: ${alice_list_stopped:0:300}; bad: ${alice_bad:0:120}; startable: ${alice_startable:0:300}; bob tool: ${bob_tool:0:200}; bob page: ${bob_list:0:200}"
+fi
+
 # ---- firing-skipped (TRG-3) ------------------------------------------------------------------------
 poll_sql "select count(*) from audit_event where action = 'trigger.skipped' and subject = '$TRIGGER' and details->>'reason' = 'previous_run_running'" 150 '^[1-9][0-9]*$' || true
 skipped="$SQL_VALUE"
@@ -364,21 +476,23 @@ else
 fi
 
 # ---- trigger-removed (TRG-3, CFG-2) ----------------------------------------------------------------
-# The example without its `triggers` block, applied as a new revision.
+# Both processes without their `triggers` blocks, applied as one new revision.
 node -e '
   const fs = require("fs");
-  const lines = fs.readFileSync(process.argv[1], "utf8").split("\n");
-  const from = lines.findIndex((l) => l === "    triggers:");
-  const to = lines.findIndex((l) => l === "    steps:");
-  if (from < 0 || to < from) process.exit(1);
-  lines.splice(from, to - from);
-  fs.writeFileSync(process.argv[1], lines.join("\n"));
-' "$MANDATE_ACCEPT_CONFIG_DIR/processes.yaml" || { fail trigger-removed "could not take the trigger out of the generated configuration"; result; }
+  for (const file of process.argv.slice(1)) {
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    const from = lines.findIndex((l) => l === "    triggers:");
+    const to = lines.findIndex((l) => l === "    steps:");
+    if (from < 0 || to < from) process.exit(1);
+    lines.splice(from, to - from);
+    fs.writeFileSync(file, lines.join("\n"));
+  }
+' "$MANDATE_ACCEPT_CONFIG_DIR/processes.yaml" "$MANDATE_ACCEPT_CONFIG_DIR/unattended.yaml" || { fail trigger-removed "could not take the triggers out of the generated configuration"; result; }
 apply="$(compose exec -T api node dist/cli.js config apply /etc/mandate/config --actor acceptance 2>&1 || true)"
 deleted=""
 deadline=$((SECONDS + 150))
 while :; do
-  deleted="$(compose logs --no-color worker 2>/dev/null | grep -c '"deleted":1.*trigger schedules changed' || true)"
+  deleted="$(compose logs --no-color worker 2>/dev/null | grep -c '"deleted":2.*trigger schedules changed' || true)"
   [[ "$deleted" =~ ^[1-9] ]] && break
   ((SECONDS >= deadline)) && break
   sleep 3
@@ -388,7 +502,7 @@ before="$(psql_q "select count(*) from audit_event where action like 'trigger.%'
 sleep 130
 after="$(psql_q "select count(*) from audit_event where action like 'trigger.%'")"
 if [[ "$deleted" =~ ^[1-9] && "$before" == "$after" && "$before" =~ ^[1-9][0-9]*$ ]]; then
-  pass trigger-removed "config apply ($(tr '\n' '|' <<<"${apply:0:200}")); the worker deleted the schedule; trigger rows before and after 130 s: $before = $after"
+  pass trigger-removed "config apply ($(tr '\n' '|' <<<"${apply:0:200}")); the worker deleted both schedules; trigger rows before and after 130 s: $before = $after"
 else
   fail trigger-removed "config apply: ${apply:0:400}; worker log lines for the deletion: '$deleted'; trigger rows $before → $after"; diagnose
 fi

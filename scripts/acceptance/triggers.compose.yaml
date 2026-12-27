@@ -1,0 +1,15 @@
+# Compose override of the triggers acceptance (scripts/acceptance/triggers.sh), on top of
+# process.compose.yaml: a webhook target on the stack's own network, which the worker reaches as
+# `webhook-listener` (NTF-1). It keeps what it is sent in memory; the script reads it with
+# `compose exec`. No port is published.
+services:
+  webhook-listener:
+    image: node:22-bookworm-slim
+    command: ['node', '/listener.mjs', '8080']
+    volumes:
+      - ./tooling/acceptance/webhook-listener.mjs:/listener.mjs:ro
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
