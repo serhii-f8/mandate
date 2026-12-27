@@ -108,8 +108,8 @@ describe('PRC-5 the operation key paging', () => {
 });
 
 describe('NFR-18 versions of the additive keys', () => {
-  it('the configuration schema and the connector SDK are 1.5.0', () => {
-    expect(CONFIG_SCHEMA_VERSION).toBe('1.5.0');
+  it('the configuration schema is 1.6.0 (triggers on a presets entry, EXT-7) and the connector SDK 1.5.0', () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe('1.6.0');
     expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
   });
 });

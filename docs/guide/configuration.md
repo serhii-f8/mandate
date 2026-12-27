@@ -465,6 +465,7 @@ See [Service accounts](service-accounts.md).
 | `integrity` | string | none | Since 1.5.0. `sha256-` and 44 base64 characters: the content hash of the installed package. A package whose content gives another hash is refused with `preset_integrity_mismatch`. Required when `presets_require_integrity` is `true` |
 | `bind` | map of slot to connection ID | none | Since 1.5.0. For a package that carries processes or reports: the connection each of its slots calls |
 | `id_prefix` | string | none | Since 1.5.0. `^[a-z][a-z0-9_]{0,30}$`. Put before the IDs of the package's processes and reports, as `<prefix>.<id>` |
+| `triggers` | list | none | Since 1.6.0. Up to 10 schedules for processes the package holds: the keys of a process's `triggers` (see `processes` below) plus `process`, the process's ID here (after `id_prefix`). Checked like a process's own |
 
 `mandate preset inspect <package>` prints the hash to write as `integrity`. See [Presets](presets.md)
 and [Extension packages](extension-packages.md).
@@ -570,7 +571,7 @@ of steps; a step calls one operation or waits. See [Processes](processes.md).
 | `steps[].wait_until.every_seconds` | integer | 300 | 60-86400 |
 | `steps[].wait_until.timeout_seconds` | integer | required | 60-2592000; then the run stops `wait_timeout` |
 | `triggers` | list | none | Up to 10 (TRG-1) |
-| `triggers[].id` | id | required | Unique across all processes |
+| `triggers[].id` | id | required | Unique across all processes and `presets` entries |
 | `triggers[].schedule.cron` | string | required | Five numeric fields (minute hour day-of-month month day-of-week) with `*`, lists, ranges and steps; no names, no seconds |
 | `triggers[].schedule.timezone` | string | `UTC` | An IANA time zone |
 | `triggers[].as` | string | required | The `client_id` of a service account whose role lists the process and grants every operation its steps call |

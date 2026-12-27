@@ -147,7 +147,7 @@ export function bindPackagedContent(input: BindContentInput): BoundContent {
       const item = structuredClone(raw);
       let usable = true;
       if (kind === 'processes' && 'triggers' in item) {
-        at([...path, 'triggers'], 'a packaged process carries no trigger; declare it in the configuration');
+        at([...path, 'triggers'], 'a packaged process carries no trigger; declare it under `triggers` of the `presets` entry');
         usable = false;
       }
       const calls: PackagedCall[] = [];

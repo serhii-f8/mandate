@@ -81,13 +81,21 @@ const step = z.union([callStep, timerStep, pollStep]);
  * TRG-1: a process starts by itself on a schedule, as a declared service account. The input is
  * literals only. (A signed event route is not part of this version.)
  */
-const trigger = z.strictObject({
+const triggerShape = {
   id,
   schedule: z.strictObject({ cron: z.string().min(9).max(100), timezone: z.string().min(1).max(64).default('UTC') }),
   /** The `client_id` of a service account of `service_accounts`. */
   as: z.string().min(1).max(255),
   input: z.record(z.string().min(1).max(128), z.union([literal, z.array(literal).max(100)])).default({}),
-});
+};
+const trigger = z.strictObject(triggerShape);
+export type TriggerConfig = z.infer<typeof trigger>;
+
+/**
+ * EXT-7: a trigger an installation declares on the `presets` entry of a package, for a process the
+ * package holds. `process` is the ID the installation gave it (after `id_prefix`).
+ */
+export const packagedTriggerSchema = z.strictObject({ ...triggerShape, process: operationId });
 
 export const processSchema = z.strictObject({
   id: operationId,

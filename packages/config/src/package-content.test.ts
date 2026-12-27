@@ -154,7 +154,7 @@ describe('EXT-4 processes and reports in a package', () => {
 
   it('EXT-4 a packaged process carries no trigger and names operations through slots only; a packaged file holds nothing else', async () => {
     const triggered = PROCESSES.replace('    steps:', "    triggers: [{ id: nightly, schedule: { cron: '0 2 * * *' }, as: bot }]\n    steps:");
-    expect(await messages(config(), { processes: triggered })).toEqual(['@acme/kit/processes.yaml processes[0].triggers: a packaged process carries no trigger; declare it in the configuration']);
+    expect(await messages(config(), { processes: triggered })).toEqual(['@acme/kit/processes.yaml processes[0].triggers: a packaged process carries no trigger; declare it under `triggers` of the `presets` entry']);
     expect(await messages(config(), { processes: PROCESSES.replace('{ slot: shop, operation: fake.search_items }', 'fake.search_items') })).toEqual([
       '@acme/kit/processes.yaml processes[0].steps[0].call: must be { slot, operation }: a package names operations through slots',
     ]);
@@ -226,5 +226,62 @@ describe('EXT-4 processes and reports in a package', () => {
     const a = await load(config());
     const b = await load(config(), { reports: REPORTS.replace('Items of a brand', 'Items') });
     expect(a.ok && b.ok && a.configuration.hash !== b.configuration.hash).toBe(true);
+  });
+});
+
+describe('EXT-7 TRG-1 a presets entry schedules the processes its package holds', () => {
+  const BOT = 'service_accounts:\n  - { client_id: bot, role: viewer }\n';
+  const NIGHTLY = "{ id: nightly, process: items.review, schedule: { cron: '0 2 * * *' }, as: bot, input: { brand: acme } }";
+  const entry = (...triggers: string[]): string => `, bind: { shop: shop }, triggers: [${triggers.join(', ')}]`;
+
+  it('EXT-7 a trigger of the entry is a trigger of the packaged process, checked as one the process declared', async () => {
+    const result = await load(config(entry(NIGHTLY), BOT));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect([...result.configuration.triggers.values()]).toEqual([
+      { id: 'nightly', processId: 'items.review', schedule: { cron: '0 2 * * *', timezone: 'UTC' }, as: 'bot', input: { brand: 'acme' } },
+    ]);
+  });
+
+  it('EXT-7 the process is named by the ID the installation gave it: after id_prefix', async () => {
+    const prefixed = (process: string): string =>
+      config(`${entry(NIGHTLY.replace('items.review', process))}, id_prefix: acme`, BOT).replace('processes: [items.review]', 'processes: [acme.items.review]').replace('reports: [items.overview]', 'reports: [acme.items.overview]');
+    const result = await load(prefixed('acme.items.review'));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.configuration.triggers.get('nightly')?.processId).toBe('acme.items.review');
+    expect(await messages(prefixed('items.review'))).toEqual(['config.yaml presets[1].triggers[0].process: @acme/kit holds no process "items.review" here; it holds acme.items.review']);
+  });
+
+  it('EXT-7 a trigger names only a process of its own package: an unknown one, and one the configuration declares itself, are refused', async () => {
+    const own = `processes:\n  - id: local.check\n    title: Local\n    input_schema: { type: object, additionalProperties: false, properties: {} }\n    steps:\n      - { id: found, call: fake.search_items, args: { brand: x, fields: [sku] } }\n`;
+    expect(await messages(config(entry(NIGHTLY.replace('items.review', 'nothing.here')), BOT))).toEqual(['config.yaml presets[1].triggers[0].process: @acme/kit holds no process "nothing.here" here; it holds items.review']);
+    expect(await messages(config(entry(NIGHTLY.replace('items.review', 'local.check')), BOT + own))).toEqual(['config.yaml presets[1].triggers[0].process: @acme/kit holds no process "local.check" here; it holds items.review']);
+    // A package without a process has nothing to schedule.
+    expect(await messages(config(', bind: { shop: shop }', BOT).replace('{ id: fake, package: "@mandate/fake-preset" }', `{ id: fake, package: "@mandate/fake-preset", triggers: [${NIGHTLY}] }`))).toEqual([
+      'config.yaml presets[0].triggers[0].process: @mandate/fake-preset holds no process',
+    ]);
+  });
+
+  it('TRG-1 every check of a trigger applies: the account, its role, the input, the schedule', async () => {
+    expect(await messages(config(entry(NIGHTLY)))).toEqual(['config.yaml presets[1].triggers[0].as: names a service account that is not declared']);
+    expect(await messages(config(entry(NIGHTLY), BOT.replace('role: viewer', 'role: reader')))).toEqual(['config.yaml presets[1].triggers[0].as: the role reader of this service account may not start the process']);
+    expect(await messages(config(entry(NIGHTLY.replace('{ brand: acme }', '{ colour: red }')), BOT))).toEqual(['config.yaml presets[1].triggers[0].input: does not match the input_schema of the process']);
+    expect(await messages(config(entry(NIGHTLY.replace("'0 2 * * *'", "'every night'")), BOT))).toEqual([
+      'config.yaml presets[1].triggers[0].schedule.cron: must be five fields of numbers, *, lists, ranges and steps (minute hour day-of-month month day-of-week)',
+    ]);
+    expect(await messages(config(entry(NIGHTLY.replace("{ cron: '0 2 * * *' }", "{ cron: '0 2 * * *', timezone: Mars/Base }")), BOT))).toEqual(['config.yaml presets[1].triggers[0].schedule.timezone: is not a known time zone']);
+  });
+
+  it('TRG-1 a trigger ID is one across the configuration: a second use is refused and says where the first is', async () => {
+    expect(await messages(config(entry(NIGHTLY, NIGHTLY), BOT))).toEqual(['config.yaml presets[1].triggers[1].id: duplicate trigger ID; first declared in config.yaml at presets[1].triggers[0]']);
+    const own = `processes:\n  - id: local.check\n    title: Local\n    input_schema: { type: object, additionalProperties: false, properties: {} }\n    triggers: [{ id: nightly, schedule: { cron: '0 3 * * *' }, as: bot }]\n    steps:\n      - { id: found, call: fake.search_items, args: { brand: x, fields: [sku] } }\n`;
+    const text = config(entry(NIGHTLY), BOT + own).replace('processes: [items.review]', 'processes: [items.review, local.check]');
+    expect(await messages(text)).toEqual(['config.yaml presets[1].triggers[0].id: duplicate trigger ID; first declared in config.yaml at processes[0].triggers[0]']);
+  });
+
+  it('EXT-7 an entry holds at most 10 triggers, and the package itself still carries none: the refusal names the place', async () => {
+    const many = Array.from({ length: 11 }, (_, i) => NIGHTLY.replace('nightly', `nightly-${String(i)}`));
+    expect(await messages(config(entry(...many), BOT))).toEqual(['config.yaml presets[1].triggers: is too long or too large (maximum 10)']);
+    const triggered = PROCESSES.replace('    steps:', "    triggers: [{ id: nightly, schedule: { cron: '0 2 * * *' }, as: bot }]\n    steps:");
+    expect(await messages(config(), { processes: triggered })).toEqual(['@acme/kit/processes.yaml processes[0].triggers: a packaged process carries no trigger; declare it under `triggers` of the `presets` entry']);
   });
 });

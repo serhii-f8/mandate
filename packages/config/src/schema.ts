@@ -20,7 +20,7 @@ import {
 import { changesetsSchema, manifestSchema } from './manifest.js';
 import { presetParamValuesSchema } from './preset-params.js';
 import { fileArgumentsSchema, fileSettingsSchema } from './files.js';
-import { pagingSchema, processRunsSchema, processSchema } from './process-schema.js';
+import { packagedTriggerSchema, pagingSchema, processRunsSchema, processSchema } from './process-schema.js';
 import { reportSchema } from './report-schema.js';
 
 export { OPERATION_ID };
@@ -177,6 +177,8 @@ const preset = z.strictObject({
     .string()
     .regex(/^[a-z][a-z0-9_]{0,30}$/)
     .optional(),
+  /** EXT-7: schedules for the processes the package holds; a package itself carries none. */
+  triggers: z.array(packagedTriggerSchema).max(10).optional(),
 });
 
 /** A lower-case host name or IPv4 address, without port (CONN-5). */

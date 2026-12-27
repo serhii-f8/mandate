@@ -18,7 +18,7 @@ import { bindPackagedContent, type PackagedCall } from './package-content.js';
 import { checkReports } from './reports.js';
 import type { ReportConfig } from './report-schema.js';
 import { checkProcesses, toProcessRunSettings, type OperationPaging, type ProcessRunSettings } from './processes.js';
-import type { ProcessConfig } from './process-schema.js';
+import type { ProcessConfig, TriggerConfig } from './process-schema.js';
 import { checkManifests, DEFAULT_EXPIRE_AFTER_HOURS, DEFAULT_FAILURE_THRESHOLD, DEFAULT_ITEMS_PER_WORKFLOW_RUN, DEFAULT_ROLLBACK_WINDOW_HOURS } from './manifest.js';
 import { bindPresetParams, readSpecFile, resolvePreset, withPath, type LoadedPreset } from './presets.js';
 import { isParamNode, type PresetParamValue } from './preset-params.js';
@@ -610,6 +610,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const allProcessConfigs = [...processConfigs];
   const allReportConfigs = [...reportConfigs];
   const packagedCalls: PackagedCall[] = [];
+  const packagedTriggers = new Map<string, Located<TriggerConfig>[]>();
   // A declared package that did not load, or content that did not bind, may hold the IDs a role names.
   let packagedIncomplete = [...presetById.keys()].some((presetId) => options.presetDirs === undefined || !resolvedPresets.has(presetId));
   for (const [presetId, entry] of presetById) {
@@ -630,7 +631,24 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     }
     if (entry.value.id_prefix !== undefined && preset.content.files.length === 0) at(entry.source, [...entry.path, 'id_prefix'], `${preset.package} carries no process or report`);
     if (!bindable) packagedIncomplete = true;
-    if (!bindable || preset.content.files.length === 0) continue;
+    // EXT-7: a trigger of the entry is for a process this package holds, by the ID it has here.
+    const schedule = (held: readonly Located<ProcessConfig>[]): void => {
+      (entry.value.triggers ?? []).forEach((trigger, index) => {
+        const tPath = [...entry.path, 'triggers', index];
+        if (held.some((p) => p.value.id === trigger.process)) {
+          const { process: processId, ...rest } = trigger;
+          packagedTriggers.set(processId, [...(packagedTriggers.get(processId) ?? []), { value: rest, source: entry.source, path: tPath }]);
+        } else {
+          const ids = held.map((p) => p.value.id);
+          at(entry.source, [...tPath, 'process'], ids.length === 0 ? `${preset.package} holds no process` : `${preset.package} holds no process "${trigger.process}" here; it holds ${ids.join(', ')}`);
+        }
+      });
+    };
+    if (!bindable) continue;
+    if (preset.content.files.length === 0) {
+      schedule([]);
+      continue;
+    }
     const bound = bindPackagedContent({
       files: preset.content.files,
       ...(entry.value.id_prefix === undefined ? {} : { idPrefix: entry.value.id_prefix }),
@@ -644,6 +662,8 @@ export async function loadConfigurationSources(sources: readonly { file: string;
       at,
     });
     allProcessConfigs.push(...bound.processes);
+    // Content that did not bind whole may hold the process a trigger names: its own refusals are enough.
+    if (!bound.incomplete) schedule(bound.processes);
     allReportConfigs.push(...bound.reports);
     packagedCalls.push(...bound.calls);
     if (bound.incomplete) packagedIncomplete = true;
@@ -659,6 +679,7 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     warn,
     processes: allProcessConfigs,
     idsIncomplete: packagedIncomplete,
+    packagedTriggers,
     roles,
     serviceAccounts: new Map(serviceAccounts.map(({ value }) => [value.client_id, { role: value.role }])),
     operations: registry.all,

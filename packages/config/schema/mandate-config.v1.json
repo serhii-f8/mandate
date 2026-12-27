@@ -2748,6 +2748,101 @@
             "minLength": 1,
             "type": "string"
           },
+          "triggers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "as": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "maxLength": 4000,
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 4000,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 100,
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "default": {},
+                  "propertyNames": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "process": {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                  "type": "string"
+                },
+                "schedule": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cron": {
+                      "maxLength": 100,
+                      "minLength": 9,
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "default": "UTC",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cron"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "schedule",
+                "as",
+                "process"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
           "version": {
             "maxLength": 64,
             "minLength": 1,
@@ -6035,5 +6130,5 @@
     "version"
   ],
   "type": "object",
-  "x-mandate-schema-version": "1.5.0"
+  "x-mandate-schema-version": "1.6.0"
 }

@@ -84,3 +84,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0086](0086-report-views-on-record.md) | Report views: every attempt on record, a cut names its size, a missing filter input is refused | 2026-12-27 |
 | [0087](0087-tracker-profile-conformance.md) | The tracker profile is proven by a suite, and its presets move to it as 2.0.0 | 2026-12-27 |
 | [0088](0088-process-run-list-and-notifications.md) | Runs can be found: one list for the page and the tool, and a run that ends tells its channels | 2026-12-27 |
+| [0089](0089-triggers-for-packaged-processes.md) | The installation schedules a packaged process on its `presets` entry | 2026-12-27 |

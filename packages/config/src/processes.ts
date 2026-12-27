@@ -9,7 +9,7 @@
  */
 import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessPredicate, type ProcessReference, type ProcessStep, type TriggerDefinition } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
-import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig } from './process-schema.js';
+import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig, type TriggerConfig } from './process-schema.js';
 import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
 import { pathToString } from './issues.js';
 import type { Located } from './registry.js';
@@ -33,6 +33,8 @@ export interface ProcessPassInput {
   readonly operationsIncomplete: boolean;
   /** EXT-4: a package's processes failed to load, so an unknown process ID may be one of them. */
   readonly idsIncomplete?: boolean;
+  /** EXT-7: triggers a `presets` entry declares for a process of its package, by the process's ID. */
+  readonly packagedTriggers?: ReadonlyMap<string, readonly Located<TriggerConfig>[]>;
   /** TRG-1: the declared service accounts, by client ID. */
   readonly serviceAccounts: ReadonlyMap<string, { readonly role: string }>;
   /** NFR-18: names of built-in tools a minor version added; an ID that has one loads with this warning. */
@@ -203,6 +205,8 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const validators = new Map<string, ArgumentValidator>();
   const first = new Map<string, Located<ProcessConfig>>();
   const triggers = new Map<string, TriggerDefinition>();
+  /** Where each trigger ID was first declared: an ID is one across processes and `presets` entries. */
+  const triggerAt = new Map<string, { readonly source: Located<unknown>['source']; readonly path: Located<unknown>['path'] }>();
   /** The roles as configured: what `processStartCheck` will find for a service account. */
   const roleById = new Map(input.roles.map(({ value }) => [value.id, value]));
 
@@ -354,31 +358,42 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     if (validator !== undefined) validators.set(process.id, validator);
 
     // TRG-1: schedule triggers of the process.
-    (process.triggers ?? []).forEach((trigger, index) => {
-      const tPath = [...path, 'triggers', index];
-      if (triggers.has(trigger.id)) {
-        at(source, [...tPath, 'id'], 'duplicate trigger ID');
-        return;
+    // Its own, and those a `presets` entry declares for it (EXT-7): one set of checks for both.
+    const declared: readonly Located<TriggerConfig>[] = [
+      ...(process.triggers ?? []).map((value, index) => ({ value, source, path: [...path, 'triggers', index] })),
+      ...(input.packagedTriggers?.get(process.id) ?? []),
+    ];
+    for (const { value: trigger, source: tSource, path: tPath } of declared) {
+      const earlierTrigger = triggerAt.get(trigger.id);
+      if (earlierTrigger !== undefined) {
+        at(tSource, [...tPath, 'id'], `duplicate trigger ID; first declared in ${earlierTrigger.source.file} at ${pathToString(earlierTrigger.path)}`);
+        continue;
       }
-      if (!validCron(trigger.schedule.cron)) at(source, [...tPath, 'schedule', 'cron'], 'must be five fields of numbers, *, lists, ranges and steps (minute hour day-of-month month day-of-week)');
-      if (!knownTimeZone(trigger.schedule.timezone)) at(source, [...tPath, 'schedule', 'timezone'], 'is not a known time zone');
+      triggerAt.set(trigger.id, { source: tSource, path: tPath });
+      if (!validCron(trigger.schedule.cron)) at(tSource, [...tPath, 'schedule', 'cron'], 'must be five fields of numbers, *, lists, ranges and steps (minute hour day-of-month month day-of-week)');
+      if (!knownTimeZone(trigger.schedule.timezone)) at(tSource, [...tPath, 'schedule', 'timezone'], 'is not a known time zone');
       const account = input.serviceAccounts.get(trigger.as);
-      if (account === undefined) at(source, [...tPath, 'as'], 'names a service account that is not declared');
+      if (account === undefined) at(tSource, [...tPath, 'as'], 'names a service account that is not declared');
       else {
         // PRC-3 for the account's one role: it lists the process and grants every operation the steps call.
         const role = roleById.get(account.role);
         const granted = new Set(role?.grants.map((grant) => grant.operation));
         const lists = role?.processes?.includes(process.id) === true;
-        if (!lists || steps.some((s) => s.call !== undefined && !granted.has(s.call))) at(source, [...tPath, 'as'], `the role ${account.role} of this service account may not start the process`);
+        if (!lists || steps.some((s) => s.call !== undefined && !granted.has(s.call))) at(tSource, [...tPath, 'as'], `the role ${account.role} of this service account may not start the process`);
       }
-      if (validator?.(trigger.input).ok === false) at(source, [...tPath, 'input'], 'does not match the input_schema of the process');
+      if (validator?.(trigger.input).ok === false) at(tSource, [...tPath, 'input'], 'does not match the input_schema of the process');
       triggers.set(trigger.id, { id: trigger.id, processId: process.id, schedule: { cron: trigger.schedule.cron, timezone: trigger.schedule.timezone }, as: trigger.as, input: trigger.input });
-    });
-    if ((process.triggers ?? []).length > 0) {
+    }
+    const firstTrigger = declared[0];
+    if (firstTrigger !== undefined) {
       // TRG-2: nobody is at a chat for a triggered run, and a service account cannot open a page.
+      // Said where the triggers are: on the process, or on the entry that schedules it.
+      const own = (process.triggers ?? []).length > 0;
       for (const s of steps) {
         const op = s.call === undefined ? undefined : operations.get(s.call);
-        if (op !== undefined && op.definition.risk !== 'read' && s.submit !== 'auto') at(source, [...path, 'triggers'], `the write step ${s.id} must be submit: auto in a process with triggers`);
+        if (op !== undefined && op.definition.risk !== 'read' && s.submit !== 'auto') {
+          at(own ? source : firstTrigger.source, own ? [...path, 'triggers'] : firstTrigger.path, `the write step ${s.id} must be submit: auto in a process with triggers`);
+        }
       }
     }
   }
