@@ -70,6 +70,8 @@ type ArgumentType = 'string' | 'strings' | 'boolean' | 'integer' | 'any';
 interface ProfileEntry {
   readonly risk: 'read' | 'write' | 'write_opaque';
   readonly args: Readonly<Record<string, ArgumentType>>;
+  /** The arguments every call written to the profile sends: they exist, and only they and `scope` may be required. */
+  readonly needs: readonly string[];
   /**
    * The keys of `changes`, for a write. A manifest takes its values from one object argument
    * (`values_arg`), so a write carries them there and not in arguments of their own.
@@ -86,16 +88,17 @@ interface ProfileEntry {
 const PROFILE: Readonly<Record<string, ProfileEntry>> = {
   search: {
     risk: 'read',
+    needs: ['fields'],
     args: { q: 'string', state: 'any', open: 'boolean', labels: 'strings', milestone: 'string', page: 'integer', page_size: 'integer', fields: 'strings', ids: 'strings' },
     paging: 'pair',
     open: true,
   },
-  get_many: { risk: 'read', args: { ids: 'strings', fields: 'strings' }, paging: 'declared', open: true },
-  update_fields: { risk: 'write', args: { ids: 'strings' }, changes: { title: 'string', state: 'any', milestone: 'string' }, readBefore: ['get_many', 'search'] },
-  set_labels: { risk: 'write', args: { ids: 'strings' }, changes: { labels: 'strings' }, readBefore: ['get_many', 'search'] },
-  comment: { risk: 'write_opaque', args: { id: 'string', body: 'string' } },
-  milestones: { risk: 'read', args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', page_size: 'integer' }, paging: 'declared', open: true },
-  close_milestone: { risk: 'write', args: { ids: 'strings' }, changes: { open: 'boolean' }, readBefore: ['milestones'] },
+  get_many: { risk: 'read', needs: ['ids', 'fields'], args: { ids: 'strings', fields: 'strings' }, paging: 'declared', open: true },
+  update_fields: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { title: 'string', state: 'any', milestone: 'string' }, readBefore: ['get_many', 'search'] },
+  set_labels: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { labels: 'strings' }, readBefore: ['get_many', 'search'] },
+  comment: { risk: 'write_opaque', needs: ['id', 'body'], args: { id: 'string', body: 'string' } },
+  milestones: { risk: 'read', needs: ['fields'], args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', page_size: 'integer' }, paging: 'declared', open: true },
+  close_milestone: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { open: 'boolean' }, readBefore: ['milestones'] },
 };
 
 const TYPE_TEXT: Readonly<Record<Exclude<ArgumentType, 'any'>, string>> = {
@@ -164,6 +167,12 @@ export function trackerProfileFindings(input: TrackerProfileInput): readonly Tra
       else if (wanted !== 'any' && !hasType(schema, wanted)) say(`the argument ${name} must be ${TYPE_TEXT[wanted]}`);
     }
 
+    for (const name of entry.needs) if (!Object.hasOwn(properties, name)) say(`has no argument ${name}`);
+    const required = isRecord(operation.inputSchema) && Array.isArray(operation.inputSchema.required) ? operation.inputSchema.required : [];
+    for (const name of required) {
+      if (typeof name === 'string' && name !== 'scope' && !entry.needs.includes(name)) say(`requires the argument ${name}, which the profile leaves optional`);
+    }
+
     if (entry.paging !== undefined) {
       const paging = operation.paging;
       if (paging === undefined) {
@@ -194,6 +203,11 @@ export function trackerProfileFindings(input: TrackerProfileInput): readonly Tra
         if (entry.open === true) {
           if (!Object.hasOwn(record, 'open')) say('a record has no open');
           else if (typeof record.open !== 'boolean') say(`open of a record is ${kindOf(record.open)}, the profile says a boolean`);
+        }
+        // Fields a record may leave out, in the one form a process or a report can compare.
+        if (Object.hasOwn(record, 'labels') && !(Array.isArray(record.labels) && record.labels.every((label) => typeof label === 'string'))) say('labels of a record must be a list of names');
+        if (operation.id !== `${prefix}.milestones` && Object.hasOwn(record, 'milestone') && record.milestone !== null && typeof record.milestone !== 'string') {
+          say(`milestone of a record is ${kindOf(record.milestone)}, the profile says a title or null`);
         }
       }
     }

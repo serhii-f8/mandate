@@ -118,9 +118,12 @@ operations (those of `loadPreset`, or `profileOperationsOf(configuration, connec
 configuration loaded with `@mandate/config`), one record per read operation as the preset answered
 it for a recording, read with `id` and `open` among its fields, and the prefix when the preset is
 bound under one. For every operation with a profile name the suite checks the risk; that each
-argument is one of the profile's for it, or `scope`, with the profile's type; the paging
+argument is one of the profile's for it, or `scope`, with the profile's type; that the arguments
+every call sends are there (`fields` on a read, `ids` on `get_many` and on a write, `changes` on a
+write, `id` and `body` on a comment) and that nothing else but `scope` is required; the paging
 declaration and the page against the answer limit; the manifest's `read_before` of a write; and
-that the record's `id` is a string and its `open` a boolean. It does not check what a value means:
+that the record's `id` is a string, its `open` a boolean, its `labels`, when it has them, a list
+of names and its `milestone` a title or null. It does not check what a value means:
 that `open` is true for exactly the open states is a case of the preset's own contract test.
 
 ## Limits

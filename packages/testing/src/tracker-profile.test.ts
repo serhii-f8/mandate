@@ -50,9 +50,31 @@ describe('PSET-14 the tracker profile as a suite', () => {
     expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: STRINGS }), with_labels: STRINGS }) })).toEqual(['issues.set_labels: takes the argument with_labels, which the profile does not have for it']);
   });
 
+  it('PSET-14 a write without ids or without changes is a finding: what is absent cannot be called as the profile says', () => {
+    expect(withOperation({ ...setLabels, inputSchema: schema({ scope: { type: 'string' }, changes: schema({ labels: STRINGS }) }) })).toEqual(['issues.set_labels: has no argument ids']);
+    expect(withOperation({ ...closeMilestone, inputSchema: schema({ scope: { type: 'string' }, ids: STRINGS }) })).toEqual(['issues.close_milestone: has no argument changes']);
+    expect(withOperation({ ...comment, inputSchema: schema({ id: { type: 'string' } }) })).toEqual(['issues.comment: has no argument body']);
+  });
+
+  it('PSET-14 an argument the profile leaves optional may not be required: a caller written to the profile does not send it', () => {
+    expect(withOperation({ ...search, inputSchema: { ...(search.inputSchema as object), required: ['scope', 'fields', 'q'] } })).toEqual(['issues.search: requires the argument q, which the profile leaves optional']);
+    expect(withOperation({ ...setLabels, inputSchema: { ...(setLabels.inputSchema as object), required: ['scope', 'ids', 'changes'] } })).toEqual([]);
+  });
+
+  it('PSET-14 labels of a record are names and its milestone is a title or null', () => {
+    expect(withOperation(search, { ...RECORDS, 'issues.search': { id: '1', open: true, labels: [{ name: 'bug' }], milestone: 3 } })).toEqual([
+      'issues.search: labels of a record must be a list of names',
+      'issues.search: milestone of a record is a number, the profile says a title or null',
+    ]);
+    expect(withOperation(search, { ...RECORDS, 'issues.search': { id: '1', open: true, labels: ['bug'], milestone: '1.0' } })).toEqual([]);
+  });
+
   it('PSET-14 a write takes its values in changes, an object with the keys the profile has for the operation and their types', () => {
     // The loader takes a manifest's values from an object argument only, so a bare `labels` cannot carry them.
-    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, labels: STRINGS }) })).toEqual(['issues.set_labels: takes the argument labels, which the profile does not have for it']);
+    expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, labels: STRINGS }) })).toEqual([
+      'issues.set_labels: takes the argument labels, which the profile does not have for it',
+      'issues.set_labels: has no argument changes',
+    ]);
     expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: STRINGS }) })).toEqual(['issues.set_labels: the argument changes must be an object']);
     expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: STRINGS, color: { type: 'string' } }) }) })).toEqual(['issues.set_labels: changes takes the key color, which the profile does not have for it']);
     expect(withOperation({ ...setLabels, inputSchema: schema({ ids: STRINGS, changes: schema({ labels: { type: 'string' } }) }) })).toEqual(['issues.set_labels: the key labels of changes must be an array of strings']);
