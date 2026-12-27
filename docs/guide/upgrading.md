@@ -139,8 +139,8 @@ an ended run cannot render it, retries for about an hour and then marks it faile
 that picks it up in between delivers it. Workers first, as always.
 
 Migration 0024 adds an index by time to `change_set` and to `approval`, for reports over the
-installation's own record. It is a plain `CREATE INDEX`: writes to each table wait while its
-index is built, a moment on most installations. With millions of change-sets, upgrade in a quiet
+installation's own record. It is a plain `CREATE INDEX` and both are built in one transaction:
+writes to the two tables wait until both indexes are built, a moment on most installations. With millions of change-sets, upgrade in a quiet
 hour. New and optional: a report source `records` with `window`, the block key `avg`, and
 `Download CSV` under a report's tables ([Reports](reports.md#report-on-what-went-through-mandate)).
 

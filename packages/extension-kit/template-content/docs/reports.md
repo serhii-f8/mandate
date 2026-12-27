@@ -118,7 +118,7 @@ reports:
       - { id: decisions, records: approvals, window: { from: { input: from }, to: { input: to } } }
     blocks:
       - stat: { title: Changes, source: changes, count: true }
-      - stat: { title: Seconds to approval, source: changes, avg: approval_seconds }
+      - stat: { title: Seconds to a decision, source: changes, avg: approval_seconds }
       - bars: { title: Changes per week, source: changes, count_by: created_week }
       - bars: { title: Decisions by outcome, source: decisions, count_by: decision }
 ```
@@ -128,7 +128,8 @@ The full example is `examples/reports/activity.yaml`.
 `window` is `from` (included) to `to` (not included). Each is a date, `2026-01-01`, which is the
 start of that day in UTC, or an instant with its offset, `2026-01-01T09:00:00+01:00`; a literal
 or an `{ input: <name> }` that the input schema requires. A window is at most 366 days. A view
-whose input gives no date, an empty window or a longer one is refused (`invalid_input`).
+whose input gives no date, a day or an hour that does not exist, an empty window or a longer one
+is refused (`invalid_input`).
 
 `max_records` is 50 000 unless you set it lower. A window that holds more keeps the first by time
 and the report says it is incomplete. Narrow the window for an exact number.
@@ -142,7 +143,7 @@ The fields are fixed. A block that names another is refused when the configurati
 | `items`, `items_written`, `items_failed` | Its counts |
 | `process` | The process, when the change-set is a step of a run |
 | `created_at`, `created_day`, `created_week` | When it was prepared; the day in UTC; the ISO week (`2026-W53`) |
-| `submitted_at`, `decided_at`, `approval_seconds` | The last approval round: when it was submitted, when the decision that ended it was made, and the seconds between. Absent while the round is open |
+| `submitted_at`, `decided_at`, `approval_seconds` | The last approval round: when it was submitted, when the decision that ended it was made (its last approval, a rejection or a return), and the seconds between. Absent while the round is open, after it ran out, and when the change-set was started without approval |
 | `execution_started_at` | When it began to execute |
 | `rolled_back` | `true` when its status is `rolled_back` |
 

@@ -380,8 +380,8 @@ if [[ "$(json "$file" '.status')" == 200 && "$(json "$file" '.contentType')" == 
   "$(json "$csv" '.lines')" == 4 && -n "$ids" && "$(json "$csv" '.ids')" == "$ids" && "$(json "$csv" '.operations')" == issues.comment &&
   "$(json "$empty" '.status')" == 200 && "$empty_lines" == 1 &&
   "$(json "$not_table" '.status')" == 400 && "$(json "$not_table" '.body.error')" == invalid_block && ! -e "$WORK/stat.csv" &&
-  "$exported" == "activity.list:ok:0:3,$ACTIVITY:ok:5:0,$ACTIVITY:error:0:-" && "$leaked" == 0 ]]; then
-  pass activity-csv "carol: activity.list table 1 → $(json "$file" '.disposition'), a header and 3 lines with the IDs of the 3 change-sets in the database; a table without rows → the header only; a number → 400 invalid_block and no file; audit: $exported, no row holds the window"
+  "$exported" == "activity.list:ok:0:3,$ACTIVITY:ok:5:0" && "$leaked" == 0 ]]; then
+  pass activity-csv "carol: activity.list table 1 → $(json "$file" '.disposition'), a header and 3 lines with the IDs of the 3 change-sets in the database; a table without rows → the header only; a number → 400 invalid_block, no file and no audit row (the request is refused before the report runs); audit: $exported, no row holds the window"
 else
   fail activity-csv "file: ${file:0:300}; csv: ${csv:0:400}; ids: $ids; empty: ${empty:0:200} ($empty_lines lines); not a table: ${not_table:0:200}; audit: $exported; rows holding input: $leaked"; diagnose
 fi

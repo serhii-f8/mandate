@@ -24,7 +24,7 @@ reports:
     title: Activity of a period
     description: >-
       The changes prepared through Mandate in a period: how many, per week and by operation, how
-      long they waited for approval, how the decisions fell, and which were rolled back.
+      long they waited for a decision, how the decisions fell, and which were rolled back.
     input_schema:
       type: object
       additionalProperties: false
@@ -44,9 +44,10 @@ reports:
         window: { from: { input: from }, to: { input: to } }
     blocks:
       - stat: { title: Changes, source: changes, count: true }
-      # The seconds from submission to the decision that ended the last round. A change-set that
-      # was never decided has no number and is left out; the report says how many were.
-      - stat: { title: Seconds to approval, source: changes, avg: approval_seconds }
+      # The seconds from submission to the decision that ended the last round: its last approval,
+      # a rejection or a return. A change-set that was never decided has no number and is left
+      # out; the report says how many were. Add a `where` on `status` to average approvals only.
+      - stat: { title: Seconds to a decision, source: changes, avg: approval_seconds }
       # Bars over a week or a day are in the order of time, the latest 50.
       - bars: { title: Changes per week, source: changes, count_by: created_week }
       - bars: { title: Changes by operation, source: changes, count_by: operation }

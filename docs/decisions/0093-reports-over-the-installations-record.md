@@ -57,7 +57,7 @@ a report cannot be used to read what a change contained.
 
 A window is at most 366 days and a source at most 50 000 records, the first by time; beyond that
 the report is marked incomplete (RPT-4), as for any source. `avg` joins `count` and `sum`, and
-bars over a day or a week are in the order of time, because "time to approval" and "per week" are
+bars over a day or a week are in the order of time, because "time to a decision" and "per week" are
 what the questions ask for.
 
 A report with such a source is computed only for a viewer one of whose roles has `view_audit`,
@@ -67,20 +67,25 @@ same thing, with its own mistakes to make. The check is made twice, where report
 in the runner, so a report that is reached some other way is still refused.
 
 A table of any report can be downloaded as CSV with every row its sources read (RPT-8). The file
-is computed by the path of a view, so it holds nothing a view would not show, and it is streamed;
-nothing is stored.
+is computed by the path of a view, so it holds nothing a view would not show. The text of the
+file is written to the response in chunks and never built whole; the records the report read are
+in memory while it is computed, as they are for a view, at most 50 000 per source. Nothing is
+stored.
 
 ## Consequences
 
 - No new tool, no new page and no new permission. One configuration key gains a second shape; the
   configuration schema is 1.6.0 (ADR 0092 for how the gate reads that).
-- Migration 0024 adds an index by time to each of the two tables. It is a plain `CREATE INDEX`:
-  writes to the table wait while it is built. On an installation with millions of change-sets,
+- Migration 0024 adds an index by time to each of the two tables. Both are plain `CREATE INDEX`
+  in one transaction: writes to the two tables wait until both are built. On an installation with millions of change-sets,
   upgrade in a quiet hour.
 - A report over more than 50 000 change-sets in its window is a lower bound and says so. Narrow
   the window. If installations of that size want exact numbers, aggregates in SQL are the next
   step and can sit behind the same declaration.
-- The records are read on every view; nothing is cached. The limit of report views per person
+- `approval_seconds` is the time to the decision that ended the round, whichever it was. An
+  average over it counts rejections and returns unless a `where` on `status` leaves them out.
+- The records are read on every view and every download and held in memory meanwhile; nothing is
+  cached. The limit of report views per person
   and minute bounds it.
 - A change-set removed by retention is no longer counted. The audit log keeps its own rows by its
   own rule.
