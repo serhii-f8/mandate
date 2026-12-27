@@ -6,6 +6,9 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Added
 
+- `mandate-kit check <dir> --with <slot>=<preset dir>` checks a package of processes and reports against the presets its slots are bound to, with the loader an installation runs: an operation the preset lacks, arguments its schema refuses, a list from a read without declared paging and a report source that is not a read are found by the author, not by the installation. Without `--with` the check says what it skipped. `mandate-kit init --content` writes such a package with the package standards (PKG-1 to PKG-8) and the procedure for writing a process. `loadBoundContent` is exported for a package's own tests (EXT-5).
+- Skills `write-process` and `review-package`, and the standards they follow: `docs/conventions/packages.md` and `docs/conventions/write-process.md`.
+- A `presets` entry can schedule the processes its package holds: `triggers`, each a trigger plus `process`. A packaged process could not be scheduled at all: the package may carry no trigger, and the refusal pointed to a place the configuration did not have. The configuration schema is 1.6.0 (EXT-7, TRG-1, ADR 0089).
 - Process runs can be found. The page `/app/processes`, linked from the header for those one of whose roles lists a process, lists the runs a viewer may look at with their status and stop reason, filtered by status, and names the processes the viewer can start. The built-in tool `list_process_runs` answers the same list to an AI client. A viewer of the audit log sees every run on the page; the tool never lists more than `get_process_run` would answer (UI-11, PRC-13, UI-10, ADR 0088).
 - A waiting step says what it waits for: `get_process_run` and the run's page answer `until` and, for a wait for a condition, `every_seconds`, and when the run last moved (`progressed_at`) (PRC-14, UI-8).
 - A process run that ends tells the `notify.results` channels of the roles of its starter that list the process, once, with the outcome, the stop code and step, and a link. A notification about a change-set that is a step of a run names the process and the step's position (NTF-1).
@@ -26,6 +29,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Fixed
 
+- `mandate-kit check` no longer runs a `test` script that is `mandate-kit check` itself. A package without code has exactly that script, as the shipped example does, and with the kit installed the check started itself without end (EXT-5).
 - `gitea-issues`: `labels` on `issues.search` finds the issues that carry all of the names, and an unknown label or milestone finds nothing. Gitea drops a name it does not know and answers every issue, which 1.x passed on. A label name that two labels share fails the record instead of picking one.
 - Tracker presets: labels given out of order are refused unsent; they were written, ended as drift and could not be rolled back. A comment whose 2xx answer could not be read is an unknown outcome, not a posted comment.
 - A process read whose upstream ignores the page argument stops the run `read_failed` (`paging_ignored`) at the second page. It used to read the same page until the 5000-record limit and stop `read_truncated` (PRC-5). A page whose records are all alike is not taken for a repeat, in a process read and in a report source, which used to fail on it.

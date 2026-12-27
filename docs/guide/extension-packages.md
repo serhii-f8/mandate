@@ -123,6 +123,31 @@ roles:
     reports: [issues.overview]
 ```
 
+### Schedule a packaged process
+
+A package names no service account and no time, so the installation that binds it says when its
+processes run. The entry takes up to 10 `triggers`, each a [trigger](processes.md#start-it-on-a-schedule)
+with the process it starts:
+
+```yaml
+presets:
+  - id: triage
+    package: '@mandate-examples/issue-triage'
+    version: '^1.0.0'
+    bind: { tracker: gitea }
+    triggers:
+      - id: nightly-defer
+        process: triage.defer
+        schedule: { cron: '0 2 * * *', timezone: Europe/Berlin }
+        as: triage-bot
+        input: { scope: acme/website }
+```
+
+`process` is the ID the process has here: with `id_prefix: acme` it is `acme.triage.defer`. The
+trigger is checked as if the process declared it: the service account exists, its role lists the
+process and grants what it calls, the input fits, every write step is `submit: auto`, and the ID
+is used by no other trigger.
+
 ## Write a package outside the repository
 
 Two packages are all you install: `@mandate/connector-sdk` (the types a preset is written against)
@@ -182,11 +207,32 @@ Each file holds `version: 1` and one list, in the format of the configuration's
 
 - A call names its operation through a slot: `call: { slot: tracker, operation: issues.search }`.
   The slot names are yours; an installation binds each one.
-- A process carries no `triggers`. When a process runs is the installation's decision.
+- A process carries no `triggers`. When a process runs is the installation's decision: it
+  declares the schedule on its `presets` entry (see [Schedule a packaged process](#schedule-a-packaged-process)).
 
 A file holds at most 50 processes or reports. A package may hold these files and nothing else; it
-then needs no preset file and no contract test, and `mandate-kit check` checks the form of the
-files. `examples/packages/issue-triage` is such a package.
+then needs no preset file and no contract test. `examples/packages/issue-triage` is such a package.
+
+Start one with `npx @mandate/extension-kit init --content my-package --name @acme/release`. It
+writes a process, a report, the package standards (`docs/packages.md`, rules `PKG-1` to
+`PKG-8`), the procedure for writing a process from a requirement (`docs/write-process.md`), and copies of the guides the procedure refers to.
+
+`mandate-kit check .` checks the form of the files and says what it did not look at. A package
+has no operations of its own, so whether a call exists and takes its arguments depends on what a
+slot is bound to. Bind each slot to a preset and the check runs the loader an installation runs:
+
+```bash
+npx mandate-kit check . --with code=../gitea-issues --with plan=../openproject-work-packages
+```
+
+| Step | What it checks |
+| --- | --- |
+| `load` | The files have the form of a packaged process and report |
+| `bound` | With `--with`: every call names an operation of the preset its slot is bound to; its risk fits the step; the arguments fit the operation's input schema; a list reference has declared paging; a report source is a read |
+
+The example package bound to `@mandate/openproject-work-packages` is refused at `bound`: work
+packages carry no labels, and the check says so before an installation finds out. A `test` script
+that is `mandate-kit check` itself is not run by the check.
 
 ## Limits
 
@@ -203,7 +249,8 @@ files. `examples/packages/issue-triage` is such a package.
 
 ## Background
 
-- Requirements `EXT-1` to `EXT-6`: [specification section 5.16](../SPEC.md)
+- Requirements `EXT-1` to `EXT-7`: [specification section 5.16](../SPEC.md)
+- Rules for a package of processes and reports: [package standards](../conventions/packages.md), [Write a process](../conventions/write-process.md)
 - Why it is built this way: [ADR 0083](../decisions/0083-extension-packages.md)
 - The versions of the SDK and the kit: [Versioning](versioning.md)
 - Operation names for trackers: [tracker profile](../conventions/tracker-profile.md)
