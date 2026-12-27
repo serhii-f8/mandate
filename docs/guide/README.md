@@ -19,6 +19,7 @@ Reference and operations:
 - [Presets](presets.md)
 - [Processes](processes.md)
 - [Reports](reports.md)
+- [Extension packages](extension-packages.md)
 - [Extending Mandate with a coding agent](extending-with-agents.md)
 - [MCP upstreams](mcp-upstreams.md)
 - [Service accounts](service-accounts.md)

@@ -7,8 +7,8 @@
  * everything its manifest names.
  */
 import { readFile } from 'node:fs/promises';
-import { join, normalize, sep } from 'node:path';
-import { packageIntegrity } from '@mandate/config';
+import { dirname, join, normalize, resolve, sep } from 'node:path';
+import { bindPackagedContent, packageIntegrity, pathToString, resolvePreset } from '@mandate/config';
 import { parse } from 'yaml';
 import { schemaFindings } from '../../../tooling/extension-kit/check-lib.mjs';
 import { loadPreset } from './load-preset.js';
@@ -106,11 +106,31 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
 
   // A content-only package binds to no connection: its files are read and checked when an installation binds its slots.
   let hasCode = text('code') !== undefined;
-  if (contentOnly) out('ok load');
-  else {
+  let content: { processes: readonly string[]; reports: readonly string[]; slots: readonly string[] } | undefined;
+  const located = (issue: { file: string; path: string; message: string }): string => `${issue.file}${issue.path === '' ? '' : ` ${issue.path}`}: ${issue.message}`;
+  if (contentOnly) {
+    // No operations of its own to bind: the files are read and checked for their form, with every
+    // slot standing for a connection. What an operation accepts is checked where the package is installed.
+    const name = isRecord(pkg) && typeof pkg.name === 'string' ? pkg.name : '';
+    const version = isRecord(pkg) && typeof pkg.version === 'string' ? pkg.version : '';
+    const resolved = await resolvePreset({ id: 'kit', package: name, version }, [dirname(resolve(dir))]);
+    const issues = resolved.ok ? [] : resolved.issues.map(located);
+    if (resolved.ok) {
+      bindPackagedContent({
+        files: resolved.preset.content.files,
+        operationOf: (slot, operation) => ({ id: operation, connection: slot }),
+        at: (source, path, message) => issues.push(located({ file: source.file, path: pathToString(path), message })),
+      });
+      content = resolved.preset.content;
+    }
+    report('load', issues);
+  } else {
     const loaded = await loadPreset({ presetDir: dir, baseUrl: 'https://kit.example.test' });
-    report('load', loaded.ok ? [] : loaded.issues.map((issue) => `${issue.file}${issue.path === '' ? '' : ` ${issue.path}`}: ${issue.message}`));
-    if (loaded.ok) hasCode = loaded.preset.hasCode;
+    report('load', loaded.ok ? [] : loaded.issues.map(located));
+    if (loaded.ok) {
+      hasCode = loaded.preset.hasCode;
+      if (carriesContent) content = loaded.preset;
+    }
   }
 
   if (state.failed) {
@@ -118,6 +138,10 @@ export async function checkPackage(dir: string, deps: CheckDeps): Promise<0 | 1 
     return 1;
   }
 
+  if (content !== undefined) {
+    const list = (label: string, ids: readonly string[]): string[] => (ids.length === 0 ? [] : [`${label} ${ids.join(', ')}`]);
+    out(`content: ${[...list('processes', content.processes), ...list('reports', content.reports), ...list('slots to bind:', content.slots)].join('; ')}`);
+  }
   const integrity = await packageIntegrity(dir, packageJson);
   out(integrity.ok ? `integrity: ${integrity.integrity}` : `integrity: cannot be computed (${integrity.message})`);
   out(hasCode ? 'code: yes (installing this package installs code that runs in the server)' : 'code: no (declarative)');

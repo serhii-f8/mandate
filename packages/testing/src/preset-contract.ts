@@ -52,10 +52,18 @@ export function presetConnectionYaml(input: {
   baseUrl: string;
   credentialRef?: string;
   operationPrefix?: string;
+  /** EXT-4: the slots of the package's processes and reports, each bound to a connection ID. */
+  bind?: Readonly<Record<string, string>>;
   extra?: string;
 }): string {
   const adapter = input.adapter ?? 'openapi';
-  const entry = [`id: ${input.presetId}`, `package: '${input.package}'`, ...(input.version === undefined ? [] : [`version: '${input.version}'`])];
+  const bound = Object.entries(input.bind ?? {}).map(([slot, connection]) => `${slot}: ${connection}`);
+  const entry = [
+    `id: ${input.presetId}`,
+    `package: '${input.package}'`,
+    ...(input.version === undefined ? [] : [`version: '${input.version}'`]),
+    ...(bound.length === 0 ? [] : [`bind: { ${bound.join(', ')} }`]),
+  ];
   const lines = [
     'version: 1',
     'presets:',

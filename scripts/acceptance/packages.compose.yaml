@@ -1,0 +1,15 @@
+# Compose override of the extension-packages acceptance (scripts/acceptance/packages.sh), used after
+# process.compose.yaml. The api and the worker read presets from the image (/app/presets) and from a
+# second directory that holds the extension package under test.
+#   MANDATE_ACCEPT_PACKAGE_DIR   absolute path of the directory that holds the package directory
+services:
+  api:
+    environment:
+      MANDATE_PRESET_DIRS: /app/presets:/etc/mandate/packages
+    volumes:
+      - ${MANDATE_ACCEPT_PACKAGE_DIR:?set MANDATE_ACCEPT_PACKAGE_DIR}:/etc/mandate/packages:ro
+  worker:
+    environment:
+      MANDATE_PRESET_DIRS: /app/presets:/etc/mandate/packages
+    volumes:
+      - ${MANDATE_ACCEPT_PACKAGE_DIR:?set MANDATE_ACCEPT_PACKAGE_DIR}:/etc/mandate/packages:ro

@@ -17,6 +17,7 @@ describe('license headers: needsHeader, hasHeader and addHeader', () => {
     for (const p of [
       'package.json',
       'packages/config/schema/mandate-config.v1.json',
+      'packages/extension-kit/api-report.d.ts',
       'README.md',
       'packages/db/migrations/0001_x.ts',
       'spikes/s/a.ts',

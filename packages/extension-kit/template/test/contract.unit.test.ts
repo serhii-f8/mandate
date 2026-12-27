@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
 /**
  * Contract test of the preset. The package is loaded the way the server loads it, against its
  * vendored spec; recordings pin the request each operation must send and the response it must map.

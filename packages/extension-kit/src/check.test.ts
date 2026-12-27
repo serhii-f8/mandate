@@ -9,6 +9,7 @@ import { checkPackage } from './check.js';
 import { initPackage } from './init.js';
 
 const TEMPLATE = fileURLToPath(new URL('../../../examples/preset-template', import.meta.url));
+const EXAMPLE_PACKAGE = fileURLToPath(new URL('../../../examples/packages/issue-triage', import.meta.url));
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -84,6 +85,35 @@ describe('EXT-5 mandate-kit check', () => {
     const untested = await copyOfTemplate();
     await edit(untested, 'package.json', (text) => text.replace('"test": "vitest run --project unit --passWithNoTests"', '"build": "true"'));
     expect((await check(untested)).lines).toContain('FAIL package: package.json: script "test" is missing (PSET-1)');
+  });
+
+  it('EXT-4 EXT-5 a package of processes and reports only is accepted without a preset file or a contract test, and its files are checked', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mandate-kit-content-'));
+    dirs.push(root);
+    const dir = join(root, 'issue-triage');
+    await cp(EXAMPLE_PACKAGE, dir, { recursive: true });
+    const sound = await check(dir);
+    expect(sound.lines).toEqual([
+      'ok package',
+      'ok schemas',
+      'ok contract',
+      'ok files',
+      'ok load',
+      'content: processes triage.defer; reports issues.overview; slots to bind: tracker',
+      expect.stringMatching(/^integrity: sha256-/),
+      'code: no (declarative)',
+      'ok test',
+      'preset check: PASS',
+    ]);
+    await edit(dir, 'processes.yaml', (text) => text.replace('submit: auto', 'submit: sometimes'));
+    await edit(dir, 'reports.yaml', (text) => text.replace('version: 1', 'version: 1\nroles: []'));
+    const broken = await check(dir);
+    expect(broken.code).toBe(1);
+    expect(broken.lines.filter((l) => l.startsWith('FAIL load: '))).toEqual([
+      expect.stringMatching(/^FAIL load: @mandate-examples\/issue-triage\/processes\.yaml processes\[0\]\.steps\[1\]: /),
+      'FAIL load: @mandate-examples/issue-triage/reports.yaml roles: a packaged reports file holds `version` and `reports` only',
+    ]);
+    expect(broken.ran).toEqual([]);
   });
 
   it('EXT-5 a directory without a package is not checked', async () => {

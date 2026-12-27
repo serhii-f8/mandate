@@ -19,6 +19,12 @@ is the lowest range that covers the features the preset uses
 ([The `mandate` field](../guide/presets.md#the-mandate-field)). *The fields and scripts are checked
 by the command; whether the range is the lowest is not.*
 
+A preset written in a repository of its own follows the same rules with two differences: its
+directory is the repository, and `"private": true` and the `typecheck` and `lint` scripts are its
+author's choice. There the command is `mandate-kit check`
+(`@mandate/extension-kit`), which replaces the rule about changes outside the preset directory
+with one about `files` shipping everything the manifest names.
+
 ### PSET-2 Vendored spec
 
 The OpenAPI document is a file in `spec/`, reduced to the paths the preset uses. It is never

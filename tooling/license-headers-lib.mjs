@@ -8,6 +8,7 @@ const EXCLUDED_PREFIXES = [
   'packages/db/migrations/',
   'apps/worker/test/workflow-histories/',
   'packages/connector-sdk/api-report.d.ts',
+  'packages/extension-kit/api-report.d.ts',
 ];
 
 const norm = (path) => path.replaceAll('\\', '/').replace(/^\.\//, '');

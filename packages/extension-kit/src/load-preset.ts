@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createOpenApiAdapter } from '@mandate/adapters';
-import { loadConfigurationSources } from '@mandate/config';
+import { loadConfigurationSources, resolvePreset } from '@mandate/config';
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
 import { presetConnectionYaml, type ContractBinding } from '../../testing/src/preset-contract.js';
 
@@ -59,6 +59,8 @@ export interface KitPreset {
   /** The IDs of the processes and reports the package carries. */
   readonly processes: readonly string[];
   readonly reports: readonly string[];
+  /** The slots those processes and reports call through; here every slot is bound to the one connection. */
+  readonly slots: readonly string[];
   readonly settings: ConnectionSettings;
   readonly adapter: KitAdapter;
   readonly connectionTest?: { readonly operation: string; readonly args: Readonly<Record<string, unknown>> };
@@ -93,6 +95,11 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
 
   const connectionId = input.connectionId ?? 'kit';
   const adapter = createOpenApiAdapter();
+  // The slots of the processes and reports the package carries (EXT-4) are all bound to the one
+  // connection, so they load against the package's own operations. A package that does not
+  // resolve is reported by the load below.
+  const resolved = await resolvePreset({ id: 'kit', package: name, version }, [dirname(presetDir)]);
+  const slots = resolved.ok ? resolved.preset.content.slots : [];
   const text = presetConnectionYaml({
     presetId: 'kit',
     package: name,
@@ -100,6 +107,7 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
     connectionId,
     baseUrl: input.baseUrl,
     ...(input.operationPrefix === undefined ? {} : { operationPrefix: input.operationPrefix }),
+    ...(slots.length === 0 ? {} : { bind: Object.fromEntries(slots.map((slot) => [slot, connectionId])) }),
     ...(input.extraYaml === undefined ? {} : { extra: input.extraYaml }),
   });
   // The package is found by name in the directory that holds it, as in a preset directory.
@@ -146,6 +154,7 @@ export async function loadPreset(input: LoadPresetInput): Promise<LoadPresetResu
       operations,
       processes: [...configuration.processes.keys()].sort(byCodePoint),
       reports: [...configuration.reports.keys()].sort(byCodePoint),
+      slots,
       settings,
       adapter,
       ...(test === undefined ? {} : { connectionTest: { operation: test.operation, args: test.args } }),

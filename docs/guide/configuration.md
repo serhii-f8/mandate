@@ -445,7 +445,8 @@ See [Service accounts](service-accounts.md).
 | `bind` | map of slot to connection ID | none | Since 1.5.0. For a package that carries processes or reports: the connection each of its slots calls |
 | `id_prefix` | string | none | Since 1.5.0. `^[a-z][a-z0-9_]{0,30}$`. Put before the IDs of the package's processes and reports, as `<prefix>.<id>` |
 
-`mandate preset inspect <package>` prints the hash to write as `integrity`. See [Presets](presets.md).
+`mandate preset inspect <package>` prints the hash to write as `integrity`. See [Presets](presets.md)
+and [Extension packages](extension-packages.md).
 
 ### `notifications`
 

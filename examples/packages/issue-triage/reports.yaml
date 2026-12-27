@@ -1,0 +1,46 @@
+# The report of the package @mandate-examples/issue-triage (EXT-4): the issues of one repository,
+# by state and by label, and those still waiting for triage. Its sources read through the slot
+# `tracker`, as the person who opens the report.
+version: 1
+reports:
+  - id: issues.overview
+    title: Issues of a repository
+    description: >-
+      How many issues of a repository are open and closed, the open ones by label, and the open
+      issues still labelled triage.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
+        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+    sources:
+      - id: issues
+        call: { slot: tracker, operation: issues.search }
+        args: { owner: { input: owner }, repo: { input: repo }, state: all, fields: [number, state, labels] }
+        max_records: 2000
+      - id: untriaged
+        call: { slot: tracker, operation: issues.search }
+        args: { owner: { input: owner }, repo: { input: repo }, state: open, labels: [triage], fields: [number, title, updated_at] }
+        max_records: 500
+    blocks:
+      - stat:
+          title: Open issues
+          source: issues
+          count: true
+          where: [{ equals: [{ record: state }, { value: open }] }]
+      - stat:
+          title: Closed issues
+          source: issues
+          count: true
+          where: [{ equals: [{ record: state }, { value: closed }] }]
+      - bars:
+          title: Open issues by label
+          source: issues
+          count_by: labels
+          where: [{ equals: [{ record: state }, { value: open }] }]
+      - table:
+          title: Waiting for triage
+          source: untriaged
+          columns: [number, title, updated_at]

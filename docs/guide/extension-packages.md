@@ -1,0 +1,194 @@
+# Extension packages
+
+An extension package adds to an installation without changing the platform: operations for an
+upstream system (a preset), processes and reports written for a kind of system, or both. This page
+is for two readers: the person who installs a package, and the person who writes one outside the
+Mandate repository.
+
+## What a package may hold
+
+| In the package | Declared in `package.json` under `mandate` | What the installation gets |
+| --- | --- | --- |
+| Operations | `preset` (default `preset.yaml`) | Operations bound to a connection, see [Presets](presets.md) |
+| Code operations | `code` | The same, with code that runs inside the server |
+| Processes | `processes` | [Processes](processes.md) under the package's IDs |
+| Reports | `reports` | [Reports](reports.md) under the package's IDs |
+
+A package grants nothing. Whatever it holds can be used only by a role that the installation's own
+configuration grants it to.
+
+## Install a package
+
+Put the package directory where the server reads presets from (`MANDATE_PRESET_DIRS`, see
+[Where the platform finds presets](presets.md#where-the-platform-finds-presets)), then look at it:
+
+```bash
+pnpm mandate preset inspect @mandate-examples/issue-triage --preset-dir examples/packages
+```
+
+The answer names the package and its version, its content hash, whether it holds code, the SDK
+range it was written for, and the operations, processes, reports and slots it carries:
+
+```text
+package: @mandate-examples/issue-triage
+version: 1.0.0
+integrity: sha256-…
+code: no (declarative)
+sdk: ^1.5.0
+operations: 0
+processes: 1
+  triage.defer
+reports: 1
+  issues.overview
+slots to bind: tracker
+```
+
+Name it in the configuration:
+
+```yaml
+presets:
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0' }
+  - id: triage
+    package: '@mandate-examples/issue-triage'
+    version: '^1.0.0'
+    integrity: sha256-…
+    bind: { tracker: gitea }
+```
+
+### Pin what you reviewed
+
+`integrity` is the hash of the package's content as it is installed. When the content on disk
+gives another hash, the configuration is refused:
+
+```text
+presets.yaml:4:5 presets[1].integrity: preset_integrity_mismatch: expected sha256-…; the installed package @mandate-examples/issue-triage 1.0.0 is sha256-…
+```
+
+`mandate config apply` refuses the same way, and the configuration that is running stays as it is.
+To update a package, review the new version, run `preset inspect` again and change the hash: the
+update is then a configuration change like any other, in the diff and in the audit log.
+
+Set `presets_require_integrity: true` at the top level to refuse every `presets` entry without a
+pin. `mandate validate` prints one line per preset with its version, whether it holds code and
+whether it is pinned.
+
+A package with code (`code: yes`) runs inside the server with the server's access. Pin it, and
+read its code before you do.
+
+The hash covers `package.json` and everything under the entries of its `files` list. A package
+whose `files` holds a pattern (`dist/*.js`), a symbolic link or a path outside the package cannot
+be pinned; neither can one with more than 5000 files or 64 MiB.
+
+### Bind the slots
+
+A packaged process or report does not know your operation IDs. It names what it calls through a
+slot, and `bind` gives each slot one of your connections:
+
+```yaml
+bind: { tracker: gitea }
+```
+
+The call `{ slot: tracker, operation: issues.search }` then becomes the operation that the
+connection `gitea` gives `issues.search`, with the connection's `operation_prefix` if it has one.
+The connection's preset must offer every operation the package names; the loader says which one is
+missing. Every slot must be bound.
+
+`id_prefix: acme` puts a prefix before the IDs the package contributes (`acme.triage.defer`), so
+one package can be installed twice over two connections.
+
+Then grant it. The process and the report exist, and nobody may use them until a role lists them
+and holds a grant for each operation they call:
+
+```yaml
+roles:
+  - id: issue_manager
+    grants:
+      - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+    processes: [triage.defer]
+    reports: [issues.overview]
+```
+
+## Write a package outside the repository
+
+Two packages are all you install: `@mandate/connector-sdk` (the types a preset is written against)
+and `@mandate/extension-kit` (the loader, the adapter and the test helpers the platform itself
+uses, behind a small interface).
+
+```bash
+npx @mandate/extension-kit init my-preset --name @acme/notes
+cd my-preset
+npm install
+npx mandate-kit check .
+```
+
+`init` writes a working preset: `preset.yaml`, a vendored spec, recordings, a contract test and
+the preset standards (`docs/presets.md`, rules `PSET-1` to `PSET-13`). Change it into yours.
+
+`mandate-kit check` accepts the package or names what refuses it:
+
+| Step | What it checks |
+| --- | --- |
+| `package` | `name`, `version`, `mandate.sdk` and a `test` script |
+| `schemas` | Every object in an input schema is closed and every array is bounded (PSET-4) |
+| `contract` | `test/contract.unit.test.ts` exists (PSET-9) |
+| `files` | `files` ships everything the manifest and the preset name |
+| `load` | The package loads the way the server loads it |
+| `typecheck`, `lint`, `test` | The package's own scripts, when it has them |
+
+Its last lines print the hash an installation pins and whether the package holds code.
+
+In a test, `loadPreset` gives you the package as the server sees it:
+
+```ts
+import { contractRead, loadPreset, replayRecordings, startFakeUpstream } from '@mandate/extension-kit';
+
+const upstream = await startFakeUpstream();
+const loaded = await loadPreset({ presetDir, baseUrl: upstream.url });
+if (!loaded.ok) throw new Error(JSON.stringify(loaded.issues));
+const replayed = await replayRecordings(upstream, recordingsDir);
+const outcome = await contractRead({
+  adapter: loaded.preset.adapter,
+  connection: loaded.preset.settings,
+  binding: loaded.preset.binding('notes.search'),
+  args: { fields: ['id', 'title'] },
+});
+```
+
+### Processes and reports in a package
+
+Name the files in the manifest:
+
+```json
+"mandate": { "sdk": "^1.5.0", "processes": "processes.yaml", "reports": "reports.yaml" }
+```
+
+Each file holds `version: 1` and one list, in the format of the configuration's
+[`processes`](processes.md) or [`reports`](reports.md), with two differences:
+
+- A call names its operation through a slot: `call: { slot: tracker, operation: issues.search }`.
+  The slot names are yours; an installation binds each one.
+- A process carries no `triggers`. When a process runs is the installation's decision.
+
+A file holds at most 50 processes or reports. A package may hold these files and nothing else; it
+then needs no preset file and no contract test, and `mandate-kit check` checks the form of the
+files. `examples/packages/issue-triage` is such a package.
+
+## Limits
+
+- A package is not checked against an operation profile before it is bound. A slot fits a
+  connection when that connection's preset offers the operation names the package uses.
+- Pinning says the content is what was reviewed. It does not say who wrote it; there are no
+  signatures.
+- The kit loads presets for the OpenAPI adapter. A preset for an upstream MCP server loads, and its
+  operations have no recorded HTTP exchange to replay.
+- `@mandate/connector-sdk` and `@mandate/extension-kit` are prepared for publication and are not
+  published yet. Until they are, pack them from a checkout: `pnpm build`, then `pnpm pack` in
+  `packages/connector-sdk` and `packages/extension-kit`.
+
+## Background
+
+- Requirements `EXT-1` to `EXT-6`: [specification section 5.16](../SPEC.md)
+- Why it is built this way: [ADR 0083](../decisions/0083-extension-packages.md)
+- The versions of the SDK and the kit: [Versioning](versioning.md)
+- Operation names for trackers: [tracker profile](../conventions/tracker-profile.md)

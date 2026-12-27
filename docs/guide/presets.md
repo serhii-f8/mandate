@@ -83,6 +83,11 @@ not satisfy it, the configuration is refused with `preset_sdk_incompatible`. A p
 `"code": "dist/index.js"`, see [Code operations](#code-operations). Keep `files` to what must ship:
 `preset.yaml`, `spec`, `README.md` and, for code, `dist`.
 
+Since SDK 1.5.0 the field may also name a file of processes and a file of reports
+(`"processes": "processes.yaml"`, `"reports": "reports.yaml"`), and an installation may pin a
+package to its content hash. Both are described in [Extension packages](extension-packages.md),
+which also covers writing a preset outside this repository.
+
 ### `preset.yaml`
 
 The file starts with the spec and the authentication scheme, then lists operations:

@@ -18,7 +18,7 @@ MCP endpoint per single-tenant installation.
   (OAuth 2.1 / OIDC), React and Vite with MCP Apps, Zod-validated YAML configuration, Vitest and
   Testcontainers, Docker Compose.
 - **Layout:** `apps/{api,worker,web}`,
-  `packages/{core,db,config,connector-sdk,adapters,upstream,temporal,widgets,testing}`,
+  `packages/{core,db,config,connector-sdk,extension-kit,adapters,upstream,temporal,widgets,testing}`,
   `presets/{magento2-catalog,gitea-issues,gitlab-issues,openproject-work-packages}`, `deploy/`, `examples/`, `docs/`.
 
 ## Where to read
@@ -33,6 +33,7 @@ MCP endpoint per single-tenant installation.
 | Rules for presets | [docs/conventions/presets.md](docs/conventions/presets.md) |
 | Declaring and running a process | [docs/guide/processes.md](docs/guide/processes.md) |
 | Declaring a report | [docs/guide/reports.md](docs/guide/reports.md) |
+| Installing, pinning and writing an extension package | [docs/guide/extension-packages.md](docs/guide/extension-packages.md) |
 | Operation names for tracker presets | [docs/conventions/tracker-profile.md](docs/conventions/tracker-profile.md) |
 | Every command | [docs/commands.md](docs/commands.md) |
 
@@ -75,7 +76,7 @@ decide against a decision record you have not read.
   `noImplicitOverride`. No `any`, `@ts-ignore` or non-null `!` without a comment stating why.
 - External input (YAML, HTTP, MCP arguments, upstream responses, environment) is parsed with a
   schema at the boundary (Zod, or Ajv for operation input schemas); inner code takes typed values.
-- The public interface of `connector-sdk` and the configuration schema are versioned (NFR-18).
+- The public interfaces of `connector-sdk` and `extension-kit` and the configuration schema are versioned (NFR-18).
   A change to them is an API change: update the committed API reports and follow
   [docs/guide/versioning.md](docs/guide/versioning.md).
 

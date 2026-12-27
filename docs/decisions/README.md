@@ -78,3 +78,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0080](0080-processes.md) | Processes: steps prepared when reached | 2026-12-26 |
 | [0081](0081-waits-and-schedule-triggers.md) | Waits and schedule triggers for processes | 2026-12-27 |
 | [0082](0082-reports.md) | Reports: declared read-only views computed as the viewer | 2026-12-27 |
+| [0083](0083-extension-packages.md) | Extension packages: pinned content, packaged processes and reports, a kit outside the repository | 2026-12-27 |

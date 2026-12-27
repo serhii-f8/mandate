@@ -40,6 +40,7 @@ export interface KitPreset {
     readonly operations: readonly KitOperation[];
     readonly processes: readonly string[];
     readonly reports: readonly string[];
+    readonly slots: readonly string[];
     readonly settings: ConnectionSettings;
     readonly adapter: KitAdapter;
     readonly connectionTest?: {
@@ -124,6 +125,7 @@ export declare function presetConnectionYaml(input: {
     baseUrl: string;
     credentialRef?: string;
     operationPrefix?: string;
+    bind?: Readonly<Record<string, string>>;
     extra?: string;
 }): string;
 export declare function replayRecordings(fake: FakeUpstream, dir: string, options?: {

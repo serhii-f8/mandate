@@ -1,0 +1,29 @@
+# The process of the package @mandate-examples/issue-triage (EXT-4). It has the format of the
+# configuration's `processes`, with one difference: an operation is named through a slot. The
+# installation binds the slot `tracker` to one of its connections; the operation names are the
+# ones of the tracker profile, so any preset that follows the profile fits.
+version: 1
+processes:
+  - id: triage.defer
+    title: Defer untriaged issues
+    description: >-
+      Marks every open issue of a repository that is still labelled triage as bug and wontfix,
+      unless an open issue is already marked wontfix.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
+        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+    steps:
+      - id: deferred
+        call: { slot: tracker, operation: issues.search }
+        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+      - id: defer
+        call: { slot: tracker, operation: issues.set_labels }
+        submit: auto
+        require:
+          - code: already_deferred
+            require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
+        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }

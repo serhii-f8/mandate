@@ -1,0 +1,20 @@
+{
+  "name": "@mandate-examples/issue-triage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An extension package without code: a triage process and an issues report for any tracker preset that follows the tracker profile.",
+  "license": "Apache-2.0",
+  "mandate": {
+    "sdk": "^1.5.0",
+    "processes": "processes.yaml",
+    "reports": "reports.yaml"
+  },
+  "files": [
+    "processes.yaml",
+    "reports.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "mandate-kit check ."
+  }
+}

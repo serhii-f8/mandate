@@ -5,12 +5,13 @@ The product follows [semantic versioning](https://semver.org). The current relea
 
 ## What is versioned
 
-Four things carry a version, and two of them are public interfaces with a written contract.
+Five things carry a version, and three of them are public interfaces with a written contract.
 
 | Artifact | Version | Where you see it | Public contract |
 | --- | --- | --- | --- |
 | Product (`api`, `worker`, images) | 1.5.0 | `version` field of `GET /healthz`; image label `org.opencontainers.image.version` | The behaviour this guide describes |
 | Connector SDK (`@mandate/connector-sdk`) | 1.5.0 | package version; `CONNECTOR_SDK_VERSION` | `packages/connector-sdk/api-report.d.ts`; the preset format in `packages/config/schema/mandate-preset.v1.json` |
+| Extension kit (`@mandate/extension-kit`) | 1.5.0 | package version; `EXTENSION_KIT_VERSION`; `mandate-kit --version` | `packages/extension-kit/api-report.d.ts` |
 | Configuration schema | 1.5.0 | `CONFIG_SCHEMA_VERSION`; the `version: 1` line of every YAML file is its major | `packages/config/schema/mandate-config.v1.json` |
 | Presets (`@mandate/magento2-catalog`, `@mandate/gitea-issues`, `@mandate/gitlab-issues`, `@mandate/openproject-work-packages`) | 1.1.0 (`magento2-catalog`), 1.1.0 (`gitea-issues`), 1.0.0 (`gitlab-issues`), 1.0.0 (`openproject-work-packages`) | package version | Each preset's `mandate.sdk` range |
 
@@ -37,6 +38,9 @@ The contracts are committed as generated files, so a change to them shows up in 
 
 - `packages/connector-sdk/api-report.d.ts`: every declaration reachable from the SDK entry, with
   comments removed. Its first line names the SDK version.
+- `packages/extension-kit/api-report.d.ts`: the same for the extension kit, the interface a preset
+  written outside this repository tests against (EXT-5). The kit bundles the loader and the adapter,
+  so it is released with the product and carries the product's version.
 - `packages/config/schema/mandate-config.v1.json`: the JSON Schema of the root configuration object. It
   carries `x-mandate-schema-version`. Editors can use it for completion and validation: start a YAML file
   with `# yaml-language-server: $schema=...` pointing at it.
@@ -45,7 +49,7 @@ The contracts are committed as generated files, so a change to them shows up in 
   `$defs.packageJsonMandate` that of the `mandate` block of a preset's `package.json`. It is versioned with
   the connector SDK, so it carries `x-mandate-sdk-version`, and a preset's `mandate.sdk` range covers it.
 
-CI regenerates all three and fails when a file is stale (`--check`). A semver gate then compares each
+CI regenerates all four and fails when a file is stale (`--check`). A semver gate then compares each
 report with the one at the merge base of the branch and `main` (on `main` itself, with the first parent
 of `HEAD`). It compares lines within their context, the chain of enclosing `{` and `[` lines, so a line
 that moves from one interface or schema object to another counts as removed and added. It classifies
