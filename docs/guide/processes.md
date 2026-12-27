@@ -137,10 +137,77 @@ last one. A run that cannot go on ends `stopped` with one code:
 | `read_failed` | A read failed upstream. |
 | `operation_missing` | The operation is no longer defined or enabled. |
 | `preparation_failed` | The step could not be prepared. |
-| `expired` | No progress for `process_runs.expire_after_hours` (168 by default). |
+| `expired` | No progress for `process_runs.expire_after_hours` (168 by default). A step that waits as declared is progress. |
+| `wait_timeout` | A `wait_until` step did not see its condition within `timeout_seconds`. |
+| `unconfirmed_write` | A run started by a trigger reached a write that needs no approval; nobody is there to confirm it. |
 
 The starter may stop a run with `cancel_process_run`. It stops before its next step; a change-set it
 already prepared stays the starter's, to cancel or to carry through.
+
+## Wait
+
+A step may wait instead of calling an operation:
+
+```yaml
+steps:
+  - id: settle
+    wait: { seconds: 3600 }
+  - id: built
+    wait_until:
+      call: builds.get          # an operation of yours that returns one record
+      args: { id: { input: build } }
+      require: [{ equals: [{ record: status }, { value: passed }] }]
+      every_seconds: 600
+      timeout_seconds: 86400
+```
+
+`wait` holds the run for that long, counted from the moment the step is reached. `wait_until`
+reads one record every `every_seconds` and goes on when every predicate holds; `{ record: <field> }`
+is a field of the record just read, and later steps may use the record
+(`{ from: built, value: version }`). The read is an ordinary call as the starter: it needs the
+grant, counts against `calls_per_minute`, and a denial stops the run. The operation must return one
+record, so it declares no `paging`. When `timeout_seconds` pass first, the run stops with
+`wait_timeout`.
+
+A wait survives restarts and may be longer than the expiry period: a run that waits as declared
+does not expire. The run's page shows which step waits.
+
+## Start it on a schedule
+
+A process may start by itself:
+
+```yaml
+service_accounts:
+  - { client_id: triage-bot, role: issue_manager }
+processes:
+  - id: triage.nightly
+    # …
+    triggers:
+      - id: nightly-triage
+        schedule: { cron: '0 2 * * *', timezone: Europe/Berlin }
+        as: triage-bot
+        input: { owner: acme, repo: website }
+```
+
+At each firing the worker starts a run as the service account, with the trigger's input, through
+the same check as a call of the tool. What follows is an ordinary run with these differences:
+
+- Every write step must be `submit: auto` (the loader refuses the process otherwise), and the
+  account's role must ask for approval of it. The change-set then waits for an approver like any
+  other. A triggered write that needs no approval stops the run with `unconfirmed_write`: nothing
+  is ever written without a person having approved it.
+- The run is shown, with its trigger, to everyone whose role lists the process, on its page and
+  through `get_process_run`; they may cancel it. The service account needs no OAuth client for
+  this.
+- A firing while the trigger's previous run is still running is skipped. A firing missed while the
+  system was down is not made up.
+
+The cron has five numeric fields (minute, hour, day of month, month, day of week) with `*`, lists,
+ranges and steps: `*/15 * * * *`, `0 6 * * 1-5`. Names and a seconds field are refused.
+
+A trigger that is added, changed or removed takes effect within a minute of the configuration
+being applied. Every firing is in the audit log: `trigger.fired` with the run, `trigger.skipped`,
+or `trigger.refused` with a reason.
 
 ## Roll a step back
 
@@ -162,6 +229,9 @@ the end with the starter as actor, and never an input, an argument or anything a
 - An operation of an MCP upstream cannot be a step.
 - A change-set of a run cannot be put in a plan.
 - Steps run one after another. There is no branching, no loop and no parallel step.
+- A wait is at most 30 days. A process has at most 10 triggers.
+- A process cannot be started by an HTTP call from another system; a service account can call its
+  tool over MCP.
 
 ## Try it
 
@@ -169,7 +239,14 @@ the end with the starter as actor, and never an input, an argument or anything a
 stack: it starts the process as one user, approves the step as another, checks the labels in Gitea,
 shows that a second run is stopped by the guard, rolls the step back and cancels a third run.
 
+`bash scripts/acceptance/triggers.sh` does the same for a process that starts on a schedule and
+waits (`nightly-triage.yaml` in the same directory): a run appears without a call, waits, is
+submitted for approval as the service account, a second firing is skipped, and removing the
+trigger deletes the schedule.
+
 ## Background
 
-- [Specification](../SPEC.md), section 5.13: requirements `PRC-1` to `PRC-10`, and `UI-8`.
+- [Specification](../SPEC.md), sections 5.13 and 5.14: requirements `PRC-1` to `PRC-12`, `TRG-1` to `TRG-3`, and `UI-8`.
 - [ADR 0080](../decisions/0080-processes.md): why a process is a list of change-sets.
+- [ADR 0081](../decisions/0081-waits-and-schedule-triggers.md): how a run waits and why a trigger is a Temporal schedule.
+- [`examples/processes/nightly-triage.yaml`](../../examples/processes/nightly-triage.yaml): a process with a wait and a trigger.

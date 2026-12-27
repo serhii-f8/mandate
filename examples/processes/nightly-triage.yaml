@@ -1,0 +1,59 @@
+# An example of a process that starts by itself (TRG-1 to TRG-3) and waits (PRC-11), for a tracker
+# bound through the preset @mandate/gitea-issues. It is the process of `defer-triage.yaml` with a
+# schedule in front: every night a service account starts it, the run waits a minute, and the
+# write is submitted for the approval the account's role asks for. Nobody is at a chat for such a
+# run, so every write step is `submit: auto`, and the role must ask for approval: a triggered
+# write that needs no approval stops the run (`unconfirmed_write`).
+#
+# Next to it the configuration needs the service account and its role:
+#
+#   service_accounts:
+#     - { client_id: triage-bot, role: issue_manager }
+#   roles:
+#     - id: issue_manager
+#       grants:
+#         - { operation: issues.search, scope: { owner: [acme], repo: [website] } }
+#         - { operation: issues.get_many, scope: { owner: [acme], repo: [website] } }
+#         - { operation: issues.set_labels, scope: { owner: [acme], repo: [website] } }
+#       approval: { required: always, steps: [{ role: content_lead }] }
+#       processes: [triage.nightly]
+#
+# The account needs no OAuth client for this: the trigger names it, and the run acts with its
+# role. People whose role lists the process see the run and may cancel it.
+#
+# `scripts/acceptance/triggers.sh` runs this file against the Gitea sandbox, with the schedule
+# changed to every minute.
+version: 1
+processes:
+  - id: triage.nightly
+    title: Defer untriaged issues every night
+    description: >-
+      Every night, marks every open issue of the repository that is still labelled triage as bug
+      and wontfix, unless an open issue is already marked wontfix.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
+        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+    triggers:
+      # 02:00 in Berlin, every day. A firing while the last run still runs is skipped.
+      - id: nightly-triage
+        schedule: { cron: '0 2 * * *', timezone: Europe/Berlin }
+        as: triage-bot
+        input: { owner: acme, repo: website }
+    steps:
+      # A wait: the run does nothing for a minute, and survives a restart while it waits.
+      - id: settle
+        wait: { seconds: 60 }
+      - id: deferred
+        call: issues.search
+        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+      - id: defer
+        call: issues.set_labels
+        submit: auto
+        require:
+          - code: already_deferred
+            require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
+        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }

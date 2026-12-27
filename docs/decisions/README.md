@@ -76,3 +76,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0078](0078-operation-profile-for-trackers.md) | Operation profile for tracker presets | 2026-12-26 |
 | [0079](0079-shared-call-path.md) | One call path for a tool call and a process step | 2026-12-26 |
 | [0080](0080-processes.md) | Processes: steps prepared when reached | 2026-12-26 |
+| [0081](0081-waits-and-schedule-triggers.md) | Waits and schedule triggers for processes | 2026-12-27 |

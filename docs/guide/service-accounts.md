@@ -103,3 +103,9 @@ The loader refuses a `write_opaque` grant without approval steps unless you set 
   accounts are identified by `azp` and mapped to one role.
 - [ADR 0051](../decisions/0051-mcp-upstream-opaque-presets-service-accounts-details.md): the `service:<client_id>` subject and the
   client credentials rule.
+
+## Starting a process on a schedule
+
+A process may name a service account in a trigger (`triggers[].as`). The run then starts as that
+account at each firing, with the account's role, without the account calling anything: it needs no
+OAuth client for this. See [Processes](processes.md#start-it-on-a-schedule).

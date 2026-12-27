@@ -520,8 +520,7 @@ files:
 ### `processes`
 
 Declared processes (PRC-1, since 1.5.0), collected across documents. A process is an ordered list
-of steps; each calls one operation. This release loads, checks and explains processes; it does not
-run them yet.
+of steps; a step calls one operation or waits. See [Processes](processes.md).
 
 | Key | Type | Default | Bounds / notes |
 | --- | --- | --- | --- |
@@ -531,10 +530,26 @@ run them yet.
 | `input_schema` | JSON Schema object | required | `type: object` at its root |
 | `steps` | list | required | 1-20 steps |
 | `steps[].id` | id | required | Unique in the process |
-| `steps[].call` | operation ID | required | A defined, enabled operation. With an `operation_prefix`, the prefixed ID |
+| `steps[].call` | operation ID | required unless the step waits | A defined, enabled operation. With an `operation_prefix`, the prefixed ID |
 | `steps[].args` | map | `{}` | Literals and references, see below |
 | `steps[].require` | list | `[]` | Up to 20 of `{ code, require: [predicate, ...] }`; all predicates of an entry must hold |
 | `steps[].submit` | `manual` or `auto` | `manual` | For a write step |
+| `steps[].wait.seconds` | integer | none | 1-2592000 (30 days). A step with `wait` has only `id` and `wait` (PRC-11) |
+| `steps[].wait_until.call` | operation ID | required | A read of one record: an operation that declares no `paging`. A step with `wait_until` has only `id` and `wait_until` (PRC-12) |
+| `steps[].wait_until.args` | map | `{}` | As `steps[].args` |
+| `steps[].wait_until.require` | list of predicates | required | 1-20; all must hold. `{ record: <field> }` is a field of the record just read |
+| `steps[].wait_until.every_seconds` | integer | 300 | 60-86400 |
+| `steps[].wait_until.timeout_seconds` | integer | required | 60-2592000; then the run stops `wait_timeout` |
+| `triggers` | list | none | Up to 10 (TRG-1) |
+| `triggers[].id` | id | required | Unique across all processes |
+| `triggers[].schedule.cron` | string | required | Five numeric fields (minute hour day-of-month month day-of-week) with `*`, lists, ranges and steps; no names, no seconds |
+| `triggers[].schedule.timezone` | string | `UTC` | An IANA time zone |
+| `triggers[].as` | string | required | The `client_id` of a service account whose role lists the process and grants every operation its steps call |
+| `triggers[].input` | map of literals | `{}` | Must match `input_schema` |
+
+A process with triggers must have `submit: auto` on every write step, and the role of the service
+account must ask for approval of those writes: a triggered write that needs no approval stops the
+run with `unconfirmed_write`.
 
 A mapping in `args` whose keys are exactly those of one reference is replaced by its value;
 anything else is a literal:
@@ -553,8 +568,8 @@ against its input schema. A step whose list is empty is skipped, and so is a lat
 a list from it; no requirement over a skipped step holds, so a guard that did not run stops the
 run.
 
-No shipped preset declares `paging` yet, and `overrides` cannot add it, so the items or the count
-of a preset's read cannot be used in a process until its preset declares it.
+`overrides` cannot add `paging`, so the items or the count of a preset's read can be used in a
+process only when the preset declares it (`@mandate/gitea-issues` does for `issues.search`).
 
 A predicate is `{ present: <reference> }`, `{ absent: <reference> }`,
 `{ equals: [<reference>, <reference> or { value: <literal> }] }` or
