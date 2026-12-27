@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+/**
+ * One firing of a schedule trigger (TRG-3): under the active configuration, as the trigger's
+ * service account, through the same start check and the same run start as a call of the process
+ * tool (PRC-3, PRC-7). A firing while the trigger's previous run is still running is skipped.
+ * Every firing leaves one `trigger.*` row; none carries the input (SEC-3).
+ */
+import { processStartCheck, type LoadedConfiguration } from '@mandate/config';
+import { policyDecisionAuditEvent, rolesOf, serviceSubject, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
+import { startRun, type StartRunDeps } from './start-run.js';
+
+export type FireOutcome =
+  | { readonly kind: 'fired'; readonly runId: string }
+  | { readonly kind: 'skipped'; readonly reason: 'previous_run_running' }
+  | { readonly kind: 'refused'; readonly reason: 'unknown_trigger' | 'policy_denied' | 'invalid_input' | 'executor_unavailable' };
+
+export interface FireTriggerDeps extends Omit<StartRunDeps, 'runs'> {
+  readonly runs: Pick<ProcessRunRepository, 'create' | 'end' | 'runningOfTrigger'>;
+  /** The current configuration (it changes on a reload). */
+  readonly configuration: () => LoadedConfiguration;
+  readonly audit: AuditLog;
+}
+
+/** The shape of an ID of the configuration; anything else names no trigger and is not written down. */
+const TRIGGER_ID = /^[a-z][a-z0-9_-]{0,62}$/;
+
+export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Promise<FireOutcome> {
+  const configuration = deps.configuration();
+  const correlationId = deps.newId();
+  const trigger = TRIGGER_ID.test(triggerId) ? configuration.triggers.get(triggerId) : undefined;
+  const definition = trigger === undefined ? undefined : configuration.processes.get(trigger.processId);
+
+  const row = (action: 'trigger.fired' | 'trigger.skipped' | 'trigger.refused', actor: Pick<Caller, 'subject' | 'clientId'> | undefined, details: Readonly<Record<string, string>>) =>
+    deps.audit.append({
+      id: deps.newId(),
+      actor: actor?.subject ?? 'system',
+      ...(actor?.clientId === undefined ? {} : { clientId: actor.clientId }),
+      action,
+      subject: TRIGGER_ID.test(triggerId) ? triggerId : 'invalid',
+      outcome: action === 'trigger.refused' ? 'denied' : 'ok',
+      correlationId,
+      details,
+    });
+
+  if (trigger === undefined || definition === undefined) {
+    await row('trigger.refused', undefined, { reason: 'unknown_trigger' });
+    return { kind: 'refused', reason: 'unknown_trigger' };
+  }
+  const caller: Caller = { subject: serviceSubject(trigger.as), groups: [], clientId: trigger.as };
+  const process = definition.id;
+
+  if (await deps.runs.runningOfTrigger(trigger.id)) {
+    await row('trigger.skipped', caller, { process, reason: 'previous_run_running' });
+    return { kind: 'skipped', reason: 'previous_run_running' };
+  }
+
+  // PRC-3, POL-8: the decision is on record before anything starts; an audit that fails throws (SEC-1).
+  const roles = rolesOf(caller, configuration.policy);
+  const check = processStartCheck(configuration, caller, process);
+  const decision: PolicyDecision =
+    check.effect === 'allow'
+      ? { effect: 'allow', rule: check.rule, roles }
+      : { effect: 'deny', rule: check.reason === 'operation_not_granted' ? `role:${check.role}/process:${process}` : 'default-deny', reason: 'no_grant', roles };
+  await deps.audit.append(policyDecisionAuditEvent({ id: deps.newId(), caller, tool: process, decision, correlationId }));
+  if (decision.effect === 'deny') {
+    await row('trigger.refused', caller, { process, reason: 'policy_denied' });
+    return { kind: 'refused', reason: 'policy_denied' };
+  }
+
+  // The loader checked the input; a schema the process changed since is caught here.
+  if (configuration.processValidators.get(process)?.(trigger.input).ok !== true) {
+    await row('trigger.refused', caller, { process, reason: 'invalid_input' });
+    return { kind: 'refused', reason: 'invalid_input' };
+  }
+
+  const started = await startRun(deps, { definition, caller, correlationId, input: trigger.input, configHash: configuration.hash, trigger: trigger.id });
+  if (!started.ok) {
+    await row('trigger.refused', caller, { process, reason: 'executor_unavailable', run_id: started.runId });
+    return { kind: 'refused', reason: 'executor_unavailable' };
+  }
+  await row('trigger.fired', caller, { process, run_id: started.run.id });
+  return { kind: 'fired', runId: started.run.id };
+}

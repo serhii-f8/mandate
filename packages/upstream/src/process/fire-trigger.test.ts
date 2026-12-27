@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Mandate Authors
+import { describe, expect, it } from 'vitest';
+import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
+import type { AuditEventInput } from '@mandate/core';
+import { InMemoryAuditLog, InMemoryProcessRunRepository } from '@mandate/testing';
+import { fireTrigger } from './fire-trigger.js';
+
+const NOW = new Date('2026-12-27T02:00:00.000Z');
+const MARKER = 'zz-milestone-value';
+
+function yaml(o: { lists?: boolean; input?: string; triggers?: boolean } = {}): string {
+  return `version: 1
+connections:
+  - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
+operations:
+  - id: issues.search
+    connection: tracker
+    risk: read
+    description: Search issues.
+    upstream: { method: GET, path: /issues, query: { milestone: { arg: milestone } } }
+    input_schema: { type: object, additionalProperties: false, properties: { milestone: { type: string } } }
+roles:
+  - id: releaser
+    grants: [{ operation: issues.search }]
+${o.lists === false ? '' : '    processes: [release.check]\n'}service_accounts:
+  - { client_id: release-bot, role: releaser }
+processes:
+  - id: release.check
+    title: Check a release
+    input_schema: { type: object, properties: { milestone: { type: string } }, required: [milestone], additionalProperties: false }
+${o.triggers === false ? '' : `    triggers:\n      - { id: nightly, schedule: { cron: '0 2 * * *' }, as: release-bot, input: ${o.input ?? `{ milestone: ${MARKER} }`} }\n`}    steps:
+      - { id: found, call: issues.search, args: { milestone: { input: milestone } } }
+`;
+}
+
+async function config(text: string): Promise<LoadedConfiguration> {
+  const loaded = await loadConfigurationSources([{ file: 'config.yaml', text }]);
+  if (!loaded.ok) throw new Error(JSON.stringify(loaded.issues));
+  return loaded.configuration;
+}
+
+async function setup(o: { configuration?: LoadedConfiguration; failStart?: boolean } = {}) {
+  let configuration = o.configuration ?? (await config(yaml()));
+  const audit = new InMemoryAuditLog();
+  const runs = new InMemoryProcessRunRepository(audit);
+  const started: string[] = [];
+  let n = 0;
+  const deps = {
+    runs,
+    audit,
+    configuration: () => configuration,
+    links: {
+      startProcess: (id: string) => {
+        started.push(id);
+        return o.failStart === true ? Promise.reject(new Error('temporal unreachable')) : Promise.resolve();
+      },
+    },
+    newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    now: () => NOW,
+  };
+  const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
+  return { audit, runs, started, deps, rows, use: (next: LoadedConfiguration) => (configuration = next) };
+}
+
+describe('TRG-3 a trigger firing', () => {
+  it('TRG-3 starts a run of its process as the service account with the trigger input, and audits the decision and the firing', async () => {
+    const t = await setup();
+    const outcome = await fireTrigger(t.deps, 'nightly');
+    expect(outcome.kind).toBe('fired');
+    if (outcome.kind !== 'fired') return;
+    const run = await t.runs.get(outcome.runId);
+    expect(run).toMatchObject({ processId: 'release.check', trigger: 'nightly', status: 'running', input: { milestone: MARKER }, starter: { subject: 'service:release-bot', groups: [], clientId: 'release-bot' } });
+    expect(t.started).toEqual([outcome.runId]);
+    expect(t.rows('policy.decision')).toMatchObject([{ actor: 'service:release-bot', subject: 'release.check', decision: 'allow', details: { rule: 'role:releaser/process:release.check', roles: ['releaser'] } }]);
+    expect(t.rows('trigger.fired')).toMatchObject([{ actor: 'service:release-bot', subject: 'nightly', outcome: 'ok', details: { process: 'release.check', run_id: outcome.runId } }]);
+    // One correlation ID ties the decision, the firing and the run together.
+    const correlation = new Set(t.audit.events.map((e) => e.correlationId));
+    expect(correlation.size).toBe(1);
+    expect(run?.correlationId).toBe([...correlation][0]);
+  });
+
+  it('SEC-3 TRG-3 no audit row of a firing carries the input', async () => {
+    const t = await setup();
+    await fireTrigger(t.deps, 'nightly');
+    expect(JSON.stringify(t.audit.events)).not.toContain(MARKER);
+  });
+
+  it('TRG-3 a firing while the previous run of the trigger is still running is skipped: no second run, one trigger.skipped row', async () => {
+    const t = await setup();
+    const first = await fireTrigger(t.deps, 'nightly');
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
+    expect(t.started).toHaveLength(1);
+    expect(t.rows('trigger.skipped')).toMatchObject([{ subject: 'nightly', outcome: 'ok', details: { process: 'release.check', reason: 'previous_run_running' } }]);
+    // Once that run ended, the trigger fires again.
+    if (first.kind !== 'fired') throw new Error('not fired');
+    await t.runs.end(first.runId, 'completed', undefined, { id: 'e-end', actor: 'system', action: 'process.ended', subject: 'release.check', outcome: 'ok', correlationId: 'c', details: {} });
+    expect((await fireTrigger(t.deps, 'nightly')).kind).toBe('fired');
+  });
+
+  it('TRG-3 a trigger the active configuration no longer has is refused unknown_trigger and starts nothing', async () => {
+    const t = await setup();
+    t.use(await config(yaml({ triggers: false })));
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'unknown_trigger' });
+    expect(t.started).toEqual([]);
+    expect(t.rows('trigger.refused')).toMatchObject([{ actor: 'system', subject: 'nightly', outcome: 'denied', details: { reason: 'unknown_trigger' } }]);
+  });
+
+  it.each(['', 'x'.repeat(65), 'Nightly', "n' OR 1=1 --", 'a\u0000b'])('TRG-3 a malformed trigger ID %j is refused unknown_trigger and is not written to the audit', async (id) => {
+    const t = await setup();
+    expect(await fireTrigger(t.deps, id)).toEqual({ kind: 'refused', reason: 'unknown_trigger' });
+    expect(t.rows('trigger.refused')).toMatchObject([{ subject: 'invalid', details: { reason: 'unknown_trigger' } }]);
+  });
+
+  it('SEC-1 TRG-3 a service account whose role no longer lists the process is refused policy_denied, with the deny decision on record', async () => {
+    // A trigger like this cannot be loaded; a reload between the check and the firing is what this stands for.
+    const base = await config(yaml());
+    const without = await config(yaml({ lists: false, triggers: false }));
+    const t = await setup({ configuration: { ...without, triggers: base.triggers } });
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'policy_denied' });
+    expect(t.started).toEqual([]);
+    expect(t.rows('policy.decision')).toMatchObject([{ actor: 'service:release-bot', decision: 'deny', outcome: 'denied', details: { rule: 'default-deny', reason: 'no_grant' } }]);
+    expect(t.rows('trigger.refused')).toMatchObject([{ actor: 'service:release-bot', subject: 'nightly', details: { process: 'release.check', reason: 'policy_denied' } }]);
+  });
+
+  it('TRG-3 an input the process no longer accepts is refused invalid_input', async () => {
+    const base = await config(yaml());
+    const nightly = base.triggers.get('nightly');
+    if (nightly === undefined) throw new Error('no trigger');
+    const t = await setup({ configuration: { ...base, triggers: new Map([['nightly', { ...nightly, input: { milestone: 7 } }]]) } });
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'invalid_input' });
+    expect(t.started).toEqual([]);
+    expect(t.rows('trigger.refused')).toMatchObject([{ details: { reason: 'invalid_input' } }]);
+  });
+
+  it('TRG-3 a run whose workflow cannot be started is stopped, and the firing is refused executor_unavailable', async () => {
+    const t = await setup({ failStart: true });
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'executor_unavailable' });
+    expect(await t.runs.runningOfTrigger('nightly')).toBe(false);
+    expect(t.rows('trigger.refused')).toMatchObject([{ details: { reason: 'executor_unavailable' } }]);
+    expect(t.rows('trigger.fired')).toHaveLength(0);
+  });
+
+  it('SEC-1 TRG-3 nothing starts when the decision cannot be audited', async () => {
+    const t = await setup();
+    t.audit.failNext = new Error('audit down');
+    await expect(fireTrigger(t.deps, 'nightly')).rejects.toThrow();
+    expect(t.started).toEqual([]);
+  });
+});

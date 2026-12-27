@@ -4,3 +4,4 @@
 export { smokeWorkflow } from './smoke.js';
 export { changesetWorkflow } from './changeset.js';
 export { processWorkflow } from './process.js';
+export { triggerWorkflow } from './trigger.js';

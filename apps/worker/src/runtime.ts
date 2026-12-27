@@ -31,7 +31,7 @@ import {
   sealAuditChain,
   type Database,
 } from '@mandate/db';
-import { clientDataConverter, parseTemporalKeys, TemporalExecutor, TemporalProcessLinks, TemporalWorkflowStarter, workerDataConverter, type ActivityTuning } from '@mandate/temporal';
+import { clientDataConverter, parseTemporalKeys, reconcileSchedules, TemporalExecutor, TemporalProcessLinks, TemporalSchedulePort, TemporalWorkflowStarter, workerDataConverter, type ActivityTuning } from '@mandate/temporal';
 import {
   assertFullyChecked,
   configurationLoadOptions,
@@ -49,7 +49,8 @@ import { Client } from '@temporalio/client';
 import { OpenTelemetryWorkflowClientInterceptor } from '@temporalio/interceptors-opentelemetry';
 import { NativeConnection, type Worker } from '@temporalio/worker';
 import type { Logger } from 'pino';
-import { createActivities, createExecutionGuard, createProcessActivities, echo, withRunNotification, type WorkerActivities } from './activities/index.js';
+import { createActivities, createExecutionGuard, createProcessActivities, createTriggerActivities, echo, withRunNotification, type WorkerActivities } from './activities/index.js';
+import { createScheduleJobs } from './schedule-jobs.js';
 import { createAuditJobs } from './audit-jobs.js';
 import { createFileJobs, FILE_PURGE_BATCH } from './file-jobs.js';
 import { createProcessJobs, RUN_EXPIRY_BATCH } from './process-jobs.js';
@@ -130,6 +131,18 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
     newId: randomUUID,
     now: () => new Date(),
   });
+  // TRG-3: a firing starts a run exactly as the process tool does, as the trigger's service account.
+  const trigger = createTriggerActivities({
+    runs: stores.runs,
+    audit: stores.audit,
+    configuration: () => configuration.current,
+    links: stores.processLinks,
+    newId: randomUUID,
+    now: () => new Date(),
+    onStartFailure: (runId, error) => {
+      logger.warn({ runId, err: error instanceof Error ? error.name : 'unknown' }, 'process workflow start failed');
+    },
+  });
   const changesets = createActivities({
       repository,
       configuration: () => configuration.current,
@@ -155,7 +168,7 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
   const told = withRunNotification(changesets, (changesetId) => process.notifyRun(changesetId), (error) => {
     logger.warn({ err: error }, 'process run not notified');
   });
-  return { echo, ...told, ...process };
+  return { echo, ...told, ...process, ...trigger };
 }
 
 /**
@@ -386,6 +399,16 @@ export async function startWorkerRuntime(
         ),
       logger,
     });
+    // TRG-3: one Temporal schedule per trigger of the active configuration, read on every pass (CFG-2).
+    const schedulePort = new TemporalSchedulePort({ client: temporalClient, taskQueue: env.taskQueue });
+    const scheduleJobs = createScheduleJobs({
+      reconcile: () =>
+        reconcileSchedules(
+          schedulePort,
+          [...configuration.current.triggers.values()].map((t) => ({ triggerId: t.id, cron: t.schedule.cron, timezone: t.schedule.timezone })),
+        ),
+      logger,
+    });
     const running = await createWorker({
       connection,
       namespace: env.temporalNamespace,
@@ -407,10 +430,11 @@ export async function startWorkerRuntime(
         const jobs = auditJobs.start();
         const purging = fileJobs.start();
         const expiring = processJobs.start();
+        const scheduling = scheduleJobs.start();
         try {
           await running.run();
         } finally {
-          await Promise.all([delivery.stop(), jobs.stop(), purging.stop(), expiring.stop()]);
+          await Promise.all([delivery.stop(), jobs.stop(), purging.stop(), expiring.stop(), scheduling.stop()]);
         }
       },
       close: async () => {

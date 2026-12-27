@@ -25,7 +25,7 @@ const fixtures = readdirSync(historiesDir, { withFileTypes: true })
 
 /**
  * The data converter a type's histories were recorded with. `smokeWorkflow`'s fixture predates
- * the codec (SEC-4) and is plaintext; `changesetWorkflow`'s and `processWorkflow`'s are encrypted with the fixed test key.
+ * the codec (SEC-4) and is plaintext; `changesetWorkflow`'s, `processWorkflow`'s and `triggerWorkflow`'s are encrypted with the fixed test key.
  * A type without an entry fails the gate until its converter is named here.
  */
 function converterFor(type: string): DataConverter | undefined {
@@ -34,6 +34,7 @@ function converterFor(type: string): DataConverter | undefined {
       return undefined;
     case 'changesetWorkflow':
     case 'processWorkflow':
+    case 'triggerWorkflow':
       return workerDataConverter(parseTemporalKeys(TEST_TEMPORAL_KEYS));
     default:
       throw new Error(`no replay converter for workflow type ${type}`);
@@ -173,6 +174,8 @@ describe('EXE-10 workflow replay gate', () => {
   it('EXE-10 PRC-7 has the required processWorkflow fixtures, and the change-set history that tells its run', () => {
     const names = (type: string): string[] => fixtures.filter((f) => f.type === type).map((f) => f.name.replace(/\.json$/, ''));
     expect(names('processWorkflow')).toEqual(expect.arrayContaining(REQUIRED_PROCESS_FIXTURES));
+    // TRG-3: a firing that starts a run.
+    expect(names('triggerWorkflow')).toEqual(expect.arrayContaining(['fired']));
     expect(names('changesetWorkflow')).toEqual(expect.arrayContaining(['run-notified', 'run-notified-traced']));
     const notified = readFileSync(`${historiesDir}changesetWorkflow/run-notified.json`, 'utf8');
     expect(notified).toContain('"notifyRun"');

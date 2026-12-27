@@ -20,6 +20,7 @@ import {
   type ChangesetActivities,
   type ProcessActivities,
   type ProcessNotifyActivities,
+  type TriggerActivities,
   type ProcessTuning,
 } from '@mandate/temporal';
 import { ScriptedWriter } from '@mandate/testing';
@@ -31,6 +32,7 @@ import {
   createActivities,
   createExecutionGuard,
   createProcessActivities,
+  createTriggerActivities,
   echo,
   withRunNotification,
   type ActivityDeps,
@@ -191,7 +193,7 @@ const noReads: UpstreamReader = {
   read: () => Promise.reject(new Error('no reader configured for this test')),
 };
 
-type Registered = ChangesetActivities & ProcessActivities & ProcessNotifyActivities;
+type Registered = ChangesetActivities & ProcessActivities & ProcessNotifyActivities & TriggerActivities;
 
 function spied(a: Registered, spy: ((activity: string) => unknown) | undefined): Registered {
   if (spy === undefined) return a;
@@ -215,6 +217,7 @@ function spied(a: Registered, spy: ((activity: string) => unknown) | undefined):
     advancePlan: async (id) => (await before('advancePlan'), a.advancePlan(id)),
     advanceStep: async (runId, position, changesetId) => (await before('advanceStep'), a.advanceStep(runId, position, changesetId)),
     notifyRun: async (id) => (await before('notifyRun'), a.notifyRun(id)),
+    fireTrigger: async (id) => (await before('fireTrigger'), a.fireTrigger(id)),
   };
 }
 
@@ -267,7 +270,9 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     now: opts.now ?? (() => new Date()),
     tuning: { lookMs: 60_000, rateRetryMs: 1_000, ...opts.processTuning },
   });
-  const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process };
+  // TRG-3: a trigger firing, wired as the runtime wires it.
+  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now: opts.now ?? (() => new Date()) });
+  const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process, ...trigger };
   const worker = await createWorker({
     connection: opts.connection ?? infra.env.nativeConnection,
     namespace: 'default',

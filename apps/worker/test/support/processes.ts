@@ -22,6 +22,8 @@ export const APPROVING_RELEASE_GROUP = 'approving-release';
 export const LIMITED_RELEASE_GROUP = 'limited-release';
 export const RUN_REVIEWER_GROUP = 'reviewers';
 export const STARTER = 'alice';
+/** TRG-1: the trigger of `release.close` in the test configuration. */
+export const TRIGGER_ID = 'nightly';
 
 const SOURCE = `version: 1
 connections:
@@ -76,8 +78,13 @@ processes:
   - id: release.close
     title: Close a release
     input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string } } }
+    # TRG-1: fires as the service account below; the schedule itself is made by the test that needs one.
+    triggers:
+      - { id: nightly, schedule: { cron: '0 2 * * *' }, as: release-bot, input: { state: closed } }
     steps:
       - { id: declared, call: issues.search, args: { state: { input: state }, fields: [id] } }
+service_accounts:
+  - { client_id: release-bot, role: releaser }
 roles:
   - id: releaser
     processes: [release.close]

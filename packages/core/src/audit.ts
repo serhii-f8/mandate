@@ -32,6 +32,10 @@ export const AUDIT_ACTIONS = [
   'process.started',
   'process.step',
   'process.ended',
+  /** TRG-3: one row per firing of a schedule trigger: a run started, skipped behind a running one, or refused; never the input. */
+  'trigger.fired',
+  'trigger.skipped',
+  'trigger.refused',
   /** CS-10: once per staged file; the file ID, size and media type, never the name or content. */
   'file.staged',
   /** CS-10: once per purge run that removed content; the count only. */

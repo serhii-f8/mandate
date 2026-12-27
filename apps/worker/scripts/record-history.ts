@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 /**
- * Records `changesetWorkflow` and `processWorkflow` history fixtures for the replay gate (ADR 0006, EXE-10):
+ * Records `changesetWorkflow`, `processWorkflow` and `triggerWorkflow` history fixtures for the replay gate (ADR 0006, EXE-10):
  *   pnpm --filter @mandate/worker record-history <scenario>
  * Runs the scenario with the CURRENT code on the Temporal test server and a Testcontainers
  * PostgreSQL (the integration harness), with payloads encrypted under the fixed test key
@@ -30,7 +30,7 @@ import {
   rollbackRequestEvents,
   type UpstreamReader,
 } from '@mandate/core';
-import { CHANGESET_WORKFLOW, PROGRESS_QUERY, WAKE_SIGNAL, type WorkflowProgress } from '@mandate/temporal';
+import { CHANGESET_WORKFLOW, PROGRESS_QUERY, TRIGGER_WORKFLOW, WAKE_SIGNAL, type TriggerWorkflowInput, type TriggerWorkflowResult, type WorkflowProgress } from '@mandate/temporal';
 import { recordApproval, ScriptedWriter } from '@mandate/testing';
 import { trace } from '@opentelemetry/api';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
@@ -62,6 +62,7 @@ import {
   manyReads,
   processConfiguration,
   processReader,
+  TRIGGER_ID,
   RENAME,
   RENAME_AUTO,
   scriptedRateCounter,
@@ -894,6 +895,23 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
         const first = await infra.client.workflow.getHandle(runId, firstRunId).fetchHistory();
         if (!first.events?.some((e) => e.workflowExecutionContinuedAsNewEventAttributes != null)) throw new Error('the run did not continue as new');
         return { 'processWorkflow/continued-run1': first, 'processWorkflow/continued-run2': await handle.fetchHistory() };
+      });
+    },
+  },
+
+  /** TRG-3: one firing of a schedule trigger that starts a run. */
+  'trigger-fired': {
+    files: ['triggerWorkflow/fired'],
+    async run(infra) {
+      const configuration = await processConfiguration();
+      return withWorker(infra, { configuration, reader: processReader(3) }, async (worker) => {
+        const input: TriggerWorkflowInput = { triggerId: TRIGGER_ID };
+        const handle = await infra.client.workflow.start(TRIGGER_WORKFLOW, { workflowId: `trigger-${randomUUID()}`, taskQueue: worker.taskQueue, args: [input] });
+        const result = (await handle.result()) as TriggerWorkflowResult;
+        if (result.outcome !== 'fired' || result.runId === undefined) throw new Error(`firing ended ${result.outcome}`);
+        // The run it started ends before the worker stops.
+        await worker.processLinks.handle(result.runId).result();
+        return { 'triggerWorkflow/fired': await handle.fetchHistory() };
       });
     },
   },

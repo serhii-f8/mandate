@@ -200,3 +200,23 @@ export interface ProcessActivities {
 export interface ProcessNotifyActivities {
   notifyRun(changesetId: string): Promise<void>;
 }
+
+/** The workflow of one firing of a schedule trigger (TRG-3): one activity call. Started by the trigger's Temporal schedule. */
+export const TRIGGER_WORKFLOW = 'triggerWorkflow';
+/** An identifier only: the process, the service account and the input are read from the configuration at the firing. */
+export interface TriggerWorkflowInput {
+  readonly triggerId: string;
+}
+
+export interface TriggerWorkflowResult {
+  readonly outcome: 'fired' | 'skipped' | 'refused';
+  /** The run a firing started. */
+  readonly runId?: string;
+  /** Why a firing was skipped or refused: a code. */
+  readonly reason?: string;
+}
+
+export interface TriggerActivities {
+  /** Starts a run of the trigger's process unless one of the trigger is still running. Safe to repeat: a repeat finds that run. */
+  fireTrigger(triggerId: string): Promise<TriggerWorkflowResult>;
+}
