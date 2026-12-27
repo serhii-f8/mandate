@@ -315,7 +315,7 @@ if [[ "$TRACKER" == openproject ]]; then
   fi
   accepted_code=0
   accepted="$(cli validate /etc/mandate/config 2>&1)" || accepted_code=$?
-  if [[ "$refused_code" == 1 && "$refused" == *"issues.set_labels"* && "$refused" == *"tracker.yaml"* && "$accepted_code" == 0 ]]; then
+  if [[ "$refused_code" == 1 && "$refused" == *'issues.set_labels is not an operation of connection tracker, which slot "tracker" is bound to'* && "$accepted_code" == 0 ]]; then
     pass binding-refused "validate with $PACKAGE bound to the OpenProject connection → exit 1: $(grep -m1 'issues.set_labels' <<<"$refused" | cut -c1-300); the same configuration without the package → exit 0"
   else
     fail binding-refused "with the package: exit $refused_code: ${refused:0:800}; without: exit $accepted_code: ${accepted:0:300}"

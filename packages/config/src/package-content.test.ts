@@ -145,7 +145,11 @@ describe('EXT-4 processes and reports in a package', () => {
       '@acme/kit/processes.yaml processes[0].steps[0].call: fake.search_items is not an operation of connection other, which slot "shop" is bound to',
       '@acme/kit/reports.yaml reports[0].sources[0].call: fake.search_items is not an operation of connection other, which slot "shop" is bound to',
     ]);
-    expect(await messages(config(), { processes: PROCESSES.replace('fake.search_items', 'fake.nothing') })).toEqual(['@acme/kit/processes.yaml processes[0].steps[0].call: names an operation that is not defined']);
+    expect(await messages(config(), { processes: PROCESSES.replace('fake.search_items', 'fake.nothing') })).toEqual([
+      '@acme/kit/processes.yaml processes[0].steps[0].call: names an operation that is not defined',
+      // EXT-4: the file is the package's, so the message says which operation the bound connection lacks.
+      '@acme/kit/processes.yaml processes[0].steps[0].call: fake.nothing is not an operation of connection shop, which slot "shop" is bound to',
+    ]);
   });
 
   it('EXT-4 a packaged process carries no trigger and names operations through slots only; a packaged file holds nothing else', async () => {

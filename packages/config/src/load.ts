@@ -657,7 +657,9 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   // A slot names an operation of the connection it is bound to, not any operation of that ID.
   for (const call of packagedCalls) {
     const target = registry.all.get(call.resolved);
-    if (target !== undefined && target.definition.connection !== call.connection) {
+    // No operation of that ID at all is the same finding, and beside "is not defined" it says
+    // which operation the package asked the connection for (the package's file is not the operator's).
+    if (target === undefined ? !operationsIncomplete : target.definition.connection !== call.connection) {
       at(call.source, call.path, `${call.operation} is not an operation of connection ${call.connection}, which slot "${call.slot}" is bound to`);
     }
   }

@@ -12,6 +12,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Changed
 
+- A package that calls, through a slot, an operation its bound connection does not have is refused with the operation named (`issues.set_labels is not an operation of connection …`), beside `names an operation that is not defined`.
 - **Breaking for configurations that bind them:** the tracker presets `@mandate/gitea-issues`, `@mandate/gitlab-issues` and `@mandate/openproject-work-packages` are 2.0.0 and conform to the tracker profile, so one process, report or package runs against each. Operations and arguments are renamed (`scope`, `ids`, `id` as a string, `page_size`; GitLab's `issues.list`, `issues.get` and `issues.set_state` become `issues.search`, `issues.get_many` and `issues.update_fields`), `open` is an argument and a field, and each offers `issues.milestones` and `issues.close_milestone`. A configuration that pins `^1.0.0` does not load until it is moved; [upgrading](docs/guide/upgrading.md#upgrading-to-160) lists every name.
 - The example process, report and package (`examples/processes`, `examples/reports`, `examples/packages/issue-triage`) are written to the profile: a read selects the issues and hands their `id` values to the write.
 - A `presets` entry without `integrity` under `presets_require_integrity: true` is refused with the code `preset_integrity_required` in its message (it was `is required: presets_require_integrity is set`). A script that matches the old text must match the code instead (EXT-2).
