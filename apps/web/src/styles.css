@@ -434,3 +434,21 @@ body {
   min-width: 1.5rem;
   color: var(--color-text-secondary, #6b7280);
 }
+
+/* The form of a report's input: one field per line, the label above it. */
+.report-form {
+  display: grid;
+  gap: 12px;
+  max-width: 32rem;
+  margin: 16px 0;
+}
+.report-form label {
+  display: grid;
+  gap: 4px;
+}
+.report-form input[type='checkbox'] {
+  justify-self: start;
+}
+.report-form button {
+  justify-self: start;
+}

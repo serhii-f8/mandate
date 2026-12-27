@@ -9,6 +9,8 @@ import { FilesPage } from './pages/FilesPage.js';
 import { CredentialsPage } from './pages/CredentialsPage.js';
 import { IndexPage } from './pages/IndexPage.js';
 import { ProcessRunPage } from './pages/ProcessRunPage.js';
+import { ReportPage } from './pages/ReportPage.js';
+import { ReportsPage } from './pages/ReportsPage.js';
 import { route, type Route } from './routes.js';
 import '@fontsource-variable/public-sans/wght.css';
 import '@mandate/widgets/styles.css';
@@ -36,6 +38,10 @@ function Page({ r }: { r: Route }): ReactElement {
       return <ChangeSetPage id={r.id} />;
     case 'process':
       return <ProcessRunPage id={r.id} />;
+    case 'reports':
+      return <ReportsPage />;
+    case 'report':
+      return <ReportPage id={r.id} />;
     case 'not_found':
       return <p>Page not found.</p>;
   }
@@ -53,6 +59,9 @@ function Shell(): ReactElement {
         <nav aria-label="Pages">
           <a href="/app/approvals" {...(r.kind === 'approvals' ? { 'aria-current': 'page' as const } : {})}>
             Approvals
+          </a>
+          <a href="/app/reports" {...(r.kind === 'reports' || r.kind === 'report' ? { 'aria-current': 'page' as const } : {})}>
+            Reports
           </a>
           <a href="/app/credentials" {...(r.kind === 'credentials' ? { 'aria-current': 'page' as const } : {})}>
             Credentials

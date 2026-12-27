@@ -42,6 +42,10 @@ export function IndexPage(): ReactElement {
           <p>Change-sets waiting for your decision.</p>
         </li>
         <li>
+          <a href="/app/reports">Reports</a>
+          <p>Read-only views of your systems, computed when you open them.</p>
+        </li>
+        <li>
           <a href="/app/credentials">Credentials</a>
           <p>The secrets the server uses to reach your systems.</p>
         </li>

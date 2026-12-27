@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import type { AuditEventModel, AuditFilters, FileItem } from '@mandate/widgets';
+import type { AuditEventModel, AuditFilters, FileItem, ReportViewModel } from '@mandate/widgets';
 import type { ConnectionTestReport, CredentialRow, SaveResult } from './views/CredentialsView.js';
 
 export interface Session {
@@ -55,6 +55,17 @@ export interface ProcessRunDetail {
   trigger?: string;
   steps: { id: string; operation: string; status: string; wait?: string; code?: string; changeset?: { id: string; status: string; visible: boolean } }[];
 }
+
+/** UI-9: a report as the list and its page describe it. */
+export interface ReportDescription {
+  id: string;
+  title: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** UI-9, RPT-5: a computed report, or the code of why it was not computed. Never part of a report. */
+export type ReportOutcome = { ok: true; report: ReportViewModel } | { ok: false; error: string; source?: string; detail?: string; retryAfterSeconds?: number };
 
 export interface AuditPage {
   events: AuditEventModel[];
@@ -241,6 +252,21 @@ export function createApi(fetcher: typeof fetch = (input, init) => fetch(input, 
     approvals: (after?: string): Promise<ApprovalQueue> =>
       get('approvals', `/api/v1/approvals${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`),
     processRun: (id: string): Promise<ProcessRunDetail> => get('process run', `/api/v1/process-runs/${encodeURIComponent(id)}`),
+    reports: async (): Promise<ReportDescription[]> => (await get<{ reports: ReportDescription[] }>('reports', '/api/v1/reports')).reports,
+    report: (id: string): Promise<ReportDescription> => get('report', `/api/v1/reports/${encodeURIComponent(id)}`),
+    /** The input goes in the body, never in the address (SEC-3). */
+    async reportResult(csrfToken: string, id: string, input: Record<string, unknown>): Promise<ReportOutcome> {
+      const { response, answer } = await send(`/api/v1/reports/${encodeURIComponent(id)}/result`, csrfToken, { input });
+      if (response.ok && typeof answer.report === 'object' && answer.report !== null) return { ok: true, report: answer.report as ReportViewModel };
+      const retry = Number(response.headers.get('retry-after'));
+      return {
+        ok: false,
+        error: typeof answer.error === 'string' ? answer.error : `http_${String(response.status)}`,
+        ...(typeof answer.source === 'string' ? { source: answer.source } : {}),
+        ...(typeof answer.detail === 'string' ? { detail: answer.detail } : {}),
+        ...(Number.isFinite(retry) && retry > 0 ? { retryAfterSeconds: retry } : {}),
+      };
+    },
     changeset: (id: string): Promise<ChangeSetDetail> => get('changeset', `/api/v1/changesets/${encodeURIComponent(id)}`),
     items(id: string, q: { after?: string; status?: string; verification?: string }): Promise<ItemsPage> {
       const params = new URLSearchParams();
