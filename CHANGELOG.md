@@ -19,6 +19,7 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ### Fixed
 
+- CI runs the acceptance scripts that need only the Gitea sandbox (`phase-9`, `process`, `triggers`, `reports`, `packages`) on every push and pull request; they ran only on a developer's machine before.
 - Guides: `deny_fields` refuses a call that touches a listed field, it does not remove the field from an answer (POL-3); a trigger whose cron sets both day fields fires only when both match, and a date that never comes loads (TRG-1); workers are replaced before the `api` in a rolling upgrade. The README of `@mandate/gitea-issues` names the licence of its vendored specification (PSET-2).
 
 ## 1.5.0

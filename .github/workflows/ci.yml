@@ -55,6 +55,28 @@ jobs:
       - run: bash scripts/acceptance/phase-1.sh
       - run: bash scripts/acceptance/phase-2.sh
 
+  acceptance:
+    if: github.event_name != 'schedule'
+    name: acceptance (${{ matrix.script }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The scripts that need only the Gitea sandbox, which each of them starts and seeds itself.
+        # The Magento scripts (phases 3 to 8 and 10) stay local: their first install takes several GB.
+        script: [phase-9, process, triggers, reports, packages]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/acceptance/${{ matrix.script }}.sh
+
   restart:
     if: github.event_name != 'schedule'
     name: restart acceptance (NFR-1, NFR-2, NFR-4)
