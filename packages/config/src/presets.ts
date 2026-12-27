@@ -17,7 +17,7 @@ import semver from 'semver';
 import { z } from 'zod';
 import { pathToString, type ConfigIssue } from './issues.js';
 import { loadPresetCode, type ImportModule, type LoadedPresetCode } from './preset-code.js';
-import { parseMandateField, selectPackage } from './preset-package.js';
+import { declaredSdkRange, parseMandateField, selectPackage } from './preset-package.js';
 import { isParamNode, PRESET_PARAM_NAME, presetParamsSchema, resolveParamValues, substituteParams, type ParamIssue, type PresetParamDecl, type PresetParamValue } from './preset-params.js';
 import { OPERATION_ID, PARSE_PARAMS, presetOperationSchema, schemaIssues, type PresetConfig, type PresetOperationConfig } from './schema.js';
 import { findSecretKeys, SECRET_MESSAGE } from './secrets.js';
@@ -124,12 +124,15 @@ export async function resolvePreset(
   // The `mandate` field (CONN-8, NFR-18); issues name `<package>/package.json`.
   const packageFile = `${entry.package}/package.json`;
   const packageIssue = (key: string, message: string): PresetResult => ({ ok: false, issues: [{ file: packageFile, path: `mandate.${key}`, message }] });
-  const mandateField = parseMandateField(JSON.parse(found.packageJson));
+  const packageJson: unknown = JSON.parse(found.packageJson);
+  const incompatible = (range: string): PresetResult =>
+    packageIssue('sdk', `preset_sdk_incompatible: the preset requires connector SDK ${range}; this platform provides ${CONNECTOR_SDK_VERSION}`);
+  // EXT-1: the SDK range first, so a package for a newer SDK is refused for that and not for a key this platform does not know.
+  const declaredRange = declaredSdkRange(packageJson);
+  if (declaredRange !== undefined && !semver.satisfies(CONNECTOR_SDK_VERSION, declaredRange)) return incompatible(declaredRange);
+  const mandateField = parseMandateField(packageJson);
   if (!mandateField.ok) return { ok: false, issues: mandateField.issues.map((issue) => ({ file: packageFile, path: pathToString(issue.path), message: issue.message })) };
   const mandate = mandateField.mandate;
-  if (mandate !== undefined && !semver.satisfies(CONNECTOR_SDK_VERSION, mandate.sdk)) {
-    return packageIssue('sdk', `preset_sdk_incompatible: the preset requires connector SDK ${mandate.sdk}; this platform provides ${CONNECTOR_SDK_VERSION}`);
-  }
 
   const realDir = await realpath(found.dir);
   const presetPath = mandate?.preset ?? 'preset.yaml';

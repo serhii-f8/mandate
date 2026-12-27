@@ -104,6 +104,26 @@ describe('CONN-8 preset lookup in preset directories', () => {
     expect(compatible.ok && compatible.preset.sdk).toBe('^1.0.0');
   });
 
+  it('EXT-1 a package that needs a newer SDK is refused for the SDK, whatever else its manifest holds', async () => {
+    const root = await installWithMandate({ sdk: '^9.0.0', future_key: true, preset: 7 });
+    expect(await resolvePreset(ENTRY, [join(root, '..')])).toEqual({
+      ok: false,
+      issues: [
+        {
+          file: '@mandate/fake-preset/package.json',
+          path: 'mandate.sdk',
+          message: 'preset_sdk_incompatible: the preset requires connector SDK ^9.0.0; this platform provides 1.5.0',
+        },
+      ],
+    });
+  });
+
+  it('EXT-1 an unknown manifest key of a compatible package is still refused', async () => {
+    const root = await installWithMandate({ sdk: '^1.0.0', future_key: true });
+    const result = await resolvePreset(ENTRY, [join(root, '..')]);
+    expect(result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([expect.stringMatching(/^mandate: .*future_key/)]);
+  });
+
   it('CONN-8 an invalid sdk range and an invalid version range are issues', async () => {
     const root = join(await installWithMandate({ sdk: 'newest' }), '..');
     expect(await resolvePreset(ENTRY, [root])).toEqual({

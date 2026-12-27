@@ -38,6 +38,19 @@ export const presetMandateSchema = z.strictObject({
   code: relativePath.optional(),
 });
 
+/**
+ * The SDK range of a package.json, read before the strict `mandate` schema (EXT-1): a package made
+ * for a newer SDK may hold keys this platform does not know, and must be refused for its SDK, not
+ * for the key. Undefined when there is no valid range to judge.
+ */
+export function declaredSdkRange(json: unknown): string | undefined {
+  if (typeof json !== 'object' || json === null || !('mandate' in json)) return undefined;
+  const field = json.mandate;
+  if (typeof field !== 'object' || field === null || !('sdk' in field)) return undefined;
+  const sdk = field.sdk;
+  return typeof sdk === 'string' && sdk.length <= 256 && semver.validRange(sdk) !== null ? sdk : undefined;
+}
+
 const packageJsonSchema = z.object({ name: z.string(), version: z.string() });
 
 /** `mandate` of a parsed package.json, or the issues (paths under `mandate`). */
