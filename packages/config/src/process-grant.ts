@@ -23,7 +23,8 @@ export function processStartCheck(
 ): ProcessStartCheck {
   const definition = configuration.processes.get(processId);
   if (definition === undefined) return { effect: 'deny', reason: 'unknown_process' };
-  const calls = [...new Set(definition.steps.map((step) => step.call))];
+  // A `wait` step calls nothing (PRC-11); a `wait_until` step reads through its operation like any step (PRC-12).
+  const calls = [...new Set(definition.steps.flatMap((step) => (step.call === undefined ? [] : [step.call])))];
   let lacking: { readonly role: string; readonly missing: readonly string[] } | undefined;
   for (const role of rolesOf(caller, configuration.policy)) {
     if (configuration.processGrants.get(role)?.has(processId) !== true) continue;

@@ -24,6 +24,10 @@ export const STOP_CODES = [
   'operation_missing',
   'preparation_failed',
   'expired',
+  /** PRC-12: the condition of a `wait_until` step did not hold before its timeout. */
+  'wait_timeout',
+  /** TRG-2: a write of a triggered run needed no approval, and nobody is there to confirm it. */
+  'unconfirmed_write',
 ] as const;
 export type StopCode = (typeof STOP_CODES)[number];
 

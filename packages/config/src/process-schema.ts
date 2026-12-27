@@ -30,11 +30,24 @@ const predicate = z.union([
 
 const requirement = z.strictObject({ code: operationId, require: z.array(predicate).min(1).max(20) });
 
+/** PRC-12: in the condition of a `wait_until` step, `{ record: <field> }` is a field of the record the step reads. */
+const recordReference = z.strictObject({ record: name });
+const conditionOperand = z.union([recordReference, reference]);
+const condition = z.union([
+  z.strictObject({ present: conditionOperand }),
+  z.strictObject({ absent: conditionOperand }),
+  z.strictObject({ equals: z.tuple([conditionOperand, z.union([conditionOperand, z.strictObject({ value: literal.nullable() })])]) }),
+  z.strictObject({ in: conditionOperand, values: z.array(literal).min(1).max(100) }),
+]);
+
+/** Thirty days: the longest a step waits. */
+export const MAX_WAIT_SECONDS = 2_592_000;
+
 /** A tree of literals; the loader finds the references in it (a mapping with exactly a reference's keys). */
 type Template = null | string | number | boolean | Template[] | { [key: string]: Template };
 const template: z.ZodType<Template> = z.lazy(() => z.union([z.null(), z.string().max(4000), z.number(), z.boolean(), z.array(template).max(1000), z.record(z.string().min(1).max(128), template)]));
 
-const step = z.strictObject({
+const callStep = z.strictObject({
   id,
   /** The operation the step calls, by ID. */
   call: operationId,
@@ -43,6 +56,23 @@ const step = z.strictObject({
   /** `auto`: submitted for approval as the starter when approval is required; never started unconfirmed (PRC-6). */
   submit: z.enum(['manual', 'auto']).default('manual'),
 });
+
+/** PRC-11: the run waits this long, then goes on. */
+const timerStep = z.strictObject({ id, wait: z.strictObject({ seconds: z.number().int().min(1).max(MAX_WAIT_SECONDS) }) });
+
+/** PRC-12: the run repeats a read of one record until the condition holds, or stops at the timeout. */
+const pollStep = z.strictObject({
+  id,
+  wait_until: z.strictObject({
+    call: operationId,
+    args: z.record(z.string().min(1).max(128), template).default({}),
+    require: z.array(condition).min(1).max(20),
+    every_seconds: z.number().int().min(60).max(86_400).default(300),
+    timeout_seconds: z.number().int().min(60).max(MAX_WAIT_SECONDS),
+  }),
+});
+
+const step = z.union([callStep, timerStep, pollStep]);
 
 export const processSchema = z.strictObject({
   id: operationId,

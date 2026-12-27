@@ -25,8 +25,8 @@ describe('PRC-7 stepOutcomeOf', () => {
     expect(stepOutcomeOf(status)).toBe(outcome);
   });
 
-  it('PRC-7 the stop codes are the closed set of the specification', () => {
-    expect([...STOP_CODES]).toEqual(['step_not_completed', 'policy_denied', 'invalid_arguments', 'requirement_failed', 'read_truncated', 'read_failed', 'operation_missing', 'preparation_failed', 'expired']);
+  it('PRC-7 PRC-12 TRG-2 the stop codes are the closed set of the specification', () => {
+    expect([...STOP_CODES]).toEqual(['step_not_completed', 'policy_denied', 'invalid_arguments', 'requirement_failed', 'read_truncated', 'read_failed', 'operation_missing', 'preparation_failed', 'expired', 'wait_timeout', 'unconfirmed_write']);
   });
 });
 

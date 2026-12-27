@@ -2777,253 +2777,48 @@
           },
           "steps": {
             "items": {
-              "additionalProperties": false,
-              "properties": {
-                "args": {
-                  "additionalProperties": {
-                    "$ref": "#/$defs/__schema0"
-                  },
-                  "default": {},
-                  "propertyNames": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "type": "object"
-                },
-                "call": {
-                  "maxLength": 64,
-                  "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
-                  "type": "string"
-                },
-                "id": {
-                  "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                  "type": "string"
-                },
-                "require": {
-                  "default": [],
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "code": {
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "args": {
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema0"
+                      },
+                      "default": {},
+                      "propertyNames": {
+                        "maxLength": 128,
+                        "minLength": 1,
                         "type": "string"
                       },
-                      "require": {
-                        "items": {
-                          "anyOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "present": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "input": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "input"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "items": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "items"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "value": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "value"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "count": {
-                                          "const": true,
-                                          "type": "boolean"
-                                        },
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "count"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "targets": {
-                                          "const": "written",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "targets"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "present"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "absent": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "input": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "input"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "items": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "items"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "value": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "value"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "count": {
-                                          "const": true,
-                                          "type": "boolean"
-                                        },
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "count"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "targets": {
-                                          "const": "written",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "targets"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "absent"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "equals": {
-                                  "items": false,
-                                  "maxItems": 2,
-                                  "minItems": 2,
-                                  "prefixItems": [
-                                    {
+                      "type": "object"
+                    },
+                    "call": {
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                      "type": "string"
+                    },
+                    "id": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                      "type": "string"
+                    },
+                    "require": {
+                      "default": [],
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                            "type": "string"
+                          },
+                          "require": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "present": {
                                       "anyOf": [
                                         {
                                           "additionalProperties": false,
@@ -3114,9 +2909,122 @@
                                           "type": "object"
                                         }
                                       ]
-                                    },
-                                    {
+                                    }
+                                  },
+                                  "required": [
+                                    "present"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "absent": {
                                       "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "input": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "input"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "items": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "items"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "value": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "count": {
+                                              "const": true,
+                                              "type": "boolean"
+                                            },
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "count"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "targets": {
+                                              "const": "written",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "targets"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "absent"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "equals": {
+                                      "items": false,
+                                      "maxItems": 2,
+                                      "minItems": 2,
+                                      "prefixItems": [
                                         {
                                           "anyOf": [
                                             {
@@ -3210,197 +3118,1031 @@
                                           ]
                                         },
                                         {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "value": {
+                                          "anyOf": [
+                                            {
                                               "anyOf": [
                                                 {
-                                                  "anyOf": [
-                                                    {
-                                                      "maxLength": 4000,
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "input": {
+                                                      "maxLength": 128,
+                                                      "minLength": 1,
                                                       "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "number"
-                                                    },
-                                                    {
-                                                      "type": "boolean"
                                                     }
-                                                  ]
+                                                  },
+                                                  "required": [
+                                                    "input"
+                                                  ],
+                                                  "type": "object"
                                                 },
                                                 {
-                                                  "type": "null"
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "from": {
+                                                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                      "type": "string"
+                                                    },
+                                                    "items": {
+                                                      "maxLength": 128,
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "items"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "from": {
+                                                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                      "type": "string"
+                                                    },
+                                                    "value": {
+                                                      "maxLength": 128,
+                                                      "minLength": 1,
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "count": {
+                                                      "const": true,
+                                                      "type": "boolean"
+                                                    },
+                                                    "from": {
+                                                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "count"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "from": {
+                                                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                      "type": "string"
+                                                    },
+                                                    "targets": {
+                                                      "const": "written",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "targets"
+                                                  ],
+                                                  "type": "object"
                                                 }
                                               ]
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "value": {
+                                                  "anyOf": [
+                                                    {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 4000,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        }
+                                      ],
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "equals"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "in": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "input": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
                                             }
                                           },
                                           "required": [
+                                            "input"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "items": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "items"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "value": {
+                                              "maxLength": 128,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
                                             "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "count": {
+                                              "const": true,
+                                              "type": "boolean"
+                                            },
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "count"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "from": {
+                                              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "targets": {
+                                              "const": "written",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "from",
+                                            "targets"
                                           ],
                                           "type": "object"
                                         }
                                       ]
+                                    },
+                                    "values": {
+                                      "items": {
+                                        "anyOf": [
+                                          {
+                                            "maxLength": 4000,
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          }
+                                        ]
+                                      },
+                                      "maxItems": 100,
+                                      "minItems": 1,
+                                      "type": "array"
                                     }
+                                  },
+                                  "required": [
+                                    "in",
+                                    "values"
                                   ],
-                                  "type": "array"
+                                  "type": "object"
                                 }
-                              },
-                              "required": [
-                                "equals"
-                              ],
-                              "type": "object"
+                              ]
                             },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "in": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "input": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "input"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "items": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "items"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "value": {
-                                          "maxLength": 128,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "value"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "count": {
-                                          "const": true,
-                                          "type": "boolean"
-                                        },
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "count"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "from": {
-                                          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-                                          "type": "string"
-                                        },
-                                        "targets": {
-                                          "const": "written",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "from",
-                                        "targets"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  ]
-                                },
-                                "values": {
-                                  "items": {
+                            "maxItems": 20,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "require"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "submit": {
+                      "default": "manual",
+                      "enum": [
+                        "manual",
+                        "auto"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "call"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                      "type": "string"
+                    },
+                    "wait": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "seconds": {
+                          "maximum": 2592000,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "seconds"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "wait"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                      "type": "string"
+                    },
+                    "wait_until": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "args": {
+                          "additionalProperties": {
+                            "$ref": "#/$defs/__schema0"
+                          },
+                          "default": {},
+                          "propertyNames": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "call": {
+                          "maxLength": 64,
+                          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                          "type": "string"
+                        },
+                        "every_seconds": {
+                          "default": 300,
+                          "maximum": 86400,
+                          "minimum": 60,
+                          "type": "integer"
+                        },
+                        "require": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "present": {
                                     "anyOf": [
                                       {
-                                        "maxLength": 4000,
-                                        "type": "string"
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "record": {
+                                            "maxLength": 128,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "record"
+                                        ],
+                                        "type": "object"
                                       },
                                       {
-                                        "type": "number"
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "items": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "items"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "count": {
+                                                "const": true,
+                                                "type": "boolean"
+                                              },
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "count"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "targets": {
+                                                "const": "written",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "targets"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "present"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "absent": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "record": {
+                                            "maxLength": 128,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "record"
+                                        ],
+                                        "type": "object"
                                       },
                                       {
-                                        "type": "boolean"
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "items": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "items"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "count": {
+                                                "const": true,
+                                                "type": "boolean"
+                                              },
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "count"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "targets": {
+                                                "const": "written",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "targets"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "absent"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "equals": {
+                                    "items": false,
+                                    "maxItems": 2,
+                                    "minItems": 2,
+                                    "prefixItems": [
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "record": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "record"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "input": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "input"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "from": {
+                                                    "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                    "type": "string"
+                                                  },
+                                                  "items": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "items"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "from": {
+                                                    "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                    "type": "string"
+                                                  },
+                                                  "value": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "count": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  },
+                                                  "from": {
+                                                    "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "count"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "from": {
+                                                    "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                    "type": "string"
+                                                  },
+                                                  "targets": {
+                                                    "const": "written",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "targets"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "record": {
+                                                    "maxLength": 128,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "record"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "anyOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "input": {
+                                                        "maxLength": 128,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "input"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "from": {
+                                                        "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                        "type": "string"
+                                                      },
+                                                      "items": {
+                                                        "maxLength": 128,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "items"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "from": {
+                                                        "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                        "type": "string"
+                                                      },
+                                                      "value": {
+                                                        "maxLength": 128,
+                                                        "minLength": 1,
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "value"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "count": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      },
+                                                      "from": {
+                                                        "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "count"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "from": {
+                                                        "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                        "type": "string"
+                                                      },
+                                                      "targets": {
+                                                        "const": "written",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "targets"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "anyOf": [
+                                                      {
+                                                        "maxLength": 4000,
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "boolean"
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "equals"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "in": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "record": {
+                                            "maxLength": 128,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "record"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "input": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "input"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "items": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "items"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "maxLength": 128,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "count": {
+                                                "const": true,
+                                                "type": "boolean"
+                                              },
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "count"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "from": {
+                                                "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+                                                "type": "string"
+                                              },
+                                              "targets": {
+                                                "const": "written",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "targets"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        ]
                                       }
                                     ]
                                   },
-                                  "maxItems": 100,
-                                  "minItems": 1,
-                                  "type": "array"
-                                }
-                              },
-                              "required": [
-                                "in",
-                                "values"
-                              ],
-                              "type": "object"
-                            }
-                          ]
+                                  "values": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 4000,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 100,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "in",
+                                  "values"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
                         },
-                        "maxItems": 20,
-                        "minItems": 1,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "require"
-                    ],
-                    "type": "object"
+                        "timeout_seconds": {
+                          "maximum": 2592000,
+                          "minimum": 60,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "call",
+                        "require",
+                        "timeout_seconds"
+                      ],
+                      "type": "object"
+                    }
                   },
-                  "maxItems": 20,
-                  "type": "array"
-                },
-                "submit": {
-                  "default": "manual",
-                  "enum": [
-                    "manual",
-                    "auto"
+                  "required": [
+                    "id",
+                    "wait_until"
                   ],
-                  "type": "string"
+                  "type": "object"
                 }
-              },
-              "required": [
-                "id",
-                "call"
-              ],
-              "type": "object"
+              ]
             },
             "maxItems": 20,
             "minItems": 1,

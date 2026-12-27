@@ -113,3 +113,43 @@ describe('NFR-18 versions of the additive keys', () => {
     expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
   });
 });
+
+describe('PRC-11 PRC-12 wait steps', () => {
+  const steps = (parsed: ReturnType<typeof parse>) => parsed.data?.processes?.[0]?.steps;
+
+  it('PRC-11 a wait step takes a number of seconds and nothing else', () => {
+    const parsed = parse({ processes: [process({ steps: [{ id: 'settle', wait: { seconds: 600 } }] })] });
+    expect(parsed.success).toBe(true);
+    expect(steps(parsed)).toEqual([{ id: 'settle', wait: { seconds: 600 } }]);
+  });
+
+  it.each([0, 2_592_001, 1.5, '600'])('PRC-11 refuses a wait of %s seconds', (seconds) => {
+    expect(parse({ processes: [process({ steps: [{ id: 'settle', wait: { seconds } }] })] }).success).toBe(false);
+  });
+
+  it('PRC-12 a wait_until step takes a call, a condition over the record it reads, an interval and a timeout', () => {
+    const wait = { call: 'ci.builds.get', args: { ref: { input: 'tag' } }, require: [{ equals: [{ record: 'status' }, { value: 'success' }] }], timeout_seconds: 7200 };
+    const parsed = parse({ processes: [process({ steps: [{ id: 'green', wait_until: wait }] })] });
+    expect(parsed.success).toBe(true);
+    expect(steps(parsed)).toEqual([{ id: 'green', wait_until: { ...wait, every_seconds: 300 } }]);
+  });
+
+  it.each([
+    ['no condition', { call: 'ci.get', require: [], timeout_seconds: 600 }],
+    ['no timeout', { call: 'ci.get', require: [{ present: { record: 'status' } }] }],
+    ['an interval under a minute', { call: 'ci.get', require: [{ present: { record: 'status' } }], every_seconds: 59, timeout_seconds: 600 }],
+    ['a timeout over thirty days', { call: 'ci.get', require: [{ present: { record: 'status' } }], timeout_seconds: 2_592_001 }],
+    ['an unknown key', { call: 'ci.get', require: [{ present: { record: 'status' } }], timeout_seconds: 600, submit: 'auto' }],
+  ])('PRC-12 refuses a wait_until with %s', (_name, wait) => {
+    expect(parse({ processes: [process({ steps: [{ id: 'green', wait_until: wait }] })] }).success).toBe(false);
+  });
+
+  it.each([
+    ['call and wait', { id: 'a', call: 'gt.search', wait: { seconds: 60 } }],
+    ['wait and wait_until', { id: 'a', wait: { seconds: 60 }, wait_until: { call: 'ci.get', require: [{ present: { record: 'status' } }], timeout_seconds: 600 } }],
+    ['none of them', { id: 'a' }],
+    ['a wait with arguments', { id: 'a', wait: { seconds: 60 }, args: {} }],
+  ])('PRC-11 PRC-12 refuses a step with %s', (_name, bad) => {
+    expect(parse({ processes: [process({ steps: [bad] })] }).success).toBe(false);
+  });
+});

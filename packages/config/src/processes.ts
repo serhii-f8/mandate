@@ -7,7 +7,7 @@
  * the wrong kind, a list taken from a read that does not say how it pages, a field the read
  * does not request, an input the process does not declare.
  */
-import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessReference } from '@mandate/core';
+import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessPredicate, type ProcessReference, type ProcessStep } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
 import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig } from './process-schema.js';
 import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
@@ -91,6 +91,22 @@ function checkStepArguments(op: RegisteredOperation, args: Readonly<Record<strin
   if (literal && !reported && op.validator?.(args).ok === false) at(source, path, `do not match the input_schema of operation ${id}`);
 }
 
+/** The code of the one requirement of a `wait_until` step: its condition (PRC-12). */
+export const POLL_CONDITION = 'condition';
+
+type Operand = ProcessReference | { readonly record: string } | { readonly value: string | number | boolean | null };
+type Condition = { readonly present: Operand } | { readonly absent: Operand } | { readonly equals: readonly [Operand, Operand] } | { readonly in: Operand; readonly values: readonly (string | number | boolean)[] };
+
+/** `{ record: <field> }` in the condition of step `stepId` is that field of the record the step reads. */
+function ownRecord(predicate: Condition, stepId: string): ProcessPredicate {
+  const own = <T extends Operand>(operand: T): Exclude<T, { readonly record: string }> | ProcessReference =>
+    'record' in operand ? { from: stepId, value: operand.record } : (operand as Exclude<T, { readonly record: string }>);
+  if ('present' in predicate) return { present: own(predicate.present) as ProcessReference };
+  if ('absent' in predicate) return { absent: own(predicate.absent) as ProcessReference };
+  if ('in' in predicate) return { in: own(predicate.in) as ProcessReference, values: predicate.values };
+  return { equals: [own(predicate.equals[0]) as ProcessReference, own(predicate.equals[1])] };
+}
+
 export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const { at, operations } = input;
 
@@ -143,23 +159,52 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
 
     const before = new Map<string, { readonly kind: 'read' | 'write'; readonly operation: RegisteredOperation; readonly fields?: ReadonlySet<string> }>();
     const seen = new Set<string>();
-    process.steps.forEach((step, index) => {
+    /** PRC-11: timer steps; they leave nothing a later step could refer to. */
+    const timers = new Set<string>();
+    const steps: ProcessStep[] = [];
+    process.steps.forEach((raw, index) => {
       const sPath = [...path, 'steps', index];
-      if (seen.has(step.id)) at(source, [...sPath, 'id'], 'duplicate step ID');
-      seen.add(step.id);
+      if (seen.has(raw.id)) at(source, [...sPath, 'id'], 'duplicate step ID');
+      seen.add(raw.id);
+      if ('wait' in raw) {
+        timers.add(raw.id);
+        steps.push({ id: raw.id, wait: { seconds: raw.wait.seconds }, args: {}, require: [], submit: 'manual' });
+        return;
+      }
+      // PRC-12: a polled read is a call step whose one requirement is its condition, over its own record.
+      const polled = 'wait_until' in raw ? raw.wait_until : undefined;
+      const step: ProcessStep & { readonly call: string } =
+        !('wait_until' in raw)
+          ? { id: raw.id, call: raw.call, args: raw.args, require: raw.require, submit: raw.submit }
+          : {
+              id: raw.id,
+              call: raw.wait_until.call,
+              args: raw.wait_until.args,
+              require: [{ code: POLL_CONDITION, require: raw.wait_until.require.map((predicate) => ownRecord(predicate, raw.id)) }],
+              submit: 'manual',
+              poll: { everySeconds: raw.wait_until.every_seconds, timeoutSeconds: raw.wait_until.timeout_seconds },
+            };
+      steps.push(step);
+      const base = polled === undefined ? sPath : [...sPath, 'wait_until'];
 
       const op = operations.get(step.call);
       if (op === undefined) {
-        if (!input.operationsIncomplete) at(source, [...sPath, 'call'], 'names an operation that is not defined');
-      } else if (!op.enabled) at(source, [...sPath, 'call'], 'names a disabled operation');
+        if (!input.operationsIncomplete) at(source, [...base, 'call'], 'names an operation that is not defined');
+      } else if (!op.enabled) at(source, [...base, 'call'], 'names a disabled operation');
+      else if (polled !== undefined) {
+        if (op.definition.risk !== 'read') at(source, [...base, 'call'], 'must name a read operation');
+        else if (op.located.value.paging !== undefined) at(source, [...base, 'call'], 'must name a read of one record (an operation that declares no paging)');
+      }
+      // The condition of a polled read refers to the step itself.
+      if (polled !== undefined && op !== undefined) before.set(step.id, { kind: op.definition.risk === 'read' ? 'read' : 'write', operation: op });
 
       const refs: { ref: ProcessReference; path: readonly PropertyKey[] }[] = [];
-      templateReferences(step.args, [...sPath, 'args'], refs);
+      templateReferences(step.args, [...base, 'args'], refs);
       const argReferences = refs.length;
-      if (op?.enabled === true && op.schemaKnown) checkStepArguments(op, step.args, argReferences === 0, source, [...sPath, 'args'], at);
+      if (op?.enabled === true && op.schemaKnown) checkStepArguments(op, step.args as Readonly<Record<string, unknown>>, argReferences === 0, source, [...base, 'args'], at);
       step.require.forEach((requirement, r) => {
         requirement.require.forEach((predicate, p) => {
-          const pPath = [...sPath, 'require', r, 'require', p];
+          const pPath = polled === undefined ? [...sPath, 'require', r, 'require', p] : [...base, 'require', p];
           if ('present' in predicate) refs.push({ ref: predicate.present, path: [...pPath, 'present'] });
           else if ('absent' in predicate) refs.push({ ref: predicate.absent, path: [...pPath, 'absent'] });
           else if ('in' in predicate) refs.push({ ref: predicate.in, path: [...pPath, 'in'] });
@@ -180,8 +225,9 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
         }
         const target = before.get(ref.from);
         if (target === undefined) {
+          if (timers.has(ref.from)) at(source, [...rPath, 'from'], 'refers to a wait step');
           // An earlier step whose operation is unknown was reported at its `call`.
-          if (!seen.has(ref.from) || ref.from === step.id) at(source, [...rPath, 'from'], 'refers to a step that is not before this one');
+          else if (!seen.has(ref.from) || ref.from === step.id) at(source, [...rPath, 'from'], 'refers to a step that is not before this one');
           return;
         }
         if ('targets' in ref) {
@@ -224,7 +270,7 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
       title: process.title,
       ...(process.description === undefined ? {} : { description: process.description }),
       inputSchema: process.input_schema,
-      steps: process.steps.map((step) => ({ id: step.id, call: step.call, args: step.args, require: step.require, submit: step.submit })),
+      steps,
     });
     if (validator !== undefined) validators.set(process.id, validator);
   }

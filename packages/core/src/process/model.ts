@@ -39,12 +39,16 @@ export interface ProcessRequirement {
 
 export interface ProcessStep {
   readonly id: string;
-  /** The operation ID the step calls. */
-  readonly call: string;
+  /** The operation ID the step calls; absent on a `wait` step, which calls nothing (PRC-11). */
+  readonly call?: string;
   readonly args: ArgTemplate;
   readonly require: readonly ProcessRequirement[];
   /** `auto` submits a write step for approval as the starter when approval is required; never starts one nobody confirmed. */
   readonly submit: 'manual' | 'auto';
+  /** PRC-11: the run waits this long at the step, then goes on. */
+  readonly wait?: { readonly seconds: number };
+  /** PRC-12: the step's read is repeated until its requirements hold; they are over the record it reads. */
+  readonly poll?: { readonly everySeconds: number; readonly timeoutSeconds: number };
 }
 
 export interface ProcessDefinition {
@@ -60,5 +64,7 @@ export type StepResult =
   | { readonly kind: 'list'; readonly items: readonly Readonly<Record<string, unknown>>[] }
   | { readonly kind: 'record'; readonly value: Readonly<Record<string, unknown>> }
   | { readonly kind: 'write'; readonly written: readonly string[] }
+  /** PRC-11, PRC-12: a wait step that is waiting; `until` is when a timer ends or a polled read gives up (ISO time). */
+  | { readonly kind: 'wait'; readonly until: string }
   /** The step was skipped because a list it depends on was empty. A later step that takes a list from it is skipped too; no requirement over it holds. */
   | { readonly kind: 'skipped' };

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffConfigurations } from './diff.js';
 import { loadConfigurationSources, type LoadedConfiguration } from './load.js';
+import { processStartCheck } from './process-grant.js';
 
 const BASE = `version: 1
 connections:
@@ -212,5 +213,61 @@ describe('NFR-17 the process example of the configuration guide', () => {
     expect(yaml).toContain('processes:');
     const result = await loadConfigurationSources([{ file: 'guide.yaml', text: yaml ?? '' }]);
     expect(result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([]);
+  });
+});
+
+describe('PRC-11 PRC-12 wait steps in a process', () => {
+  const POLL = `      - id: green
+        wait_until:
+          call: issues.unpaged
+          args: { state: { input: milestone } }
+          require: [{ equals: [{ record: state }, { value: done }] }]
+          every_seconds: 120
+          timeout_seconds: 7200
+`;
+  const ROLES_POLL = ROLES.replace('      - { operation: issues.comment }', '      - { operation: issues.comment }\n      - { operation: issues.unpaged }');
+
+  it('PRC-11 PRC-12 load as steps: a timer, and a polled read whose condition refers to its own record', async () => {
+    const config = await loaded(ROLES_POLL, process(`      - { id: settle, wait: { seconds: 600 } }\n${POLL}      - { id: after, call: issues.unpaged, args: { state: { from: green, value: state } } }\n`));
+    const steps = config.processes.get('release.close')?.steps;
+    expect(steps?.[0]).toEqual({ id: 'settle', wait: { seconds: 600 }, args: {}, require: [], submit: 'manual' });
+    expect(steps?.[1]).toEqual({
+      id: 'green',
+      call: 'issues.unpaged',
+      args: { state: { input: 'milestone' } },
+      require: [{ code: 'condition', require: [{ equals: [{ from: 'green', value: 'state' }, { value: 'done' }] }] }],
+      submit: 'manual',
+      poll: { everySeconds: 120, timeoutSeconds: 7200 },
+    });
+  });
+
+  it.each([
+    ['a wait_until over a write', POLL.replace('issues.unpaged', 'issues.comment').replace('args: { state: { input: milestone } }', 'args: { ids: [x] }'), 'processes[0].steps[0].wait_until.call: must name a read operation'],
+    ['a wait_until over a list read', POLL.replace('issues.unpaged', 'issues.search').replace('args: { state: { input: milestone } }', 'args: { fields: [state] }'), 'processes[0].steps[0].wait_until.call: must name a read of one record (an operation that declares no paging)'],
+    ['a wait_until over an undefined operation', POLL.replace('issues.unpaged', 'issues.gone'), 'processes[0].steps[0].wait_until.call: names an operation that is not defined'],
+    ['a wait_until argument the operation does not have', POLL.replace('args: { state: { input: milestone } }', 'args: { state: open, bogus: 1 }').replace('issues.unpaged', 'issues.strict'), 'processes[0].steps[0].wait_until.args.bogus: is not an argument of operation issues.strict'],
+    // `{ record }` exists only in the condition of a wait_until: the schema of a call step has no such reference.
+    ['a record reference in the requirement of a call step', `      - { id: a, call: issues.unpaged, require: [{ code: c, require: [{ present: { record: state } }] }] }\n`, 'processes[0].steps[0]'],
+    ['a reference to a wait step', `      - { id: settle, wait: { seconds: 60 } }\n      - { id: a, call: issues.unpaged, args: { state: { from: settle, value: state } } }\n`, 'processes[0].steps[1].args.state.from: refers to a wait step'],
+    ['the items of a wait_until step', `${POLL}      - { id: b, call: issues.comment, args: { ids: { from: green, items: id } } }\n`, 'processes[0].steps[1].args.ids.from: needs paging declared on operation issues.unpaged'],
+  ])('refuses %s', async (_name, steps, expected) => {
+    const strict = `  - id: issues.strict
+    connection: tracker
+    risk: read
+    description: One issue.
+    upstream: { method: GET, path: /one }
+    input_schema: { type: object, properties: { state: { type: string } }, additionalProperties: false }
+`;
+    const found = await messages(strict, ROLES_POLL, process(steps));
+    expect(found.join('\n')).toContain(expected);
+  });
+
+  it('PRC-3 PRC-12 starting needs the grant for the operation a wait_until reads, and none for a wait', async () => {
+    const steps = `      - { id: settle, wait: { seconds: 600 } }\n${POLL}`;
+    const MAPPING = 'role_mapping:\n  - { group: release, roles: [release_manager] }\n';
+    const granted = await loaded(ROLES_POLL, MAPPING, process(steps));
+    expect(processStartCheck(granted, { subject: 'u', groups: ['release'] }, 'release.close')).toMatchObject({ effect: 'allow' });
+    const lacking = await loaded(ROLES, MAPPING, process(steps));
+    expect(processStartCheck(lacking, { subject: 'u', groups: ['release'] }, 'release.close')).toMatchObject({ effect: 'deny', reason: 'operation_not_granted', missing: ['issues.unpaged'] });
   });
 });
