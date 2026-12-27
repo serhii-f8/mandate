@@ -108,6 +108,39 @@ describe('UI-11 the page of process runs', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
+  it('UI-11 "Show more" pressed twice before the answer asks once and adds the runs once', async () => {
+    const urls = stub((query) => (query.get('cursor') === 'next-1' ? { body: { runs: [others] } } : { body: { runs: [mine, nightly], nextCursor: 'next-1' } }));
+    render(<ProcessesPage />);
+    const button = await screen.findByRole('button', { name: 'Show more' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(rowsText()).toHaveLength(3);
+    });
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(rowsText()).toHaveLength(3);
+    expect(urls.filter((u) => u.includes('cursor='))).toEqual(['/api/v1/process-runs?cursor=next-1']);
+  });
+
+  it('UI-11 a "Show more" that fails keeps what is listed, says so, and can be pressed again', async () => {
+    let fail = true;
+    stub((query) => {
+      if (query.get('cursor') !== 'next-1') return { body: { runs: [mine, nightly], nextCursor: 'next-1' } };
+      if (fail) return { status: 500, body: {} };
+      return { body: { runs: [others] } };
+    });
+    render(<ProcessesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('More runs could not be loaded. Try again.');
+    expect(rowsText()).toHaveLength(2);
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => {
+      expect(rowsText()).toHaveLength(3);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('UI-11 without a run it says so, and names the filter when one is set', async () => {
     stub(() => ({ body: { runs: [] } }));
     render(<ProcessesPage />);

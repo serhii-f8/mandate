@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { formatDateTime } from '@mandate/widgets';
 import { BadQuery, createApi, toLogin, Unauthenticated, type ProcessRunRow, type StartableProcess } from '../api.js';
 import { PROCESSES_PATH, processRunPath } from '../routes.js';
@@ -51,6 +51,8 @@ function needs(process: StartableProcess): string[] {
 export function ProcessesPage(): ReactElement {
   const api = useMemo(() => createApi(), []);
   const [state, setState] = useState<State>({ kind: 'loading' });
+  /** The cursor a "Show more" is out for. */
+  const asking = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -82,16 +84,24 @@ export function ProcessesPage(): ReactElement {
   const { status, runs, next, processes } = state;
 
   const more = (): void => {
-    if (next === undefined) return;
-    api.processRuns({ ...(status === undefined ? {} : { status }), cursor: next }).then(
+    // One request per cursor: a second press before the answer would add the same runs twice.
+    if (next === undefined || asking.current === next) return;
+    const asked = next;
+    asking.current = asked;
+    const done = (): void => {
+      if (asking.current === asked) asking.current = undefined;
+    };
+    api.processRuns({ ...(status === undefined ? {} : { status }), cursor: asked }).then(
       (page) => {
+        done();
         setState((s) => {
-          if (s.kind !== 'ready') return s;
+          if (s.kind !== 'ready' || s.next !== asked) return s;
           const { next: _asked, moreFailed: _cleared, ...kept } = s; // eslint-disable-line @typescript-eslint/no-unused-vars -- replaced by the page's
           return { ...kept, runs: [...s.runs, ...page.runs], ...(page.nextCursor === undefined ? {} : { next: page.nextCursor }) };
         });
       },
       (error: unknown) => {
+        done();
         if (error instanceof Unauthenticated) void toLogin(filterPath(status), false);
         // What is listed stays; the button can be pressed again.
         else setState((s) => (s.kind === 'ready' ? { ...s, moreFailed: true } : s));
