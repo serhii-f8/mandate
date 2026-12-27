@@ -5,10 +5,13 @@ import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type {
   AuditEventInput,
+  ChangeSetNotificationRow,
   NewNotification,
   NotificationError,
   NotificationOutbox,
   NotificationRow,
+  RunNotificationKind,
+  RunNotificationRow,
 } from '@mandate/core';
 import { DrizzleAuditLog } from './audit-log.js';
 import type { Db, DbExecutor } from './client.js';
@@ -19,13 +22,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type OutboxRow = typeof notificationOutbox.$inferSelect;
 
+/**
+ * A row belongs to a run or to a change-set with its round and step; the table's
+ * `notification_outbox_owner_check` allows nothing else, so the throw is for a table that was
+ * changed by hand.
+ */
 function toRow(r: OutboxRow): NotificationRow {
-  return {
+  const delivery = {
     id: r.id,
-    kind: r.kind,
-    changesetId: r.changesetId,
-    round: r.round,
-    step: r.step,
     target: r.target,
     state: r.state,
     attempts: r.attempts,
@@ -34,6 +38,12 @@ function toRow(r: OutboxRow): NotificationRow {
     createdAt: r.createdAt,
     ...(r.sentAt === null ? {} : { sentAt: r.sentAt }),
   };
+  if (r.kind === 'run_completed' || r.kind === 'run_stopped') {
+    if (r.processRunId === null) throw new Error('notification row without its process run');
+    return { ...delivery, kind: r.kind, processRunId: r.processRunId };
+  }
+  if (r.changesetId === null || r.round === null || r.step === null) throw new Error('notification row without its change-set');
+  return { ...delivery, kind: r.kind, changesetId: r.changesetId, round: r.round, step: r.step };
 }
 
 /**
@@ -70,6 +80,31 @@ export async function insertNotifications(
           notificationOutbox.step,
           notificationOutbox.target,
         ],
+      });
+  });
+}
+
+/**
+ * The producer insert of an ended run (NTF-1): called with the transaction that ends the run, so
+ * the run is not ended and untold. One row per target; the same run, kind and target is stored once.
+ */
+export async function insertRunNotifications(
+  db: Db | DbExecutor,
+  processRunId: string,
+  kind: RunNotificationKind,
+  targets: readonly string[],
+  at: Date,
+): Promise<void> {
+  const once = [...new Set(targets)];
+  if (once.length === 0) return;
+  await guarded('notification insert', async () => {
+    await db
+      .insert(notificationOutbox)
+      .values(once.map((target) => ({ id: randomUUID(), kind, processRunId, target, nextAttemptAt: at, createdAt: at })))
+      .onConflictDoNothing({
+        target: [notificationOutbox.processRunId, notificationOutbox.kind, notificationOutbox.target],
+        // The index is partial: it covers the rows of runs only.
+        where: sql`${notificationOutbox.processRunId} IS NOT NULL`,
       });
   });
 }
@@ -128,7 +163,19 @@ export class PostgresNotificationOutbox implements NotificationOutbox {
     return this.finish(req.id, req.attempt, { state: 'failed', lastError: req.error }, req.audit);
   }
 
-  async listFor(changesetId: string): Promise<readonly NotificationRow[]> {
+  async listForRun(runId: string): Promise<readonly RunNotificationRow[]> {
+    if (!UUID.test(runId)) return [];
+    const rows = await guarded('notification read', () =>
+      this.db
+        .select()
+        .from(notificationOutbox)
+        .where(eq(notificationOutbox.processRunId, runId))
+        .orderBy(asc(notificationOutbox.createdAt), sql`${notificationOutbox.kind} COLLATE "C"`, sql`${notificationOutbox.target} COLLATE "C"`),
+    );
+    return rows.map(toRow).filter((row): row is RunNotificationRow => row.kind === 'run_completed' || row.kind === 'run_stopped');
+  }
+
+  async listFor(changesetId: string): Promise<readonly ChangeSetNotificationRow[]> {
     if (!UUID.test(changesetId)) return [];
     const rows = await guarded('notification read', () =>
       this.db
@@ -143,7 +190,7 @@ export class PostgresNotificationOutbox implements NotificationOutbox {
           sql`${notificationOutbox.target} COLLATE "C"`,
         ),
     );
-    return rows.map(toRow);
+    return rows.map(toRow).filter((row): row is ChangeSetNotificationRow => row.kind !== 'run_completed' && row.kind !== 'run_stopped');
   }
 
   private fence(id: string, attempt: number): ReturnType<typeof and> {

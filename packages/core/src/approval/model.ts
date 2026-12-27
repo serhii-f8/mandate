@@ -91,10 +91,14 @@ export interface Approver {
   readonly authTime?: Date;
 }
 
-export type NotificationKind = 'approval_requested' | 'approval_decided' | 'execution_finished' | 'rollback_result';
+/** What a notification about a change-set says. */
+export type ChangeSetNotificationKind = 'approval_requested' | 'approval_decided' | 'execution_finished' | 'rollback_result';
+/** NTF-1: what a notification about a process run says: it completed, or it stopped or was cancelled. */
+export type RunNotificationKind = 'run_completed' | 'run_stopped';
+export type NotificationKind = ChangeSetNotificationKind | RunNotificationKind;
 
 export interface NewNotification {
-  readonly kind: NotificationKind;
+  readonly kind: ChangeSetNotificationKind;
   readonly round: number;
   readonly step: number;
   readonly target: string;

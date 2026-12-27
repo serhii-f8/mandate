@@ -5,8 +5,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { LoadedConfiguration, NotificationConfig } from '@mandate/config';
 import { DEFAULT_TUNING } from '@mandate/temporal';
-import { insertNotifications, PostgresChangeSetRepository, PostgresNotificationOutbox } from '@mandate/db';
-import { allowAllGuard, ScriptedWriter, startSmtpSink, type SmtpSink } from '@mandate/testing';
+import { insertNotifications, PostgresChangeSetRepository, PostgresNotificationOutbox, PostgresProcessRunRepository } from '@mandate/db';
+import { allowAllGuard, contractRun, runEvent, ScriptedWriter, startSmtpSink, type SmtpSink } from '@mandate/testing';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 import { pino } from 'pino';
@@ -25,12 +25,14 @@ const PUBLIC_URL = 'http://mandate.example.test';
 let postgres: TestPostgres;
 let repository: PostgresChangeSetRepository;
 let outbox: PostgresNotificationOutbox;
+let runs: PostgresProcessRunRepository;
 let base: LoadedConfiguration;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
   repository = new PostgresChangeSetRepository(postgres.database.db);
   outbox = new PostgresNotificationOutbox(postgres.database.db);
+  runs = new PostgresProcessRunRepository(postgres.database.db);
   base = await testConfiguration();
 });
 
@@ -46,6 +48,7 @@ function deps(configuration: LoadedConfiguration, clock: () => Date, senders: Pi
   return {
     outbox,
     repository,
+    runs,
     configuration: () => configuration,
     ...senders,
     publicUrl: PUBLIC_URL,
@@ -72,6 +75,51 @@ describe('NTF-3 notification delivery on PostgreSQL', () => {
     }
     await sink?.close();
     sink = undefined;
+  });
+
+  it('NTF-1 NTF-3 a run that stopped is told by a webhook that fails once and then answers; the run is as it ended', async () => {
+    const bodies: string[] = [];
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        bodies.push(Buffer.concat(chunks).toString('utf8'));
+        res.writeHead(bodies.length === 1 ? 503 : 200).end();
+      });
+    });
+    const s = server;
+    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+    const port = (s.address() as AddressInfo).port;
+    const vault = new MemoryVault();
+    await vault.put({ ref: 'chat-hook', scheme: 'webhook_url', secret: { url: `http://127.0.0.1:${String(port)}/hook` }, actor: 'test' });
+    const configuration = configured([{ id: 'team-chat', kind: 'webhook', url_credential_ref: 'chat-hook', allowed_hosts: ['127.0.0.1'], allow_private_network: true }], ['team-chat']);
+
+    const run = { ...contractRun(), input: { milestone: 'zz-run-input' } };
+    await runs.create(run, runEvent(run, 'process.started'));
+    expect(await runs.end(run.id, 'stopped', 'read_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped', code: 'read_failed' } }, ['team-chat'])).toBe(true);
+    const ended = await runs.get(run.id);
+
+    let clock = new Date();
+    const dispatcher = createNotificationDispatcher(deps(configuration, () => clock, { webhook: createWebhookSender({ vault }) }));
+    await expect(dispatcher.runOnce()).resolves.toEqual({ claimed: 1, sent: 0, retried: 1, failed: 0 });
+    const [waiting] = await outbox.listForRun(run.id);
+    expect(waiting).toMatchObject({ kind: 'run_stopped', state: 'pending', attempts: 1, lastError: 'http_status' });
+    // Not before its time.
+    await expect(dispatcher.runOnce()).resolves.toMatchObject({ claimed: 0 });
+    if (waiting === undefined) throw new Error('row missing');
+    clock = waiting.nextAttemptAt;
+    await expect(dispatcher.runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+
+    expect(await outbox.listForRun(run.id)).toEqual([expect.objectContaining({ state: 'sent', attempts: 2 })]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toContain(`Process run ${run.id} of Close a release stopped (read_failed) at step open. ${PUBLIC_URL}/app/processes/${run.id}`);
+    expect(bodies.join('')).not.toContain('zz-run-input');
+    expect(await runs.get(run.id)).toEqual(ended);
+    const audit = await postgres.database.pool.query<{ action: string; changeset_id: string | null; correlation_id: string; details: Record<string, unknown> }>(
+      "SELECT action, changeset_id, correlation_id, details FROM audit_event WHERE action LIKE 'notification.%' AND details ->> 'run_id' = $1",
+      [run.id],
+    );
+    expect(audit.rows).toEqual([{ action: 'notification.sent', changeset_id: null, correlation_id: run.correlationId, details: { kind: 'run_stopped', target: 'team-chat', attempts: 2, run_id: run.id } }]);
   });
 
   it('NTF-3 a failing webhook retries and ends failed while the change-set completes', async () => {

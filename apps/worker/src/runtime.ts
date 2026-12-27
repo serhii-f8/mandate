@@ -345,6 +345,7 @@ export async function startWorkerRuntime(
     const dispatcher = createNotificationDispatcher({
       outbox: new PostgresNotificationOutbox(database.db),
       repository,
+      runs,
       configuration: () => configuration.current,
       ...(email === undefined ? {} : { email }),
       webhook: createWebhookSender({ vault }),

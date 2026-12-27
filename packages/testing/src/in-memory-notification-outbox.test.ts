@@ -20,5 +20,15 @@ describeNotificationOutboxContract('in-memory', () => {
       return Promise.resolve();
     },
     auditEvents: (changesetId) => Promise.resolve(audit.events.filter((e) => e.changesetId === changesetId)),
+    seedRun: (kind, targets, at) => {
+      const runId = randomUUID();
+      outbox.enqueueRun(runId, kind, targets, at);
+      return Promise.resolve(runId);
+    },
+    seedRunInto: (runId, kind, targets, at) => {
+      outbox.enqueueRun(runId, kind, targets, at);
+      return Promise.resolve();
+    },
+    runAuditEvents: (runId) => Promise.resolve(audit.events.filter((e) => e.details.run_id === runId)),
   });
 });

@@ -6,9 +6,11 @@ import { describeProcessRunRepositoryContract } from './process-run-repository-c
 
 describeProcessRunRepositoryContract('in-memory', () => {
   const audit = new InMemoryAuditLog();
+  const repository = new InMemoryProcessRunRepository(audit);
   return Promise.resolve({
-    repository: new InMemoryProcessRunRepository(audit),
+    repository,
     auditEvents: () => Promise.resolve([...audit.events]),
+    notifications: (runId) => repository.outbox.listForRun(runId),
     failNextAudit: () => {
       audit.failNext = new Error('audit down');
     },

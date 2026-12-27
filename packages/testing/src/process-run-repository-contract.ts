@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { processAuditEvent, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository, type RunVisibility } from '@mandate/core';
+import { processAuditEvent, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository, type RunNotificationRow, type RunVisibility } from '@mandate/core';
 
 /** One harness per case; a PostgreSQL implementation may share one database, so every case uses fresh UUIDs. */
 export interface ProcessRunRepositoryHarness {
@@ -10,6 +10,8 @@ export interface ProcessRunRepositoryHarness {
   readonly auditEvents: () => Promise<readonly AuditEventInput[]>;
   /** Makes the audit append of the next state-changing call fail. */
   readonly failNextAudit: () => void;
+  /** NTF-1: the notifications queued for a run, as the outbox of the same store lists them. */
+  readonly notifications: (runId: string) => Promise<readonly RunNotificationRow[]>;
 }
 
 const HOUR = 3_600_000;
@@ -163,6 +165,73 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       await expect(h.repository.end(run.id, 'stopped', 'read_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped', code: 'x' } })).rejects.toThrow();
       expect(await h.repository.get(run.id)).toMatchObject({ status: 'running' });
       expect((await h.repository.steps(run.id))[0]?.status).toBe('pending');
+    });
+
+    describe('NTF-1 the end of a run tells its channels', () => {
+      const told = async (h: ProcessRunRepositoryHarness, runId: string): Promise<string[]> => (await h.notifications(runId)).map((row) => `${row.kind} ${row.target}`);
+
+      it('NTF-1 end queues one notification per target, of the kind of the status, each target once', async () => {
+        const h = await setup();
+        const completed = await started(h);
+        expect(await h.repository.end(completed.id, 'completed', undefined, runEvent(completed, 'process.ended'), undefined, ['chat', 'mail', 'chat'])).toBe(true);
+        const rows = await h.notifications(completed.id);
+        expect(rows.map((row) => [row.kind, row.target, row.processRunId, row.state, row.attempts])).toEqual([
+          ['run_completed', 'chat', completed.id, 'pending', 0],
+          ['run_completed', 'mail', completed.id, 'pending', 0],
+        ]);
+        // A row of a run belongs to no change-set.
+        for (const row of rows) expect(row).not.toHaveProperty('changesetId');
+
+        const stopped = await started(h);
+        expect(await h.repository.end(stopped.id, 'stopped', 'read_failed', runEvent(stopped, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped', code: 'read_failed' } }, ['chat'])).toBe(true);
+        expect(await told(h, stopped.id)).toEqual(['run_stopped chat']);
+
+        const cancelled = await started(h);
+        expect(await h.repository.end(cancelled.id, 'cancelled', undefined, runEvent(cancelled, 'process.ended'), undefined, ['mail'])).toBe(true);
+        expect(await told(h, cancelled.id)).toEqual(['run_stopped mail']);
+        // Each run has its own.
+        expect(await told(h, completed.id)).toHaveLength(2);
+      });
+
+      it('NTF-1 an end without targets, and one that names none, queues nothing', async () => {
+        const h = await setup();
+        const [a, b] = [await started(h), await started(h)];
+        expect(await h.repository.end(a.id, 'completed', undefined, runEvent(a, 'process.ended'))).toBe(true);
+        expect(await h.repository.end(b.id, 'completed', undefined, runEvent(b, 'process.ended'), undefined, [])).toBe(true);
+        expect([await told(h, a.id), await told(h, b.id)]).toEqual([[], []]);
+      });
+
+      it('NTF-1 NTF-3 a run is told once: an end of a run that had ended, and one that loses the step, queue nothing', async () => {
+        const h = await setup();
+        const run = await started(h);
+        const lost = await h.repository.end(run.id, 'stopped', 'read_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['waiting'], change: { status: 'stopped' } }, ['lost']);
+        expect(lost).toBe(false);
+        expect(await told(h, run.id)).toEqual([]);
+        expect(await h.repository.end(run.id, 'stopped', 'expired', runEvent(run, 'process.ended'), undefined, ['chat'])).toBe(true);
+        expect(await h.repository.end(run.id, 'cancelled', undefined, runEvent(run, 'process.ended'), undefined, ['chat', 'late'])).toBe(false);
+        expect(await h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended'), undefined, ['chat', 'late'])).toBe(false);
+        expect(await told(h, run.id)).toEqual(['run_stopped chat']);
+      });
+
+      it('NTF-1 two ends that race tell only what the one that ended the run names', async () => {
+        const h = await setup();
+        const run = await started(h);
+        const [cancelled, stopped] = await Promise.all([
+          h.repository.end(run.id, 'cancelled', undefined, runEvent(run, 'process.ended'), undefined, ['on-cancel']),
+          h.repository.end(run.id, 'stopped', 'read_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped' } }, ['on-stop']),
+        ]);
+        expect([cancelled, stopped].filter(Boolean)).toHaveLength(1);
+        expect(await told(h, run.id)).toEqual([cancelled ? 'run_stopped on-cancel' : 'run_stopped on-stop']);
+      });
+
+      it('NTF-1 when the audit append fails the run does not end and nothing is queued', async () => {
+        const h = await setup();
+        const run = await started(h);
+        h.failNextAudit();
+        await expect(h.repository.end(run.id, 'completed', undefined, runEvent(run, 'process.ended'), undefined, ['chat'])).rejects.toThrow();
+        expect(await h.repository.get(run.id)).toMatchObject({ status: 'running' });
+        expect(await told(h, run.id)).toEqual([]);
+      });
     });
 
     it('PRC-7 a run that completed carries no stop code', async () => {

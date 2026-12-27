@@ -31,6 +31,10 @@ export interface ProcessRunRepository {
    * Ends a running run; false when it had already ended (nothing is written then). With `step`, the
    * step that stopped the run changes in the same transaction, by compare-and-set on its status;
    * when that loses, nothing is written and the answer is false.
+   *
+   * NTF-1: `notify` names the notification targets that are told the run ended (`runResultTargets`).
+   * One notification per target, of the kind of `status`, is queued in the same transaction, and
+   * only when this call ended the run: a run cannot be ended and untold, nor told twice.
    */
   end(
     runId: string,
@@ -38,6 +42,7 @@ export interface ProcessRunRepository {
     stopCode: StopCode | undefined,
     audit: AuditEventInput,
     step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+    notify?: readonly string[],
   ): Promise<boolean>;
   requestCancel(runId: string): Promise<'requested' | 'not_running' | 'not_found'>;
   /** IDs of running runs without progress since `before`, oldest first. */

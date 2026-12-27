@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuditEventInput } from '@mandate/core';
-import { describeNotificationOutboxContract, startPostgres, type StartedPostgres } from '@mandate/testing';
+import { contractRun, describeNotificationOutboxContract, runEvent, startPostgres, type StartedPostgres } from '@mandate/testing';
 import { PostgresChangeSetRepository } from '../../src/changeset-repository.js';
 import { createDb, type Database } from '../../src/client.js';
 import { runMigrations } from '../../src/migrate.js';
-import { insertNotifications, PostgresNotificationOutbox } from '../../src/notification-outbox.js';
+import { insertNotifications, insertRunNotifications, PostgresNotificationOutbox } from '../../src/notification-outbox.js';
+import { PostgresProcessRunRepository } from '../../src/process-run-repository.js';
 import { auditEvent } from '../../src/schema.js';
 
 let postgres: StartedPostgres;
@@ -87,6 +88,28 @@ describeNotificationOutboxContract('postgres', async () => {
     },
     seedInto: (changesetId, notifications, at) => insertNotifications(database.db, changesetId, notifications, at),
     auditEvents: (changesetId) => auditOf(database, changesetId),
+    seedRun: async (kind, targets, at) => {
+      const run = contractRun();
+      await new PostgresProcessRunRepository(database.db).create(run, runEvent(run, 'process.started'));
+      await insertRunNotifications(database.db, run.id, kind, targets, at);
+      return run.id;
+    },
+    seedRunInto: (runId, kind, targets, at) => insertRunNotifications(database.db, runId, kind, targets, at),
+    runAuditEvents: async (runId) => {
+      const rows = await database.db.select().from(auditEvent).orderBy(asc(auditEvent.seq));
+      return rows
+        .filter((r) => r.action.startsWith('notification.') && r.details.run_id === runId)
+        .map((r) => ({
+          id: r.id,
+          actor: r.actor,
+          action: r.action as AuditEventInput['action'],
+          ...(r.subject === null ? {} : { subject: r.subject }),
+          outcome: r.outcome as AuditEventInput['outcome'],
+          correlationId: r.correlationId,
+          ...(r.changesetId === null ? {} : { changesetId: r.changesetId }),
+          details: r.details,
+        }));
+    },
     close: () => database.close(),
   };
 });

@@ -6,13 +6,20 @@ import {
   NOTIFICATION_CLAIM_LIMIT,
   NOTIFICATION_DISPATCH_INTERVAL_MS,
   NOTIFICATION_LEASE_MS,
+  isRunNotification,
   notificationAuditEvent,
   renderNotification,
+  renderRunNotification,
+  type ChangeSetNotificationRow,
   type ChangeSetRecord,
   type ChangeSetRepository,
   type NotificationError,
   type NotificationOutbox,
   type NotificationRow,
+  type ProcessRunRepository,
+  type RenderedNotification,
+  type RenderInput,
+  type RunNotificationRow,
 } from '@mandate/core';
 import type { Logger } from 'pino';
 import type { EmailSender, SendOutcome, WebhookSender, WebhookTarget } from './senders.js';
@@ -20,6 +27,8 @@ import type { EmailSender, SendOutcome, WebhookSender, WebhookTarget } from './s
 export interface DispatcherDeps {
   readonly outbox: NotificationOutbox;
   readonly repository: Pick<ChangeSetRepository, 'get' | 'approvals'>;
+  /** NTF-1: the run a row of an ended run names, and the run a change-set is a step of. */
+  readonly runs: Pick<ProcessRunRepository, 'get' | 'steps'>;
   readonly configuration: () => LoadedConfiguration;
   /** Absent when `MANDATE_SMTP_URL` is not set: e-mail rows fail with `channel_unconfigured`. */
   readonly email?: EmailSender;
@@ -67,52 +76,82 @@ const fail = (error: NotificationError): SendOutcome => ({ ok: false, error });
 /**
  * NTF-3 delivery beside the Temporal worker: claims due outbox rows under a lease, sends all rows
  * of a claim concurrently (so a claim never outlives its lease, NFR-4), and records the outcome
- * through the fenced marks. It never touches change-set state. Errors reach logs, audit and the
+ * through the fenced marks. It never touches the state of a change-set or of a process run. Errors reach logs, audit and the
  * outbox only as the fixed codes (SEC-3).
  */
 export function createNotificationDispatcher(deps: DispatcherDeps): NotificationDispatcher {
   const intervalMs = deps.intervalMs ?? NOTIFICATION_DISPATCH_INTERVAL_MS;
 
+  /** What a row says, and the correlation ID of what it is about; undefined when that cannot be read. */
+  interface Told {
+    readonly rendered: RenderedNotification;
+    readonly correlationId: string;
+  }
+
+  /** NTF-1: that a run ended. The title is the one the run was started with; nothing of its input is read. */
+  async function ofRun(row: RunNotificationRow): Promise<Told | undefined> {
+    const run = await deps.runs.get(row.processRunId);
+    if (run === undefined) return undefined;
+    const steps = await deps.runs.steps(run.id);
+    return { rendered: renderRunNotification({ run, steps, publicUrl: deps.publicUrl }), correlationId: run.correlationId };
+  }
+
+  /** NTF-2: for a change-set that is a step of a run, the process and the step; nothing when the run cannot be read. */
+  async function stepOf(changeset: ChangeSetRecord): Promise<RenderInput['run']> {
+    if (changeset.processRun === undefined) return undefined;
+    const run = await deps.runs.get(changeset.processRun.id);
+    return run === undefined ? undefined : { title: run.definition.title, position: changeset.processRun.position, of: run.definition.steps.length };
+  }
+
+  async function ofChangeSet(row: ChangeSetNotificationRow, configuration: LoadedConfiguration): Promise<Told | undefined> {
+    const changeset = await deps.repository.get(row.changesetId);
+    if (changeset === undefined) return undefined;
+    const decision =
+      row.kind === 'approval_decided'
+        ? (await deps.repository.approvals(row.changesetId, row.round)).find((a) => a.step === row.step)
+        : undefined;
+    const title = configuration.policy.operations.find((o) => o.id === changeset.operation)?.title;
+    const run = await stepOf(changeset);
+    const rendered = renderNotification({
+      row,
+      changeset,
+      publicUrl: deps.publicUrl,
+      ...(title === undefined ? {} : { operationTitle: title }),
+      ...(decision === undefined ? {} : { decision }),
+      ...(run === undefined ? {} : { run }),
+    });
+    return { rendered, correlationId: changeset.correlationId };
+  }
+
   /** Renders and sends one row; any throw (store, render, sender) is `internal`. */
-  async function deliver(row: NotificationRow): Promise<{ outcome: SendOutcome; changeset?: ChangeSetRecord }> {
+  async function deliver(row: NotificationRow): Promise<{ outcome: SendOutcome; correlationId?: string }> {
     try {
       const configuration = deps.configuration();
       const target = configuration.notifications.find((n) => n.id === row.target);
       if (target === undefined) return { outcome: fail('target_unknown') };
-      const changeset = await deps.repository.get(row.changesetId);
-      if (changeset === undefined) return { outcome: fail('internal') };
-      const decision =
-        row.kind === 'approval_decided'
-          ? (await deps.repository.approvals(row.changesetId, row.round)).find((a) => a.step === row.step)
-          : undefined;
-      const title = configuration.policy.operations.find((o) => o.id === changeset.operation)?.title;
-      const rendered = renderNotification({
-        row,
-        changeset,
-        publicUrl: deps.publicUrl,
-        ...(title === undefined ? {} : { operationTitle: title }),
-        ...(decision === undefined ? {} : { decision }),
-      });
+      const told = isRunNotification(row) ? await ofRun(row) : await ofChangeSet(row, configuration);
+      if (told === undefined) return { outcome: fail('internal') };
+      const { rendered, correlationId } = told;
       if (target.kind === 'email') {
-        if (deps.email === undefined) return { outcome: fail('channel_unconfigured'), changeset };
-        return { outcome: await deps.email.send({ to: target.to, subject: rendered.subject, text: rendered.text }), changeset };
+        if (deps.email === undefined) return { outcome: fail('channel_unconfigured'), correlationId };
+        return { outcome: await deps.email.send({ to: target.to, subject: rendered.subject, text: rendered.text }), correlationId };
       }
-      return { outcome: await deps.webhook.send(webhookTargetOf(target), rendered.text), changeset };
+      return { outcome: await deps.webhook.send(webhookTargetOf(target), rendered.text), correlationId };
     } catch {
       // The thrown text may carry the URL, a recipient or the server's reply; only the code is kept.
       return { outcome: fail('internal') };
     }
   }
 
-  /** The correlation ID of the audit event: the change-set's, or a fresh read when delivery did not load it. */
-  async function correlationOf(row: NotificationRow, changeset: ChangeSetRecord | undefined): Promise<string> {
-    if (changeset !== undefined) return changeset.correlationId;
-    const stored = await deps.repository.get(row.changesetId);
-    // The outbox references the change-set, so it exists; the row ID keeps the event traceable otherwise.
+  /** The correlation ID of the audit event: that of the change-set or the run, or a fresh read when delivery did not load it. */
+  async function correlationOf(row: NotificationRow, known: string | undefined): Promise<string> {
+    if (known !== undefined) return known;
+    const stored = isRunNotification(row) ? await deps.runs.get(row.processRunId) : await deps.repository.get(row.changesetId);
+    // The outbox references the change-set or the run, so it exists; the row ID keeps the event traceable otherwise.
     return stored?.correlationId ?? row.id;
   }
 
-  async function record(row: NotificationRow, delivered: { outcome: SendOutcome; changeset?: ChangeSetRecord }): Promise<RowOutcome> {
+  async function record(row: NotificationRow, delivered: { outcome: SendOutcome; correlationId?: string }): Promise<RowOutcome> {
     const attempt = row.attempts;
     const { outcome } = delivered;
     if (outcome.ok) {
@@ -120,7 +159,7 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
         id: deps.newId(),
         row,
         outcome: 'sent',
-        correlationId: await correlationOf(row, delivered.changeset),
+        correlationId: await correlationOf(row, delivered.correlationId),
       });
       return (await deps.outbox.markSent({ id: row.id, attempt, now: deps.now(), audit })) ? 'sent' : 'lease_lost';
     }
@@ -134,7 +173,7 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
       row,
       outcome: 'failed',
       error: outcome.error,
-      correlationId: await correlationOf(row, delivered.changeset),
+      correlationId: await correlationOf(row, delivered.correlationId),
     });
     return (await deps.outbox.markFailed({ id: row.id, attempt, error: outcome.error, audit })) ? 'failed' : 'lease_lost';
   }

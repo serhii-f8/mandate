@@ -530,11 +530,12 @@ export const notificationOutbox = pgTable(
   {
     id: uuid('id').primaryKey(),
     kind: text('kind').$type<NotificationKind>().notNull(),
-    changesetId: uuid('changeset_id')
-      .notNull()
-      .references(() => changeSet.id),
-    round: integer('round').notNull(),
-    step: integer('step').notNull(),
+    // A row belongs to a change-set, with its round and step, or to a process run (NTF-1,
+    // migration `0023_notification_outbox_runs`); `notification_outbox_owner_check` allows nothing else.
+    changesetId: uuid('changeset_id').references(() => changeSet.id),
+    round: integer('round'),
+    step: integer('step'),
+    processRunId: uuid('process_run_id').references(() => processRun.id),
     target: text('target').notNull(),
     state: text('state').$type<NotificationState>().notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
@@ -545,10 +546,18 @@ export const notificationOutbox = pgTable(
   },
   (t) => [
     uniqueIndex('notification_outbox_producer_key').on(t.changesetId, t.kind, t.round, t.step, t.target),
+    // An ended run is told once per target.
+    uniqueIndex('notification_outbox_run_key')
+      .on(t.processRunId, t.kind, t.target)
+      .where(sql`${t.processRunId} IS NOT NULL`),
     index('notification_outbox_due_idx').on(t.nextAttemptAt).where(sql`${t.state} = 'pending'`),
     check(
       'notification_outbox_kind_check',
-      sql`${t.kind} IN ('approval_requested', 'approval_decided', 'execution_finished', 'rollback_result')`,
+      sql`${t.kind} IN ('approval_requested', 'approval_decided', 'execution_finished', 'rollback_result', 'run_completed', 'run_stopped')`,
+    ),
+    check(
+      'notification_outbox_owner_check',
+      sql`(${t.kind} IN ('run_completed', 'run_stopped') AND ${t.processRunId} IS NOT NULL AND ${t.changesetId} IS NULL AND ${t.round} IS NULL AND ${t.step} IS NULL) OR (${t.kind} NOT IN ('run_completed', 'run_stopped') AND ${t.processRunId} IS NULL AND ${t.changesetId} IS NOT NULL AND ${t.round} IS NOT NULL AND ${t.step} IS NOT NULL)`,
     ),
     check('notification_outbox_state_check', sql`${t.state} IN ('pending', 'sent', 'failed')`),
   ],

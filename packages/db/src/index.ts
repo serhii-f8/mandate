@@ -20,7 +20,7 @@ export { formatVerifyReport, VERIFY_PAGE, verifyAuditChain, type VerifyReport } 
 export { AUDIT_RETENTION_LOCK_KEY, AUDIT_SEAL_LOCK_KEY, CONFIG_LOCK_KEY, FILE_STAGE_LOCK_NAMESPACE, START_LOCK_NAMESPACE } from './locks.js';
 export { CONFIG_CHANNEL, PostgresConfigRevisionStore, type PostgresConfigRevisionStoreOptions } from './config-revision-store.js';
 export { PostgresChangeSetRepository, type PostgresChangeSetRepositoryOptions } from './changeset-repository.js';
-export { insertNotifications, PostgresNotificationOutbox } from './notification-outbox.js';
+export { insertNotifications, insertRunNotifications, PostgresNotificationOutbox } from './notification-outbox.js';
 export { PostgresCredentialVault } from './credential-vault.js';
 export { PostgresFileStore } from './file-store.js';
 export { PostgresProcessRunRepository, type PostgresProcessRunRepositoryOptions } from './process-run-repository.js';

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
+import { runNotificationKind, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { InMemoryAuditLog } from './in-memory-audit-log.js';
+import { InMemoryNotificationOutbox } from './in-memory-notification-outbox.js';
 
 interface Entry {
   run: ProcessRun;
@@ -15,11 +16,14 @@ interface Entry {
  */
 export class InMemoryProcessRunRepository implements ProcessRunRepository {
   readonly audit: InMemoryAuditLog;
+  /** NTF-1: where an ended run queues its notifications; the dispatcher of a test claims from it. */
+  readonly outbox: InMemoryNotificationOutbox;
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => Date;
 
-  constructor(audit: InMemoryAuditLog = new InMemoryAuditLog(), options: { readonly now?: () => Date } = {}) {
+  constructor(audit: InMemoryAuditLog = new InMemoryAuditLog(), options: { readonly now?: () => Date; readonly outbox?: InMemoryNotificationOutbox } = {}) {
     this.audit = audit;
+    this.outbox = options.outbox ?? new InMemoryNotificationOutbox(audit);
     this.now = options.now ?? (() => new Date());
   }
 
@@ -100,6 +104,7 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
     stopCode: StopCode | undefined,
     audit: AuditEventInput,
     step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+    notify: readonly string[] = [],
   ): Promise<boolean> {
     const entry = this.entries.get(runId);
     if (entry?.run.status !== 'running') return false;
@@ -121,9 +126,12 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
     // A running run has no stop code, so nothing is carried over. PRC-10: nothing reads the input or a result after the end.
     entry.run = { ...before, input: {}, status, ...(status === 'stopped' && stopCode !== undefined ? { stopCode } : {}) };
     entry.steps = entry.steps.map((s) => ({ runId: s.runId, stepId: s.stepId, position: s.position, status: s.status, ...(s.code === undefined ? {} : { code: s.code }) }));
+    // NTF-1: with the end, before anything is awaited, as the one transaction of PostgreSQL.
+    this.outbox.enqueueRun(runId, runNotificationKind(status), notify, this.now());
     try {
       await this.audit.append(audit);
     } catch (error) {
+      this.outbox.dropRun(runId);
       entry.run = before;
       entry.steps = stepsBefore;
       if (stepBefore !== undefined) entry.steps[index] = stepBefore;

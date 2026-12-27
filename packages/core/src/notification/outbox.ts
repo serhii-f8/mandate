@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import type { NotificationKind } from '../approval/model.js';
+import type { ChangeSetNotificationKind, RunNotificationKind } from '../approval/model.js';
 import type { AuditEventInput } from '../audit.js';
 
 export type NotificationState = 'pending' | 'sent' | 'failed';
@@ -19,12 +19,8 @@ export type NotificationError =
   | 'smtp_rejected'
   | 'internal';
 
-export interface NotificationRow {
+interface NotificationRowBase {
   readonly id: string;
-  readonly kind: NotificationKind;
-  readonly changesetId: string;
-  readonly round: number;
-  readonly step: number;
   readonly target: string;
   readonly state: NotificationState;
   readonly attempts: number;
@@ -32,6 +28,27 @@ export interface NotificationRow {
   readonly lastError?: NotificationError;
   readonly createdAt: Date;
   readonly sentAt?: Date;
+}
+
+/** A notification about a change-set: an approval step, a decision, the end of an execution or a rollback. */
+export interface ChangeSetNotificationRow extends NotificationRowBase {
+  readonly kind: ChangeSetNotificationKind;
+  readonly changesetId: string;
+  readonly round: number;
+  readonly step: number;
+}
+
+/** NTF-1: a notification that a process run ended. It belongs to the run and to no change-set. */
+export interface RunNotificationRow extends NotificationRowBase {
+  readonly kind: RunNotificationKind;
+  readonly processRunId: string;
+}
+
+/** A row belongs to a change-set or to a run, never to both; `kind` tells which. */
+export type NotificationRow = ChangeSetNotificationRow | RunNotificationRow;
+
+export function isRunNotification(row: NotificationRow): row is RunNotificationRow {
+  return row.kind === 'run_completed' || row.kind === 'run_stopped';
 }
 
 /** NTF-3 delivery port. Every mark is fenced by `attempt` (= `attempts` returned by the claim) and `state = 'pending'`; false when fenced. */
@@ -43,8 +60,10 @@ export interface NotificationOutbox {
   markRetry(req: { id: string; attempt: number; error: NotificationError; nextAttemptAt: Date }): Promise<boolean>;
   /** state failed, last_error, and `audit` in one transaction. */
   markFailed(req: { id: string; attempt: number; error: NotificationError; audit: AuditEventInput }): Promise<boolean>;
-  /** Ordered by created_at, kind, step, target. */
-  listFor(changesetId: string): Promise<readonly NotificationRow[]>;
+  /** The rows of a change-set, ordered by created_at, kind, step, target. */
+  listFor(changesetId: string): Promise<readonly ChangeSetNotificationRow[]>;
+  /** The rows of a process run, ordered by created_at, kind, target. */
+  listForRun(runId: string): Promise<readonly RunNotificationRow[]>;
 }
 
 export const NOTIFICATION_DISPATCH_INTERVAL_MS = 5_000;
@@ -85,11 +104,13 @@ export function notificationAuditEvent(input: {
     subject: row.target,
     outcome: input.outcome === 'sent' ? 'ok' : 'error',
     correlationId: input.correlationId,
-    changesetId: row.changesetId,
+    ...(isRunNotification(row) ? {} : { changesetId: row.changesetId }),
     details: {
       kind: row.kind,
       target: row.target,
       attempts: row.attempts,
+      // As the audit rows of a run name it (`processAuditEvent`).
+      ...(isRunNotification(row) ? { run_id: row.processRunId } : {}),
       ...(input.outcome === 'failed' && input.error !== undefined ? { error: input.error } : {}),
     },
   };

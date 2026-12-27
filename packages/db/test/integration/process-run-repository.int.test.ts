@@ -9,6 +9,7 @@ import { DrizzleAuditLog } from '../../src/audit-log.js';
 import { PostgresChangeSetRepository } from '../../src/changeset-repository.js';
 import { createDb, type Database } from '../../src/client.js';
 import { runMigrations } from '../../src/migrate.js';
+import { PostgresNotificationOutbox } from '../../src/notification-outbox.js';
 import { PostgresProcessRunRepository } from '../../src/process-run-repository.js';
 import { auditEvent, changeSet, plan } from '../../src/schema.js';
 
@@ -62,6 +63,7 @@ function harness(): Promise<ProcessRunRepositoryHarness> {
     failNextAudit: () => {
       failNext = true;
     },
+    notifications: (runId) => new PostgresNotificationOutbox(database.db).listForRun(runId),
   });
 }
 

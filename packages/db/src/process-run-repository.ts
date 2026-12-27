@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
-import { TriggerRunExistsError, type AuditEventInput, type AuditLog, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
+import { runNotificationKind, TriggerRunExistsError, type AuditEventInput, type AuditLog, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { DrizzleAuditLog } from './audit-log.js';
 import type { Db, DbExecutor } from './client.js';
 import { guarded, isUniqueViolation } from './errors.js';
+import { insertRunNotifications } from './notification-outbox.js';
 import { processRun, processRunStep } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,6 +18,8 @@ type StepRow = typeof processRunStep.$inferSelect;
 export interface PostgresProcessRunRepositoryOptions {
   /** Test seam: the audit log used inside a transaction. */
   readonly auditFor?: (tx: DbExecutor) => AuditLog;
+  /** The time a notification of an ended run is queued at; default the clock. */
+  readonly now?: () => Date;
 }
 
 function toRun(row: RunRow): ProcessRun {
@@ -54,12 +57,14 @@ function toStep(row: StepRow): RunStep {
  */
 export class PostgresProcessRunRepository implements ProcessRunRepository {
   private readonly auditFor: (tx: DbExecutor) => AuditLog;
+  private readonly now: () => Date;
 
   constructor(
     private readonly db: Db,
     options: PostgresProcessRunRepositoryOptions = {},
   ) {
     this.auditFor = options.auditFor ?? ((tx) => new DrizzleAuditLog(tx));
+    this.now = options.now ?? (() => new Date());
   }
 
   async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {
@@ -173,6 +178,7 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
     stopCode: StopCode | undefined,
     audit: AuditEventInput,
     step?: { readonly stepId: string; readonly from: readonly StepStatus[]; readonly change: RunStepChange },
+    notify: readonly string[] = [],
   ): Promise<boolean> {
     if (!UUID.test(runId) || step?.from.length === 0) return false;
     return guarded('process run end', () =>
@@ -201,6 +207,8 @@ export class PostgresProcessRunRepository implements ProcessRunRepository {
         if (row === undefined) return false;
         // PRC-10: nor what the steps read; statuses and codes stay.
         await tx.update(processRunStep).set({ result: null }).where(eq(processRunStep.runId, runId));
+        // NTF-1: with the end, so a run is not ended and untold; only this call ended it, so it is told once.
+        await insertRunNotifications(tx, runId, runNotificationKind(status), notify, this.now());
         await this.auditFor(tx).append(audit);
         return true;
       }),

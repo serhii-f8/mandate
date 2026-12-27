@@ -33,7 +33,7 @@ import type {
   ItemsPageQuery,
   NewChangeSet,
   NewNotification,
-  NotificationRow,
+  ChangeSetNotificationRow,
   PlanRecord,
   RollbackItemOutcome,
   RollbackRequest,
@@ -52,7 +52,7 @@ export interface ChangeSetRepositoryHarness {
   /** Makes the audit append of the next state-changing call fail. */
   readonly failNextAudit: () => void;
   /** Outbox rows of one change-set (NTF-1, NTF-3), ordered by created_at, kind, step, target. */
-  readonly notifications: (changesetId: string) => Promise<readonly NotificationRow[]>;
+  readonly notifications: (changesetId: string) => Promise<readonly ChangeSetNotificationRow[]>;
   /** The file store the repository links against (CS-10). */
   readonly files: FileStore;
   /** The run storage a change-set's run must exist in (PRC-6). */

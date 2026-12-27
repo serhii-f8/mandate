@@ -1,0 +1,9 @@
+ALTER TABLE "notification_outbox" DROP CONSTRAINT "notification_outbox_kind_check";--> statement-breakpoint
+ALTER TABLE "notification_outbox" ALTER COLUMN "changeset_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "notification_outbox" ALTER COLUMN "round" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "notification_outbox" ALTER COLUMN "step" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "notification_outbox" ADD COLUMN "process_run_id" uuid;--> statement-breakpoint
+ALTER TABLE "notification_outbox" ADD CONSTRAINT "notification_outbox_process_run_id_process_run_id_fk" FOREIGN KEY ("process_run_id") REFERENCES "public"."process_run"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "notification_outbox_run_key" ON "notification_outbox" USING btree ("process_run_id","kind","target") WHERE "notification_outbox"."process_run_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "notification_outbox" ADD CONSTRAINT "notification_outbox_owner_check" CHECK (("notification_outbox"."kind" IN ('run_completed', 'run_stopped') AND "notification_outbox"."process_run_id" IS NOT NULL AND "notification_outbox"."changeset_id" IS NULL AND "notification_outbox"."round" IS NULL AND "notification_outbox"."step" IS NULL) OR ("notification_outbox"."kind" NOT IN ('run_completed', 'run_stopped') AND "notification_outbox"."process_run_id" IS NULL AND "notification_outbox"."changeset_id" IS NOT NULL AND "notification_outbox"."round" IS NOT NULL AND "notification_outbox"."step" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "notification_outbox" ADD CONSTRAINT "notification_outbox_kind_check" CHECK ("notification_outbox"."kind" IN ('approval_requested', 'approval_decided', 'execution_finished', 'rollback_result', 'run_completed', 'run_stopped'));

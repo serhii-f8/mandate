@@ -2,8 +2,8 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import type { LoadedConfiguration, NotificationConfig } from '@mandate/config';
-import { renderNotification, type ChangeSetRecord, type NewNotification, type NotificationOutbox, type NotificationRow } from '@mandate/core';
-import { InMemoryChangeSetRepository, recordApproval, submitChangeSet } from '@mandate/testing';
+import { isRunNotification, renderNotification, type ChangeSetRecord, type NewNotification, type NotificationOutbox, type NotificationRow, type ProcessRun } from '@mandate/core';
+import { contractRun, InMemoryChangeSetRepository, InMemoryProcessRunRepository, recordApproval, runEvent, submitChangeSet } from '@mandate/testing';
 import type { Logger } from 'pino';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrepared } from '../../test/support/changesets.js';
@@ -53,6 +53,7 @@ class RecordingWebhook implements WebhookSender {
 
 let base: LoadedConfiguration;
 let repository: InMemoryChangeSetRepository;
+let runs: InMemoryProcessRunRepository;
 let email: RecordingEmail;
 let webhook: RecordingWebhook;
 let lines: LogLine[];
@@ -81,6 +82,7 @@ function deps(overrides: Partial<DispatcherDeps> = {}): DispatcherDeps {
   return {
     outbox: repository.outbox,
     repository,
+    runs,
     configuration: () => configuration,
     email,
     webhook,
@@ -105,7 +107,7 @@ async function queued(targets: readonly string[]): Promise<ChangeSetRecord> {
 }
 
 function rowsOf(changesetId: string): NotificationRow[] {
-  return repository.outbox.all().filter((r) => r.changesetId === changesetId);
+  return repository.outbox.all().filter((r) => !isRunNotification(r) && r.changesetId === changesetId);
 }
 
 /** The outbox with some methods replaced. */
@@ -116,6 +118,7 @@ function delegating(outbox: NotificationOutbox, overrides: Partial<NotificationO
     markRetry: (req) => outbox.markRetry(req),
     markFailed: (req) => outbox.markFailed(req),
     listFor: (id) => outbox.listFor(id),
+    listForRun: (id) => outbox.listForRun(id),
     ...overrides,
   };
 }
@@ -132,6 +135,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   repository = new InMemoryChangeSetRepository();
+  // One outbox for both, as the one table.
+  runs = new InMemoryProcessRunRepository(repository.audit, { outbox: repository.outbox, now: () => clock });
   email = new RecordingEmail();
   webhook = new RecordingWebhook();
   lines = [];
@@ -363,5 +368,89 @@ describe('NTF-3 notification dispatcher', () => {
       open();
       vi.useRealTimers();
     }
+  });
+});
+
+describe('NTF-1 the dispatcher tells that a process run ended', () => {
+  const INPUT_MARKER = 'zz-run-input';
+
+  /** A run of the contract's two-step process, ended as asked, with one queued row per target. */
+  async function ended(how: 'completed' | 'stopped' | 'cancelled', targets: readonly string[]): Promise<ProcessRun> {
+    const run = { ...contractRun(), input: { milestone: INPUT_MARKER } };
+    await runs.create(run, runEvent(run, 'process.started'));
+    if (how === 'stopped') {
+      await runs.end(run.id, 'stopped', 'requirement_failed', runEvent(run, 'process.ended'), { stepId: 'open', from: ['pending'], change: { status: 'stopped', code: 'issues_still_open' } }, targets);
+    } else {
+      await runs.end(run.id, how, undefined, runEvent(run, 'process.ended'), undefined, targets);
+    }
+    return run;
+  }
+
+  it('NTF-1 NTF-2 a stopped run is told by e-mail: the process, the stop code, the step and the address of the run page; the audit row names the run', async () => {
+    const run = await ended('stopped', ['ops-mail']);
+    await expect(dispatcher().runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+    expect(email.calls).toEqual([
+      {
+        to: [RECIPIENT],
+        subject: 'Close a release: stopped (requirement_failed) at step open',
+        text: `Process run ${run.id} of Close a release stopped (requirement_failed) at step open. ${PUBLIC_URL}/app/processes/${run.id}`,
+      },
+    ]);
+    expect(await repository.outbox.listForRun(run.id)).toEqual([expect.objectContaining({ kind: 'run_stopped', state: 'sent', attempts: 1 })]);
+    const audit = repository.audit.events.filter((e) => e.action.startsWith('notification.'));
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ action: 'notification.sent', subject: 'ops-mail', outcome: 'ok', correlationId: run.correlationId, details: { kind: 'run_stopped', target: 'ops-mail', attempts: 1, run_id: run.id } });
+    expect(audit[0]).not.toHaveProperty('changesetId');
+    // SEC-3: nothing of the input, in the message or in a log line.
+    expect(JSON.stringify([email.calls, lines])).not.toContain(INPUT_MARKER);
+  });
+
+  it('NTF-1 a completed and a cancelled run are told by webhook', async () => {
+    const completed = await ended('completed', ['team-chat']);
+    const cancelled = await ended('cancelled', ['team-chat']);
+    await expect(dispatcher().runOnce()).resolves.toMatchObject({ claimed: 2, sent: 2 });
+    expect(webhook.calls.map((c) => c.text).sort()).toEqual(
+      [`Process run ${completed.id} of Close a release completed. ${PUBLIC_URL}/app/processes/${completed.id}`, `Process run ${cancelled.id} of Close a release was cancelled. ${PUBLIC_URL}/app/processes/${cancelled.id}`].sort(),
+    );
+  });
+
+  it('NTF-3 a channel that fails is tried again on the schedule and the run is not touched', async () => {
+    const run = await ended('completed', ['team-chat']);
+    const before = await runs.get(run.id);
+    webhook.answer = () => Promise.resolve({ ok: false, error: 'http_status' });
+    await expect(dispatcher().runOnce()).resolves.toEqual({ claimed: 1, sent: 0, retried: 1, failed: 0 });
+    expect(await repository.outbox.listForRun(run.id)).toEqual([expect.objectContaining({ state: 'pending', attempts: 1, lastError: 'http_status', nextAttemptAt: new Date(clock.getTime() + 30_000) })]);
+    webhook.answer = () => Promise.resolve({ ok: true });
+    clock = new Date(clock.getTime() + 30_000);
+    await expect(dispatcher().runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+    expect(await runs.get(run.id)).toEqual(before);
+    expect(repository.audit.events.filter((e) => e.action.startsWith('notification.')).map((e) => e.action)).toEqual(['notification.sent']);
+  });
+
+  it('NTF-3 a row whose run cannot be read is retried as internal, and a target that is gone fails target_unknown', async () => {
+    const run = await ended('completed', ['team-chat', 'removed-channel']);
+    await expect(dispatcher({ runs: { get: () => Promise.resolve(undefined), steps: () => Promise.resolve([]) } }).runOnce()).resolves.toEqual({ claimed: 2, sent: 0, retried: 2, failed: 0 });
+    expect((await repository.outbox.listForRun(run.id)).map((row) => [row.target, row.lastError])).toEqual([
+      ['removed-channel', 'target_unknown'],
+      ['team-chat', 'internal'],
+    ]);
+    expect(webhook.calls).toEqual([]);
+  });
+});
+
+describe('NTF-2 the dispatcher says which step of which process a change-set is', () => {
+  it('NTF-2 execution_finished of a step of a run adds the process title and "step N of M"; a run that cannot be read leaves the text as it was', async () => {
+    const run = contractRun();
+    await runs.create(run, runEvent(run, 'process.started'));
+    const cs = await queued(['ops-mail']);
+    const asStep = { get: async (id: string) => { const stored = await repository.get(id); return stored === undefined ? undefined : { ...stored, processRun: { id: run.id, position: 1 } }; }, approvals: repository.approvals.bind(repository) };
+    await dispatcher({ repository: asStep }).runOnce();
+    expect(email.calls.map((c) => c.text)).toEqual([expect.stringContaining(`skipped. Close a release, step 2 of 2. ${PUBLIC_URL}/app/changesets/${cs.id}`)]);
+
+    email.calls.length = 0;
+    await queued(['ops-mail']);
+    await dispatcher({ repository: asStep, runs: { get: () => Promise.resolve(undefined), steps: () => Promise.resolve([]) } }).runOnce();
+    expect(email.calls).toHaveLength(1);
+    expect(email.calls[0]?.text).not.toContain('step 2 of 2');
   });
 });
