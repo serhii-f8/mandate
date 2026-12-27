@@ -12,6 +12,7 @@ import { startRun, type StartRunInput } from '@mandate/upstream';
 
 export type { StartRunInput };
 import {
+  runVisibleTo,
   processAuditEvent,
   type Caller,
   type ChangeSetRepository,
@@ -130,8 +131,9 @@ export class ProcessRuns {
     if (!UUID.test(runId)) return undefined;
     const run = await this.deps.runs.get(runId);
     if (run === undefined) return undefined;
-    if (run.starter.subject === caller.subject) return run;
-    return run.trigger !== undefined && this.deps.listsProcess?.(caller, run.processId) === true ? run : undefined;
+    // The rule of the list (`runVisibleTo`), without the audit viewer: the audit log is a page.
+    const triggerProcessIds = this.deps.listsProcess?.(caller, run.processId) === true ? [run.processId] : [];
+    return runVisibleTo({ subject: caller.subject, triggerProcessIds, all: false }, run) ? run : undefined;
   }
 
   private async viewOf(run: ProcessRun): Promise<RunView> {

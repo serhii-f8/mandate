@@ -9,6 +9,7 @@
  */
 import {
   canView,
+  runVisibleTo,
   type ChangeSetRecord,
   type ChangeSetRepository,
   type ChangeSetStatus,
@@ -71,11 +72,17 @@ export interface RunBlock {
   readonly visible?: boolean;
 }
 
+/** The rule is `runVisibleTo` of core, which the list of runs filters by as well (PRC-13). */
 const maySee = (access: RunAccess, run: ProcessRun, viewer: RunViewer): boolean =>
-  run.starter.subject === viewer.subject ||
-  access.mayViewAudit(viewer.roles) ||
-  // TRG-2: a triggered run's starter is a service account; those who could start the process look after it.
-  (run.trigger !== undefined && access.listsProcess?.(viewer.roles, run.processId) === true);
+  runVisibleTo(
+    {
+      subject: viewer.subject,
+      // TRG-2: a triggered run's starter is a service account; those who could start the process look after it.
+      triggerProcessIds: access.listsProcess?.(viewer.roles, run.processId) === true ? [run.processId] : [],
+      all: access.mayViewAudit(viewer.roles),
+    },
+    run,
+  );
 
 /** Steps whose change-set, if any, is worth naming. */
 const HOLDS_CHANGESET: readonly StepStatus[] = ['waiting', 'completed', 'stopped'];

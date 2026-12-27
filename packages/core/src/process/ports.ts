@@ -2,6 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import type { AuditEventInput } from '../audit.js';
 import type { ProcessRun, RunStatus, RunStep, StepStatus, StopCode } from './run.js';
+import type { RunListFilter } from './visibility.js';
 
 /** What a step becomes; its run, ID and position do not change. */
 export type RunStepChange = Omit<RunStep, 'runId' | 'stepId' | 'position'>;
@@ -14,6 +15,11 @@ export interface ProcessRunRepository {
   /** Stores the run with one `pending` step per step of its definition. */
   create(run: ProcessRun, audit: AuditEventInput): Promise<void>;
   get(id: string): Promise<ProcessRun | undefined>;
+  /**
+   * PRC-13: the runs the filter's `visibleTo` may see (`runVisibleTo`), newest first and then by ID
+   * descending, after `before` in that order, at most `limit`.
+   */
+  list(filter: RunListFilter): Promise<readonly ProcessRun[]>;
   /** In position order. */
   steps(id: string): Promise<readonly RunStep[]>;
   /**

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
+import { runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { InMemoryAuditLog } from './in-memory-audit-log.js';
 
 interface Entry {
@@ -46,6 +46,20 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
   get(id: string): Promise<ProcessRun | undefined> {
     const entry = this.entries.get(id);
     return Promise.resolve(entry === undefined ? undefined : structuredClone(entry.run));
+  }
+
+  list(filter: RunListFilter): Promise<readonly ProcessRun[]> {
+    const { before } = filter;
+    // Newest first, then by ID descending, as the PostgreSQL query orders.
+    const newestFirst = (a: ProcessRun, b: ProcessRun): number => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+    const runs = [...this.entries.values()]
+      .map((entry) => entry.run)
+      .filter((run) => runVisibleTo(filter.visibleTo, run))
+      .filter((run) => (filter.status === undefined || run.status === filter.status) && (filter.processId === undefined || run.processId === filter.processId))
+      .filter((run) => before === undefined || newestFirst({ ...run, createdAt: before.createdAt, id: before.id }, run) < 0)
+      .sort(newestFirst)
+      .slice(0, filter.limit);
+    return Promise.resolve(structuredClone(runs));
   }
 
   steps(id: string): Promise<readonly RunStep[]> {

@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { processAuditEvent, TriggerRunExistsError, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
+import { processAuditEvent, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessDefinition, type ProcessRun, type ProcessRunRepository, type RunVisibility } from '@mandate/core';
 
 /** One harness per case; a PostgreSQL implementation may share one database, so every case uses fresh UUIDs. */
 export interface ProcessRunRepositoryHarness {
@@ -218,6 +218,88 @@ export function describeProcessRunRepositoryContract(label: string, setup: () =>
       expect((await h.repository.get(triggered.id))?.trigger).toBe(trigger);
       const plain = await started(h);
       expect((await h.repository.get(plain.id))?.trigger).toBeUndefined();
+    });
+
+    describe('PRC-13 list', () => {
+      // A database may be shared between cases: every case has subjects and a process of its own.
+      function world(h: ProcessRunRepositoryHarness) {
+        const tag = randomUUID();
+        const processId = `p-${tag}`;
+        const other = `q-${tag}`;
+        const at = (minutesAgo: number): Date => new Date(Date.UTC(2026, 0, 1, 12, 0, 0) - minutesAgo * 60_000);
+        const make = async (subject: string, minutesAgo: number, extra: Partial<ProcessRun> = {}): Promise<ProcessRun> => {
+          const run: ProcessRun = { ...contractRun(), processId, starter: { subject: `${subject}-${tag}`, groups: [] }, createdAt: at(minutesAgo), progressedAt: at(minutesAgo), ...extra };
+          await h.repository.create(run, runEvent(run, 'process.started'));
+          return run;
+        };
+        const seen = (subject: string, triggerProcessIds: readonly string[] = [], all = false): RunVisibility => ({ subject: `${subject}-${tag}`, triggerProcessIds, all });
+        return { processId, other, make, seen };
+      }
+      const ids = (runs: readonly ProcessRun[]): string[] => runs.map((r) => r.id);
+
+      it('PRC-13 a caller gets the runs they started, newest first, and none of another starter', async () => {
+        const h = await setup();
+        const w = world(h);
+        const old = await w.make('alice', 30);
+        const recent = await w.make('alice', 10);
+        await w.make('bob', 20);
+        expect(ids(await h.repository.list({ visibleTo: w.seen('alice'), limit: 10 }))).toEqual([recent.id, old.id]);
+        expect(await h.repository.list({ visibleTo: w.seen('carol'), limit: 10 })).toEqual([]);
+      });
+
+      it('TRG-2 a run a trigger started is listed to callers whose roles list its process; a run a person started is not, whatever they list', async () => {
+        const h = await setup();
+        const w = world(h);
+        const nightly = await w.make('service', 5, { trigger: `nightly-${randomUUID()}` });
+        const elsewhere = await w.make('service', 6, { trigger: `weekly-${randomUUID()}`, processId: w.other });
+        const bobs = await w.make('bob', 7);
+        expect(ids(await h.repository.list({ visibleTo: w.seen('alice', [w.processId]), limit: 10 }))).toEqual([nightly.id]);
+        expect(ids(await h.repository.list({ visibleTo: w.seen('alice', [w.other, w.processId]), limit: 10 }))).toEqual([nightly.id, elsewhere.id]);
+        expect(await h.repository.list({ visibleTo: w.seen('alice', []), limit: 10 })).toEqual([]);
+        expect(ids(await h.repository.list({ visibleTo: w.seen('bob', []), limit: 10 }))).toEqual([bobs.id]);
+      });
+
+      it('PRC-13 a viewer of everything gets every run; status and process narrow the list', async () => {
+        const h = await setup();
+        const w = world(h);
+        const running = await w.make('alice', 3);
+        const ended = await w.make('bob', 2);
+        await h.repository.end(ended.id, 'stopped', 'read_failed', runEvent(ended, 'process.ended'));
+        const elsewhere = await w.make('bob', 1, { processId: w.other });
+        const all = w.seen('vera', [], true);
+        expect(ids(await h.repository.list({ visibleTo: all, processId: w.processId, limit: 10 }))).toEqual([ended.id, running.id]);
+        expect(ids(await h.repository.list({ visibleTo: all, processId: w.processId, status: 'running', limit: 10 }))).toEqual([running.id]);
+        expect(ids(await h.repository.list({ visibleTo: all, processId: w.processId, status: 'stopped', limit: 10 }))).toEqual([ended.id]);
+        expect(ids(await h.repository.list({ visibleTo: all, processId: w.other, limit: 10 }))).toEqual([elsewhere.id]);
+        expect(ids(await h.repository.list({ visibleTo: w.seen('bob'), processId: w.processId, limit: 10 }))).toEqual([ended.id]);
+      });
+
+      it('PRC-13 runs created at the same instant are ordered by ID, and a page continues after the last run of the one before', async () => {
+        const h = await setup();
+        const w = world(h);
+        const twins = [await w.make('alice', 5), await w.make('alice', 5), await w.make('alice', 5)].sort((a, b) => (a.id < b.id ? 1 : -1));
+        const oldest = await w.make('alice', 9);
+        const visibleTo = w.seen('alice');
+        const first = await h.repository.list({ visibleTo, limit: 2 });
+        expect(ids(first)).toEqual([twins[0]?.id, twins[1]?.id]);
+        const last = first[1];
+        if (last === undefined) throw new Error('the first page is short');
+        const second = await h.repository.list({ visibleTo, limit: 2, before: { createdAt: last.createdAt, id: last.id } });
+        expect(ids(second)).toEqual([twins[2]?.id, oldest.id]);
+        expect(await h.repository.list({ visibleTo, limit: 2, before: { createdAt: oldest.createdAt, id: oldest.id } })).toEqual([]);
+      });
+
+      it('PRC-13 every listed run passes the rule, and a listed run that ended holds no input', async () => {
+        const h = await setup();
+        const w = world(h);
+        const mine = await w.make('alice', 2);
+        await h.repository.end(mine.id, 'completed', undefined, runEvent(mine, 'process.ended'));
+        await w.make('bob', 1);
+        const visibleTo = w.seen('alice', [w.processId]);
+        const listed = await h.repository.list({ visibleTo, limit: 10 });
+        expect(listed.every((run) => runVisibleTo(visibleTo, run))).toBe(true);
+        expect(listed.map((run) => [run.id, run.status, run.input])).toEqual([[mine.id, 'completed', {}]]);
+      });
     });
 
     it('TRG-3 runningOfTrigger says whether a run of the trigger is still running; other triggers and ended runs do not count', async () => {
