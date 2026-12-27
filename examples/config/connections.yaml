@@ -12,7 +12,7 @@ version: 1
 # preset must satisfy (CONN-8).
 presets:
   - { id: magento-catalog, package: '@mandate/magento2-catalog', version: '^1.0.0' }
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.0.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 
 connections:
   # An openapi connection with the Magento catalog preset (catalog.search_products,

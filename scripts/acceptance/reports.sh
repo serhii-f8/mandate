@@ -111,7 +111,7 @@ gitea_expected() {
 
 REPORT=issues.overview
 SAMPLE=issues.sample
-INPUT='{"owner":"acme","repo":"website"}'
+INPUT='{"scope":"acme/website"}'
 
 echo "# Reports acceptance of ${SHA:0:12} (project $PROJECT, api port $MANDATE_API_PORT)"
 
@@ -131,16 +131,16 @@ version: 1
 reports:
   - id: issues.sample
     title: The first issues
-    input_schema: { type: object, additionalProperties: false, required: [owner, repo], properties: { owner: { type: string }, repo: { type: string } } }
+    input_schema: { type: object, additionalProperties: false, required: [scope], properties: { scope: { type: string } } }
     sources:
-      - { id: issues, call: issues.search, args: { owner: { input: owner }, repo: { input: repo }, state: all, fields: [number] }, max_records: 10 }
+      - { id: issues, call: issues.search, args: { scope: { input: scope }, fields: [id] }, max_records: 10 }
     blocks:
       - stat: { title: Issues, source: issues, count: true }
 YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/gitea.yaml" <<'YAML'
 version: 1
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 connections:
   - id: gitea
     adapter: openapi
@@ -148,18 +148,18 @@ connections:
     credential_ref: gitea-integration
     preset: gitea-issues
     allow_private_network: true
-    test: { operation: issues.search, args: { owner: acme, repo: website, fields: [number], limit: 1 } }
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }
 YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/roles.yaml" <<'YAML'
 version: 1
 roles:
   - id: issue_reader
     grants:
-      - { operation: issues.search, id: website-issues, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
     reports: [issues.overview, issues.sample]
   - id: limited_reader
     grants:
-      - { operation: issues.search, id: website-no-titles, scope: { owner: [acme], repo: [website] }, deny_fields: [title] }
+      - { operation: issues.search, id: website-no-titles, scope: { scope: [acme/website] }, deny_fields: [title] }
     reports: [issues.overview]
   - id: support_agent
     grants:
@@ -275,7 +275,7 @@ if [[ "$(json "$dave_tool" '.isError')" == true && "$(json "$dave_tool" '.struct
 else
   fail denied-field "tool: ${dave_tool:0:400}; page: ${dave_result:0:300}"; diagnose
 fi
-outside="$(user_mcp alice "$REPORT" '{"owner":"acme","repo":"internal"}')"
+outside="$(user_mcp alice "$REPORT" '{"scope":"acme/internal"}')"
 if [[ "$(json "$outside" '.isError')" == true && "$(json "$outside" '.structuredContent.reason')" == policy_denied && -z "$(json "$outside" '.structuredContent.report')" ]]; then
   pass out-of-scope "alice: $REPORT for acme/internal → policy_denied ($(json "$outside" '.structuredContent.detail')); nothing shown"
 else

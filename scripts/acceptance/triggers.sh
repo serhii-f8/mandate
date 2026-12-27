@@ -176,7 +176,7 @@ grep -q "cron: '\* \* \* \* \*'" "$MANDATE_ACCEPT_CONFIG_DIR/processes.yaml" || 
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/gitea.yaml" <<'YAML'
 version: 1
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 connections:
   - id: gitea
     adapter: openapi
@@ -184,7 +184,7 @@ connections:
     credential_ref: gitea-integration
     preset: gitea-issues
     allow_private_network: true
-    test: { operation: issues.search, args: { owner: acme, repo: website, fields: [number], limit: 1 } }
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }
 YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/roles.yaml" <<'YAML'
 version: 1
@@ -193,9 +193,9 @@ service_accounts:
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, id: website-issues, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.get_many, id: website-get, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, id: website-labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, id: website-get, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
     processes: [triage.nightly]
   - id: content_lead
@@ -300,8 +300,8 @@ fi
 
 # ---- wait-step (PRC-11) and write-submitted (TRG-2, PRC-6) -----------------------------------------
 cs=""
-if poll_run "$run" "r.steps[2]?.changeset_id" 240; then
-  cs="$(json "$RUN" '.structuredContent.steps[2].changeset_id')"
+if poll_run "$run" "r.steps[3]?.changeset_id" 240; then
+  cs="$(json "$RUN" '.structuredContent.steps[3].changeset_id')"
   poll_cs_db "$cs" '^(pending_approval|failed|cancelled|expired)$' 180 || true
 fi
 waited="$(psql_q "select string_agg(details->>'status', ',' order by seq) || '|' || floor(extract(epoch from max(ts) - min(ts))) from audit_event where correlation_id = '$cid' and action = 'process.step' and details->>'step' = 'settle'")"

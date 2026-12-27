@@ -11,36 +11,35 @@ reports:
     input_schema:
       type: object
       additionalProperties: false
-      required: [owner, repo]
+      required: [scope]
       properties:
-        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
-        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+        scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form (Gitea: owner/repo)." }
     sources:
       - id: issues
         call: { slot: tracker, operation: issues.search }
-        args: { owner: { input: owner }, repo: { input: repo }, state: all, fields: [number, state, labels] }
+        args: { scope: { input: scope }, fields: [id, open, labels] }
         max_records: 2000
       - id: untriaged
         call: { slot: tracker, operation: issues.search }
-        args: { owner: { input: owner }, repo: { input: repo }, state: open, labels: [triage], fields: [number, title, updated_at] }
+        args: { scope: { input: scope }, open: true, labels: [triage], fields: [id, title, updated_at] }
         max_records: 500
     blocks:
       - stat:
           title: Open issues
           source: issues
           count: true
-          where: [{ equals: [{ record: state }, { value: open }] }]
+          where: [{ equals: [{ record: open }, { value: true }] }]
       - stat:
           title: Closed issues
           source: issues
           count: true
-          where: [{ equals: [{ record: state }, { value: closed }] }]
+          where: [{ equals: [{ record: open }, { value: false }] }]
       - bars:
           title: Open issues by label
           source: issues
           count_by: labels
-          where: [{ equals: [{ record: state }, { value: open }] }]
+          where: [{ equals: [{ record: open }, { value: true }] }]
       - table:
           title: Waiting for triage
           source: untriaged
-          columns: [number, title, updated_at]
+          columns: [id, title, updated_at]

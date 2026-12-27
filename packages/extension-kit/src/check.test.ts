@@ -117,7 +117,7 @@ describe('EXT-5 mandate-kit check', () => {
     const broken = await check(dir);
     expect(broken.code).toBe(1);
     expect(broken.lines.filter((l) => l.startsWith('FAIL load: '))).toEqual([
-      expect.stringMatching(/^FAIL load: @mandate-examples\/issue-triage\/processes\.yaml processes\[0\]\.steps\[1\]: /),
+      expect.stringMatching(/^FAIL load: @mandate-examples\/issue-triage\/processes\.yaml processes\[0\]\.steps\[2\]: /),
       'FAIL load: @mandate-examples/issue-triage/reports.yaml roles: a packaged reports file holds `version` and `reports` only',
     ]);
     expect(broken.ran).toEqual([]);

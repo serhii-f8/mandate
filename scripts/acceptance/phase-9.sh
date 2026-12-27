@@ -209,7 +209,7 @@ write_gitea_config() {
   cat >"$1" <<'YAML'
 version: 1
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.0.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 connections:
   - id: gitea
     adapter: openapi
@@ -217,13 +217,13 @@ connections:
     credential_ref: gitea-integration
     preset: gitea-issues
     allow_private_network: true
-    test: { operation: issues.search, args: { owner: acme, repo: website, fields: [number], limit: 1 } }
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, id: website-issues, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.get_many, id: website-get, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, id: website-labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, id: website-get, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
   - { id: gitea_admin, grants: [], manage_credentials: [gitea-integration] }
 role_mapping:
@@ -747,36 +747,36 @@ group_3_gitea() {
   fi
 
   # 3. A search inside the grant's scope (POL-2): the open bug issues of acme/website, newest first.
-  search="$(user_mcp alice issues.search '{"owner":"acme","repo":"website","labels":["bug"],"fields":["number","labels"]}')"
+  search="$(user_mcp alice issues.search '{"scope":"acme/website","labels":["bug"],"open":true,"fields":["id","labels"]}')"
   check="$(node -e '
     try {
       const r = JSON.parse(process.argv[1]); const items = r.structuredContent?.items ?? [];
       const problems = [];
       if (r.isError) problems.push("isError");
-      const numbers = items.map((i) => i.number).join(",");
+      const numbers = items.map((i) => i.id).join(",");
       if (numbers !== "28,26,18,16,13,11,8,6,3,1") problems.push(`numbers ${numbers}`);
       if (!items.every((i) => Array.isArray(i.labels) && i.labels.every((l) => typeof l === "string") && i.labels.includes("bug"))) problems.push("labels not string arrays with bug");
       console.log(problems.length === 0 ? `ok ${numbers}` : problems.join("; "));
     } catch (e) { console.log(`unreadable: ${e.message}`); }' "$search")"
   if [[ "$check" == ok* ]]; then
-    pass gitea-scope-allowed "alice issues.search acme/website labels [bug] → numbers ${check#ok }, every labels a string array with bug; summary: $(json "$search" '.content[0]')"
+    pass gitea-scope-allowed "alice issues.search acme/website labels [bug] open → numbers ${check#ok }, every labels a string array with bug; summary: $(json "$search" '.content[0]')"
   else
     fail gitea-scope-allowed "$check; answer: ${search:0:1200}"
   fi
 
   # 4. The same search on another repository is denied, and the denial is audited with its rule (POL-2).
-  deny="$(user_mcp alice issues.search '{"owner":"acme","repo":"internal","labels":["bug"],"fields":["number","labels"]}')"
+  deny="$(user_mcp alice issues.search '{"scope":"acme/internal","labels":["bug"],"fields":["id","labels"]}')"
   cid="$(json "$deny" '.correlationId')"
   row="$(psql_q "select decision || ' ' || (details->>'rule') from audit_event where correlation_id = '${cid:-none}' and action = 'policy.decision'" 2>&1 || true)"
   if [[ "$(json "$deny" '.isError')" == true && "$(json "$deny" '.text')" == "Denied by policy:"* && -n "$cid" &&
-    "$row" == *"deny role:issue_manager/grant:website-issues/scope:repo" ]]; then
-    pass gitea-scope-denied "repo internal → $(json "$deny" '.text') | audited correlation_id=$cid: $row"
+    "$row" == *"deny role:issue_manager/grant:website-issues/scope:scope" ]]; then
+    pass gitea-scope-denied "scope acme/internal → $(json "$deny" '.text') | audited correlation_id=$cid: $row"
   else
     fail gitea-scope-denied "answer: ${deny:0:800}; row: $row"
   fi
 
   # 5. Five issues prepared; the stored before and after values are the seeded and requested labels.
-  gitea_prepare '{"owner":"acme","repo":"website","numbers":["1","2","3","4","5"],"changes":{"labels":["bug","wontfix"]}}'
+  gitea_prepare '{"scope":"acme/website","ids":["1","2","3","4","5"],"changes":{"labels":["bug","wontfix"]}}'
   cs="$PREP_ID"
   hash="$PREP_HASH"
   view="$(user_mcp alice get_changeset "{\"changeset_id\":\"${cs:-none}\",\"page_size\":5}")"
@@ -831,7 +831,7 @@ group_3_gitea() {
 
   # 8. An unknown label name is refused before any write: Gitea would drop it silently and report
   #    success for a partial write (OPS-5). Issue 6 keeps its seeded [bug].
-  gitea_prepare '{"owner":"acme","repo":"website","numbers":["6"],"changes":{"labels":["bug","no-such-label"]}}'
+  gitea_prepare '{"scope":"acme/website","ids":["6"],"changes":{"labels":["bug","no-such-label"]}}'
   cs8="$PREP_ID"
   if [[ "$PREP_STATUS" != prepared ]]; then
     fail gl-unknown-label "status=$PREP_STATUS; answer=${PREP:0:1200}"

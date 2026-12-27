@@ -169,7 +169,7 @@ ISSUES="3 8 13 18 28"
 SEEDED='{"3":["bug","triage"],"8":["bug","triage"],"13":["bug","triage"],"18":["bug","triage"],"28":["bug","triage"]}'
 DEFERRED='{"3":["bug","wontfix"],"8":["bug","wontfix"],"13":["bug","wontfix"],"18":["bug","wontfix"],"28":["bug","wontfix"]}'
 PROCESS=triage.defer
-START_ARGS='{"owner":"acme","repo":"website"}'
+START_ARGS='{"scope":"acme/website"}'
 
 echo "# Process acceptance of ${SHA:0:12} (project $PROJECT, api port $MANDATE_API_PORT)"
 
@@ -185,7 +185,7 @@ cp examples/processes/defer-triage.yaml "$MANDATE_ACCEPT_CONFIG_DIR/processes.ya
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/gitea.yaml" <<'YAML'
 version: 1
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0' }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
 connections:
   - id: gitea
     adapter: openapi
@@ -193,16 +193,16 @@ connections:
     credential_ref: gitea-integration
     preset: gitea-issues
     allow_private_network: true
-    test: { operation: issues.search, args: { owner: acme, repo: website, fields: [number], limit: 1 } }
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }
 YAML
 cat >"$MANDATE_ACCEPT_CONFIG_DIR/roles.yaml" <<'YAML'
 version: 1
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, id: website-issues, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.get_many, id: website-get, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, id: website-labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, id: website-get, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
     processes: [triage.defer]
   - id: content_lead
@@ -266,8 +266,8 @@ started="$(user_mcp alice "$PROCESS" "$START_ARGS")"
 run="$(json "$started" '.structuredContent.run_id')"
 start_cid="$(json "$started" '.correlationId')"
 cs=""
-if [[ -n "$run" ]] && poll_run "$run" "r.steps[1]?.changeset_id" 120; then
-  cs="$(json "$RUN" '.structuredContent.steps[1].changeset_id')"
+if [[ -n "$run" ]] && poll_run "$run" "r.steps[2]?.changeset_id" 120; then
+  cs="$(json "$RUN" '.structuredContent.steps[2].changeset_id')"
   poll_cs "$cs" '^(pending_approval|failed|cancelled|expired)$' 180 || true
 fi
 # Target IDs are strings and listed in string order; the check compares them as numbers.
@@ -275,9 +275,9 @@ targets="$(json "${POLL:-}" '.structuredContent.items.map((i)=>Number(i.targetId
 hash="$(json "${POLL:-}" '.structuredContent.changeset.hash')"
 poll_run "${run:-none}" "r.status" 10 || true
 if [[ -n "$run" && -n "$cs" && "${POLL_STATUS:-}" == pending_approval && "$targets" == "$ISSUES" &&
-  "$(json "$RUN" '.structuredContent.status')" == running && "$(json "$RUN" '.structuredContent.steps.map((s)=>s.id+":"+s.status).join(",")')" == "deferred:read_done,defer:waiting" &&
+  "$(json "$RUN" '.structuredContent.status')" == running && "$(json "$RUN" '.structuredContent.steps.map((s)=>s.id+":"+s.status).join(",")')" == "deferred:read_done,untriaged:read_done,defer:waiting" &&
   "$(gitea_labels "$ISSUES")" == "$SEEDED" ]]; then
-  pass run-waits "alice: $PROCESS $START_ARGS → run $run; steps deferred:read_done, defer:waiting on change-set $cs ($POLL_STATUS, targets $targets, hash $hash); Gitea unchanged"
+  pass run-waits "alice: $PROCESS $START_ARGS → run $run; steps deferred:read_done, untriaged:read_done, defer:waiting on change-set $cs ($POLL_STATUS, targets $targets, hash $hash); Gitea unchanged"
 else
   fail run-waits "start: ${started:0:300}; run: $(json "$RUN" '.structuredContent'); change-set $cs status ${POLL_STATUS:-} targets '$targets'; Gitea $(gitea_labels "$ISSUES")"
   compose logs --no-color worker api | grep -iE 'process|error|warn' | tail -30 | cut -c1-600
@@ -292,8 +292,8 @@ page_alice="$(page_api "$alice_page" process-run "$run" 2>&1 || true)"
 page_dave="$(page_api "$dave" process-run "$run" 2>&1 || true)"
 cs_page="$(page_api "$dave" changeset "$cs" 2>&1 || true)"
 if [[ "$(json "$page_alice" '.status')" == 200 && "$(json "$page_alice" '.body.title')" == "Defer untriaged issues" &&
-  "$(json "$page_alice" '.body.steps.map((s)=>s.id+":"+s.operation+":"+s.status).join(",")')" == "deferred:issues.search:read_done,defer:issues.set_labels:waiting" &&
-  "$(json "$page_alice" '.body.steps[1].changeset.id')" == "$cs" && "$(json "$page_dave" '.status')" == 404 &&
+  "$(json "$page_alice" '.body.steps.map((s)=>s.id+":"+s.operation+":"+s.status).join(",")')" == "deferred:issues.search:read_done,untriaged:issues.search:read_done,defer:issues.set_labels:waiting" &&
+  "$(json "$page_alice" '.body.steps[2].changeset.id')" == "$cs" && "$(json "$page_dave" '.status')" == 404 &&
   "$(json "$cs_page" '.body.run.id')" == "$run" && "$(json "$cs_page" '.body.run.step')" == defer && "$(json "$cs_page" '.body.run.visible')" == false ]]; then
   pass run-page "alice: GET process-runs/$run → 200, steps $(json "$page_alice" '.body.steps.map((s)=>s.id+":"+s.status).join(",")'); dave → 404; dave's change-set page names the run: $(json "$cs_page" '.body.run')"
 else
@@ -309,9 +309,9 @@ poll_cs "$cs" "$TERMINAL" 300 || true
 poll_run "$run" "r.status !== 'running'" 120 || true
 labels="$(gitea_labels "$ISSUES")"
 if [[ "$approve_hash" == "$hash" && "$approve_count" == 5 && "$(json "$approve" '.status')" == 200 && "$POLL_STATUS" == completed &&
-  "$(json "$RUN" '.structuredContent.status')" == completed && "$(json "$RUN" '.structuredContent.steps.map((s)=>s.id+":"+s.status).join(",")')" == "deferred:read_done,defer:completed" &&
+  "$(json "$RUN" '.structuredContent.status')" == completed && "$(json "$RUN" '.structuredContent.steps.map((s)=>s.id+":"+s.status).join(",")')" == "deferred:read_done,untriaged:read_done,defer:completed" &&
   "$labels" == "$DEFERRED" ]]; then
-  pass run-completed "dave: decide approve $approve_hash 5 → $approve; change-set $POLL_STATUS; run completed (deferred:read_done, defer:completed); Gitea $labels"
+  pass run-completed "dave: decide approve $approve_hash 5 → $approve; change-set $POLL_STATUS; run completed (deferred:read_done, untriaged:read_done, defer:completed); Gitea $labels"
 else
   fail run-completed "decide=$approve (hash $approve_hash, count $approve_count); change-set=$POLL_STATUS; run=${RUN:0:500}; Gitea $labels"
   restore_labels || true
@@ -320,10 +320,10 @@ fi
 
 # ---- run-data-cleared (PRC-10) ---------------------------------------------------------------------
 kept="$(psql_q "select r.input::text || '|' || (select count(*) from process_run_step s where s.run_id = r.id and s.result is not null) || '|' || (select count(*) from process_run_step s where s.run_id = r.id) from process_run r where r.id = '$run'" 2>&1 || true)"
-if [[ "$kept" == '{}|0|2' ]]; then
-  pass run-data-cleared "run $run after its end: input {}, 0 of 2 steps with a stored result"
+if [[ "$kept" == '{}|0|3' ]]; then
+  pass run-data-cleared "run $run after its end: input {}, 0 of 3 steps with a stored result"
 else
-  fail run-data-cleared "input|steps with a result|steps = ${kept:0:300} (want {}|0|2)"
+  fail run-data-cleared "input|steps with a result|steps = ${kept:0:300} (want {}|0|3)"
 fi
 
 # ---- run-guard-stops (PRC-7) -----------------------------------------------------------------------
@@ -331,7 +331,7 @@ second="$(user_mcp alice "$PROCESS" "$START_ARGS")"
 run2="$(json "$second" '.structuredContent.run_id')"
 poll_run "${run2:-none}" "r.status !== 'running'" 120 || true
 if [[ -n "$run2" && "$(json "$RUN" '.structuredContent.status')" == stopped && "$(json "$RUN" '.structuredContent.stop_code')" == requirement_failed &&
-  "$(json "$RUN" '.structuredContent.steps[1].code')" == already_deferred && -z "$(json "$RUN" '.structuredContent.steps[1].changeset_id')" ]]; then
+  "$(json "$RUN" '.structuredContent.steps[2].code')" == already_deferred && -z "$(json "$RUN" '.structuredContent.steps[2].changeset_id')" ]]; then
   pass run-guard-stops "second run $run2 → stopped, requirement_failed, step defer code already_deferred, no change-set"
 else
   fail run-guard-stops "start: ${second:0:400}; run: ${RUN:0:600}"
@@ -361,7 +361,7 @@ audit="$(psql_q "select string_agg(action || case when action = 'process.step' t
 actors="$(psql_q "select string_agg(distinct actor, ',') from audit_event where correlation_id = '${start_cid:-none}' and action like 'process.%'" 2>&1 || true)"
 alice_sub="$(psql_q "select requester from change_set where id = '$cs'" 2>&1 || true)"
 leaked="$(psql_q "select count(*) from audit_event where correlation_id = '${start_cid:-none}' and action like 'process.%' and details::text ~ '(acme|website)'" 2>&1 || true)"
-want_audit="process.started,process.step:deferred:read_done,process.step:defer:waiting,process.step:defer:waiting,process.step:defer:completed,process.ended"
+want_audit="process.started,process.step:deferred:read_done,process.step:untriaged:read_done,process.step:defer:waiting,process.step:defer:waiting,process.step:defer:completed,process.ended"
 if [[ "$audit" == "$want_audit" && -n "$actors" && "$actors" == "$alice_sub" && "$leaked" == 0 ]]; then
   pass run-audit "correlation $start_cid: $audit; one actor, the requester of the change-set; no input value in the rows"
 else
@@ -372,8 +372,8 @@ fi
 third="$(user_mcp alice "$PROCESS" "$START_ARGS")"
 run3="$(json "$third" '.structuredContent.run_id')"
 cs3=""
-if [[ -n "$run3" ]] && poll_run "$run3" "r.steps[1]?.changeset_id" 120; then
-  cs3="$(json "$RUN" '.structuredContent.steps[1].changeset_id')"
+if [[ -n "$run3" ]] && poll_run "$run3" "r.steps[2]?.changeset_id" 120; then
+  cs3="$(json "$RUN" '.structuredContent.steps[2].changeset_id')"
   poll_cs "$cs3" '^(pending_approval|failed|cancelled|expired)$' 180 || true
 fi
 cancel="$(user_mcp alice cancel_process_run "{\"run_id\":\"${run3:-none}\"}")"

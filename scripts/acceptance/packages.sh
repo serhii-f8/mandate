@@ -117,7 +117,7 @@ gitea_expected() {
 PACKAGE=@mandate-examples/issue-triage
 REPORT=issues.overview
 PROCESS=triage.defer
-INPUT='{"owner":"acme","repo":"website"}'
+INPUT='{"scope":"acme/website"}'
 
 echo "# Extension packages acceptance of ${SHA:0:12} (project $PROJECT, api port $MANDATE_API_PORT)"
 
@@ -154,7 +154,7 @@ write_gitea_config() { # $1: extra top-level lines; $2: extra keys of the gitea-
 version: 1
 $1
 presets:
-  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^1.1.0'$2 }
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0'$2 }
   - { id: triage, package: '$PACKAGE', version: '^1.0.0', integrity: '$PIN', bind: { tracker: gitea } }
 connections:
   - id: gitea
@@ -163,7 +163,7 @@ connections:
     credential_ref: gitea-integration
     preset: gitea-issues
     allow_private_network: true
-    test: { operation: issues.search, args: { owner: acme, repo: website, fields: [number], limit: 1 } }
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }
 YAML
 }
 write_gitea_config "" ""
@@ -172,9 +172,9 @@ version: 1
 roles:
   - id: issue_manager
     grants:
-      - { operation: issues.search, id: website-issues, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.get_many, id: website-get, scope: { owner: [acme], repo: [website] } }
-      - { operation: issues.set_labels, id: website-labels, scope: { owner: [acme], repo: [website] } }
+      - { operation: issues.search, id: website-issues, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, id: website-get, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
     processes: [triage.defer]
     reports: [issues.overview]

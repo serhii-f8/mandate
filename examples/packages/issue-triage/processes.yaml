@@ -12,18 +12,21 @@ processes:
     input_schema:
       type: object
       additionalProperties: false
-      required: [owner, repo]
+      required: [scope]
       properties:
-        owner: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository owner. }
-        repo: { type: string, pattern: '^[A-Za-z0-9_.-]{1,100}$', description: The repository name. }
+        scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form (Gitea: owner/repo)." }
     steps:
       - id: deferred
         call: { slot: tracker, operation: issues.search }
-        args: { owner: { input: owner }, repo: { input: repo }, labels: [wontfix], state: open, fields: [number] }
+        args: { scope: { input: scope }, labels: [wontfix], open: true, fields: [id] }
+      # The issues the write changes: the open ones still labelled triage.
+      - id: untriaged
+        call: { slot: tracker, operation: issues.search }
+        args: { scope: { input: scope }, labels: [triage], open: true, fields: [id] }
       - id: defer
         call: { slot: tracker, operation: issues.set_labels }
         submit: auto
         require:
           - code: already_deferred
             require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
-        args: { owner: { input: owner }, repo: { input: repo }, with_labels: [triage], changes: { labels: [bug, wontfix] } }
+        args: { scope: { input: scope }, ids: { from: untriaged, items: id }, changes: { labels: [bug, wontfix] } }
