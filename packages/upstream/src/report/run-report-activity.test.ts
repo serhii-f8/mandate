@@ -153,6 +153,8 @@ describe('RPT-7 a report over the installation\'s own record', () => {
       const t = await setup({ input: { ...window, state: 'open' } });
       expect(await t.run(), JSON.stringify(window)).toEqual({ ok: false, code: 'invalid_arguments', source: 'changes' });
       expect([reads(t), t.upstream], JSON.stringify(window)).toEqual([[], []]);
+      // Before any decision too: the upstream source that comes first is not authorized, and no call is spent.
+      expect(t.audit.events.filter((r) => r.action === 'policy.decision'), JSON.stringify(window)).toEqual([]);
     }
   });
 

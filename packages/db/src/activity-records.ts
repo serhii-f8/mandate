@@ -26,10 +26,12 @@ const count = (key: string): string => `CASE WHEN jsonb_typeof(c.stats -> '${key
  * A round is decided when a decision ended it: a rejection or a return, or an approval of every
  * step of its plan. A round that is still open, or that ran out, has no decision time, whatever
  * steps were approved before. `d` reads the decisions of the change-set's last round only, so a
- * change-set that was returned and submitted again follows the round it is in.
+ * change-set that was returned and submitted again follows the round it is in. A decision made
+ * before the submission the change-set now carries is not a decision of it: a change-set that
+ * was returned and then started without approval (POL-6) has a new submission in its old round.
  */
-const DECIDED = `(d.ended OR (d.approved > 0 AND d.approved >= jsonb_array_length(c.approval_plan -> 'steps')))`;
 const SUBMITTED = `CASE WHEN c.submission ? 'at' THEN (c.submission ->> 'at')::timestamptz END`;
+const DECIDED = `((d.ended OR (d.approved > 0 AND d.approved >= jsonb_array_length(c.approval_plan -> 'steps'))) AND coalesce(d.last >= ${SUBMITTED}, true))`;
 
 const CHANGESETS = (after: boolean): string => `
   SELECT c.id, c.operation, c.connection, c.requester, c.client_id, c.action, c.status, c.error_code,

@@ -166,6 +166,14 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
     if (!viewer) return { ok: false, code: 'policy_denied', source: record.id, reason: 'audit_view_required' };
     if (deps.activity === undefined) return { ok: false, code: 'unavailable' };
   }
+  // RPT-7: a window that is no window is refused before any decision is written or any call is spent.
+  const windows = new Map<string, { readonly from: Date; readonly to: Date }>();
+  for (const source of definition.sources) {
+    if (!('records' in source)) continue;
+    const window = resolveWindow(source.window, input.input);
+    if (!window.ok) return { ok: false, code: 'invalid_arguments', source: source.id };
+    windows.set(source.id, { from: window.from, to: window.to });
+  }
 
   // 1. Every source is authorized before anything is read.
   type Planned =
@@ -176,9 +184,9 @@ async function attempt(deps: RunReportDeps, input: RunReportInput): Promise<RunR
     const failure = (rest: Record<string, unknown>): Failure => ({ ok: false, source: source.id, ...rest }) as Failure;
     if ('records' in source) {
       // No operation is called, so no decision is written and no call is counted (POL-4).
-      const window = resolveWindow(source.window, input.input);
-      if (!window.ok) return failure({ code: 'invalid_arguments' });
-      calls.push({ source, window: { from: window.from, to: window.to } });
+      const window = windows.get(source.id);
+      if (window === undefined) return failure({ code: 'unavailable' });
+      calls.push({ source, window });
       continue;
     }
     const operation = configuration.policy.operations.find((o) => o.id === source.call);

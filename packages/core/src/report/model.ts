@@ -83,19 +83,26 @@ export function usesActivity(definition: Pick<ReportDefinition, 'sources'>): boo
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+const INSTANT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/** `Date` rolls 30 February over into March: a day that does not exist is not a date. */
+const isDay = (text: string): boolean => {
+  const at = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === text;
+};
 
 /** The instant a bound names, or undefined when it names none: no text, no date, a day that does not exist. */
 export function windowInstant(bound: WindowBound, input: Readonly<Record<string, unknown>>): Date | undefined {
   const text = typeof bound === 'string' ? bound : Object.hasOwn(input, bound.input) ? input[bound.input] : undefined;
   if (typeof text !== 'string') return undefined;
-  const day = DAY.exec(text);
-  if (day === null && !INSTANT.test(text)) return undefined;
-  const at = new Date(day === null ? text : `${text}T00:00:00Z`);
-  if (Number.isNaN(at.getTime())) return undefined;
-  // `Date` rolls 30 February over into March: a day that does not exist is not a date.
-  if (day !== null && at.toISOString().slice(0, 10) !== text) return undefined;
-  return at;
+  if (DAY.test(text)) return isDay(text) ? new Date(`${text}T00:00:00Z`) : undefined;
+  const instant = INSTANT.exec(text);
+  if (instant === null) return undefined;
+  const [, date = '', hour, minute, second = '0', offsetHour = '0', offsetMinute = '0'] = instant;
+  // Every part is one that exists: `Date` would take hour 24 for the next day.
+  if (!isDay(date) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59 || Number(offsetHour) > 23 || Number(offsetMinute) > 59) return undefined;
+  const at = new Date(text);
+  return Number.isNaN(at.getTime()) ? undefined : at;
 }
 
 /** The window of a records source for one view; not ok when a bound is no date, or the window is empty, inverted or longer than 366 days. */

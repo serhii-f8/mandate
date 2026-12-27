@@ -155,6 +155,17 @@ describe('RPT-7 computing over the installation\'s own record', () => {
     expect(upstream.blocks[0]).toMatchObject({ bars: [{ label: 'a', value: 2 }, { label: 'b', value: 1 }] });
   });
 
+  it('RPT-7 bars over more than 50 weeks keep the latest 50 in the order of time and sum the earlier ones as other', () => {
+    const weeks = Array.from({ length: 60 }, (_, i) => `2025-W${String(i + 1).padStart(2, '0')}`);
+    // The earliest weeks are the largest: by size they would be kept.
+    const records = weeks.flatMap((created_week, i) => Array.from({ length: i < 10 ? 3 : 1 }, () => ({ created_week })));
+    const block = computeReport(activity([{ kind: 'bars', title: 'T', source: 'changes', where: [], countBy: 'created_week' }]), new Map([['changes', { items: records, complete: true }]]), {}).blocks[0];
+    if (block?.kind !== 'bars') throw new Error('not bars');
+    expect(block.bars.map((bar) => bar.label)).toEqual(weeks.slice(10));
+    expect(block.bars.every((bar) => bar.value === 1)).toBe(true);
+    expect(block.other).toBe(30);
+  });
+
   it('RPT-7 the field lists are closed and hold no item data; a report over them is one that uses activity', () => {
     expect(ACTIVITY_FIELDS.changesets).toEqual(['id', 'operation', 'connection', 'requester', 'client_id', 'action', 'status', 'error_code', 'items', 'items_written', 'items_failed', 'process', 'created_at', 'created_day', 'created_week', 'submitted_at', 'decided_at', 'approval_seconds', 'execution_started_at', 'rolled_back']);
     expect(ACTIVITY_FIELDS.approvals).toEqual(['changeset_id', 'operation', 'round', 'step', 'role', 'approver', 'decision', 'channel', 'items', 'ts', 'day', 'week']);
@@ -181,6 +192,12 @@ describe('RPT-7 the window of a source over the record', () => {
       ['2026-02-30', '2026-03-01', {}],
       ['yesterday', '2026-03-01', {}],
       ['2026-12-01T00:00:00', '2026-12-02', {}],
+      // An instant on a day or at an hour that does not exist is no instant: `Date` would roll it over.
+      ['2026-02-30T00:00:00Z', '2026-03-05', {}],
+      ['2026-02-27T24:00:00Z', '2026-03-05', {}],
+      ['2026-02-27T10:60:00Z', '2026-03-05', {}],
+      ['2026-02-27T10:00:00+25:00', '2026-03-05', {}],
+      [{ input: 'from' }, '2026-12-02', { from: '2025-02-29T00:00:00+01:00' }],
       [{ input: 'from' }, '2026-12-02', {}],
       [{ input: 'from' }, '2026-12-02', { from: 20261201 }],
       [{ input: 'from' }, '2026-12-02', { from: null }],

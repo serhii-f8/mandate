@@ -208,6 +208,14 @@ describe('RPT-7 reading change-sets of a window', () => {
     expect(await one(returned, w)).toMatchObject({ decided_at: '2026-08-01T10:10:00.000Z', approval_seconds: 600 });
   });
 
+  it('RPT-7 a decision made before the submission is not the decision of that submission: no time, never a negative one', async () => {
+    const w = window('2026-08-03', '2026-08-04');
+    // Returned, then started without approval after the policy changed (POL-6): the submission is new, the round is not.
+    const started = await changeSet({ at: '2026-08-03T09:00:00Z', round: 1, submittedAt: '2026-08-03T11:00:00.000Z', steps: ['lead'], status: 'completed' });
+    await decision(started, 1, 0, 'returned', '2026-08-03T10:00:00Z');
+    expect(await one(started, w)).toMatchObject({ submitted_at: '2026-08-03T11:00:00.000Z', decided_at: null, approval_seconds: null });
+  });
+
   it('RPT-7 RPT-4 the cap keeps the first records by time and says there are more; pages lose and repeat nothing, even at one instant', async () => {
     const ids = [randomUUID(), randomUUID()].sort();
     const order = [
