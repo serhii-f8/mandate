@@ -28,6 +28,11 @@ export interface StartRunInput {
   readonly configHash: string;
   /** TRG-2: the trigger that fires the start; absent for a call of the process tool. */
   readonly trigger?: string;
+  /**
+   * NTF-1: who is told when the run's workflow cannot be started. Given for a trigger only: a
+   * caller of the process tool holds the refusal in the answer, a schedule holds nothing.
+   */
+  readonly notifyTargets?: (run: ProcessRun) => readonly string[];
 }
 
 export type StartedRun = { readonly ok: true; readonly run: ProcessRun } | { readonly ok: false; readonly reason: 'executor_unavailable'; readonly runId: string };
@@ -66,7 +71,15 @@ export async function startRun(deps: StartRunDeps, input: StartRunInput): Promis
   } catch (error) {
     // A run without a workflow would stay `running` until it expires: end it now.
     deps.onStartFailure?.(run.id, error);
-    await deps.runs.end(run.id, 'stopped', 'preparation_failed', event('process.ended', { status: 'stopped', stop_code: 'preparation_failed' }));
+    const notify = input.notifyTargets?.(run);
+    await deps.runs.end(
+      run.id,
+      'stopped',
+      'preparation_failed',
+      event('process.ended', { status: 'stopped', stop_code: 'preparation_failed', ...(notify === undefined ? {} : { notified: notify.length }) }),
+      undefined,
+      notify,
+    );
     return { ok: false, reason: 'executor_unavailable', runId: run.id };
   }
   return { ok: true, run };

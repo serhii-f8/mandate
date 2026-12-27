@@ -7,7 +7,7 @@
  * Every firing leaves one `trigger.*` row; none carries the input (SEC-3).
  */
 import { processStartCheck, type LoadedConfiguration } from '@mandate/config';
-import { policyDecisionAuditEvent, rolesOf, serviceSubject, TriggerRunExistsError, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
+import { policyDecisionAuditEvent, rolesOf, runResultTargets, serviceSubject, TriggerRunExistsError, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
 import { startRun, type StartRunDeps } from './start-run.js';
 
 export type FireOutcome =
@@ -87,7 +87,16 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
 
   let started: Awaited<ReturnType<typeof startRun>>;
   try {
-    started = await startRun(deps, { definition, caller, correlationId, input: trigger.input, configHash: configuration.hash, trigger: trigger.id });
+    started = await startRun(deps, {
+      definition,
+      caller,
+      correlationId,
+      input: trigger.input,
+      configHash: configuration.hash,
+      trigger: trigger.id,
+      // NTF-1: nobody waits for the answer of a firing, so a start that fails is told like any other end.
+      notifyTargets: (run) => runResultTargets(configuration, run),
+    });
   } catch (error) {
     // Another firing created the trigger's run between the look above and this creation.
     if (error instanceof TriggerRunExistsError) return skipped();

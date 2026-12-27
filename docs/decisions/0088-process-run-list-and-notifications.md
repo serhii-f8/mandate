@@ -55,7 +55,10 @@ For notifications:
 - **Who is told:** the `results` channels of the roles of the starter that list the process,
   under the configuration active at the end. For a triggered run that is the service account's
   role, which is where an operator puts the channel of the people who own the schedule. A start
-  that was refused tells nobody: no run was promised to anyone.
+  by the process tool that fails tells nobody: the caller holds the refusal. A firing has no
+  caller, so a run of a trigger whose workflow could not be started is told as stopped
+  (`preparation_failed`); the whole-branch review found the first form of this rule left the
+  night case silent.
 - **`list_process_runs` is a name a minor version takes.** An operation, process or report that
   has it keeps it, the loader warns (ADR 0085), and the built-in tool is not offered. Refusing
   would stop a configuration that loaded on 1.5.0 from loading on 1.6.0 (NFR-18).

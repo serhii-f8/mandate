@@ -186,7 +186,8 @@ roles:
 ```
 
 A notification about a change-set that is a step of a run begins with the process and the step's
-position (`Close a release, step 3 of 4.`). A start that was refused tells nobody.
+position (`Close a release, step 3 of 4.`). A start from an AI client that fails tells nobody, since
+the caller has the answer; a scheduled run that could not be started is told as stopped.
 
 The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
 when it is waiting at a wait step; a change-set it already prepared stays the starter's, to cancel

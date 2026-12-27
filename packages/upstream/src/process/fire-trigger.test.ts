@@ -9,7 +9,7 @@ import { fireTrigger } from './fire-trigger.js';
 const NOW = new Date('2026-12-27T02:00:00.000Z');
 const MARKER = 'zz-milestone-value';
 
-function yaml(o: { lists?: boolean; input?: string; triggers?: boolean } = {}): string {
+function yaml(o: { lists?: boolean; input?: string; triggers?: boolean; results?: string } = {}): string {
   return `version: 1
 connections:
   - { id: tracker, adapter: openapi, base_url: https://tracker.example.test/api, credential_ref: tracker-token, auth: { scheme: bearer } }
@@ -23,7 +23,7 @@ operations:
 roles:
   - id: releaser
     grants: [{ operation: issues.search }]
-${o.lists === false ? '' : '    processes: [release.check]\n'}service_accounts:
+${o.lists === false ? '' : '    processes: [release.check]\n'}${o.results === undefined ? '' : `    notify: { results: [${o.results}] }\nnotifications:\n  - { id: ${o.results}, kind: email, to: [ops@example.invalid] }\n`}service_accounts:
   - { client_id: release-bot, role: releaser }
 processes:
   - id: release.check
@@ -158,6 +158,22 @@ describe('TRG-3 a trigger firing', () => {
     expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'invalid_input' });
     expect(t.started).toEqual([]);
     expect(t.rows('trigger.refused')).toMatchObject([{ details: { reason: 'invalid_input' } }]);
+  });
+
+  it("NTF-1 TRG-3 a run of a trigger whose workflow cannot be started tells the channels of the account's role: nobody else holds the answer", async () => {
+    const t = await setup({ configuration: await config(yaml({ results: 'ops-mail' })), failStart: true });
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'executor_unavailable' });
+    const runId = String(t.rows('trigger.refused')[0]?.details.run_id);
+    expect((await t.runs.outbox.listForRun(runId)).map((row) => `${row.kind} ${row.target}`)).toEqual(['run_stopped ops-mail']);
+    expect(t.rows('process.ended')).toMatchObject([{ details: { status: 'stopped', stop_code: 'preparation_failed', notified: 1 } }]);
+  });
+
+  it('NTF-1 a role without a channel is told nothing when the start of a trigger fails, and the audit says so', async () => {
+    const t = await setup({ failStart: true });
+    await fireTrigger(t.deps, 'nightly');
+    const runId = String(t.rows('trigger.refused')[0]?.details.run_id);
+    expect(await t.runs.outbox.listForRun(runId)).toEqual([]);
+    expect(t.rows('process.ended')).toMatchObject([{ details: { notified: 0 } }]);
   });
 
   it('TRG-3 a run whose workflow cannot be started is stopped, and the firing is refused executor_unavailable', async () => {
