@@ -14,7 +14,7 @@ import { reviewChangesetTool } from './review-tool.js';
 import { rollbackChangesetTool } from './rollback-tool.js';
 import { submitForApprovalTool } from './submit-tool.js';
 import type { ProcessRuns } from '../processes/process-runs.js';
-import { cancelProcessRunTool, getProcessRunTool } from './process-tools.js';
+import { cancelProcessRunTool, getProcessRunTool, listProcessRunsTool } from './process-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
 
 const PING_SCHEMA = {
@@ -59,7 +59,7 @@ export interface BuiltinToolDeps {
   /** The caller's staged files for `list_staged_files` (MCP-11, CS-10). */
   readonly files: Pick<FileStore, 'ownedBy' | 'ofChangeSet'>;
   /** Process runs for `get_process_run` and `cancel_process_run` (PRC-7); without it the two tools do not exist. */
-  readonly processRuns?: Pick<ProcessRuns, 'view' | 'cancel'>;
+  readonly processRuns?: Pick<ProcessRuns, 'view' | 'cancel' | 'list'>;
   /** For the run block of a change-set that is a step of a process run (APR-5); without it no block is shown. */
   readonly runs?: Pick<ProcessRunRepository, 'get' | 'steps'>;
 }
@@ -83,6 +83,6 @@ export function createBuiltinTools(deps: BuiltinToolDeps, exclusion: ExclusionWi
     decideChangesetTool(deps),
     reviewChangesetTool(deps),
     createListStagedFilesTool({ files: deps.files, publicUrl: deps.publicUrl }),
-    ...(deps.processRuns === undefined ? [] : [getProcessRunTool(deps.processRuns, deps.publicUrl), cancelProcessRunTool(deps.processRuns)]),
+    ...(deps.processRuns === undefined ? [] : [getProcessRunTool(deps.processRuns, deps.publicUrl), cancelProcessRunTool(deps.processRuns), listProcessRunsTool(deps.processRuns, deps.publicUrl)]),
   ];
 }

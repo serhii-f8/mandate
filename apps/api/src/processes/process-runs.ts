@@ -23,6 +23,8 @@ import {
   type StopCode,
 } from '@mandate/core';
 
+import { listRuns, type RunListPage, type RunListQuery } from './run-list.js';
+import { waitOf } from './run-view.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ProcessRunsDeps {
@@ -36,6 +38,8 @@ export interface ProcessRunsDeps {
   readonly onStartFailure?: (runId: string, error: unknown) => void;
   /** TRG-2: whether a role of the caller lists the process, under the active configuration. Absent: nobody but the starter sees a run. */
   readonly listsProcess?: (caller: Pick<Caller, 'subject' | 'groups'>, processId: string) => boolean;
+  /** PRC-13: the processes a role of the caller lists, under the active configuration. Absent: a list holds the caller's own runs only. */
+  readonly listedProcessIds?: (caller: Pick<Caller, 'subject' | 'groups'>) => readonly string[];
 }
 
 export interface RunStepView {
@@ -45,6 +49,12 @@ export interface RunStepView {
   readonly code?: string;
   /** The change-set that holds the step now (after an exclusion, the derived one). */
   readonly changesetId?: string;
+  /** PRC-11, PRC-12: the step waits for a time or for a condition. */
+  readonly wait?: 'time' | 'condition';
+  /** PRC-14: while the step waits, when the timer ends or the condition is given up (ISO time). */
+  readonly until?: string;
+  /** PRC-14: while a condition is waited for, the seconds between two looks. */
+  readonly every?: number;
 }
 
 /** What a caller who may see a run sees of it: identifiers, statuses and codes. Never an input or anything a step read. */
@@ -55,6 +65,8 @@ export interface RunView {
   readonly stopCode?: StopCode;
   /** TRG-2: the trigger that started the run. */
   readonly trigger?: string;
+  /** PRC-14: when the run last moved (ISO time). */
+  readonly progressedAt?: string;
   readonly steps: readonly RunStepView[];
 }
 
@@ -136,6 +148,16 @@ export class ProcessRuns {
     return runVisibleTo({ subject: caller.subject, triggerProcessIds, all: false }, run) ? run : undefined;
   }
 
+  /**
+   * PRC-13: one page of the runs the caller may see, by the rule `own` applies to one run: those
+   * the caller started and the triggered runs of processes a role of the caller lists. Never
+   * every run: the audit log, which opens them all, is a page.
+   */
+  list(query: RunListQuery, caller: Pick<Caller, 'subject' | 'groups'>): Promise<RunListPage> {
+    const triggerProcessIds = this.deps.listedProcessIds?.(caller) ?? [];
+    return listRuns(this.deps.runs, { subject: caller.subject, triggerProcessIds, all: false }, query, { starter: false });
+  }
+
   private async viewOf(run: ProcessRun): Promise<RunView> {
     const rows = await this.deps.runs.steps(run.id);
     const steps: RunStepView[] = [];
@@ -147,8 +169,17 @@ export class ProcessRuns {
         // A waiting step's code is the run's own marker, not something to show.
         ...(row.status === 'stopped' && row.code !== undefined ? { code: row.code } : {}),
         ...(holder === undefined ? {} : { changesetId: holder.id }),
+        ...waitOf(run.definition.steps[row.position], row),
       });
     }
-    return { runId: run.id, processId: run.processId, status: run.status, ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }), ...(run.trigger === undefined ? {} : { trigger: run.trigger }), steps };
+    return {
+      runId: run.id,
+      processId: run.processId,
+      status: run.status,
+      ...(run.stopCode === undefined ? {} : { stopCode: run.stopCode }),
+      ...(run.trigger === undefined ? {} : { trigger: run.trigger }),
+      progressedAt: run.progressedAt.toISOString(),
+      steps,
+    };
   }
 }

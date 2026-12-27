@@ -140,6 +140,11 @@ describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16
     expect(missing(['PRC-8'], ['process_blocked', 'process_order'])).toEqual([]);
   });
 
+  it('SEC-11 PRC-13 UI-11 the refusals of the list of runs, as a tool and on the page, have an entry', () => {
+    expect(missing(['PRC-13'], ['unknown_tool', 'invalid_arguments'])).toEqual([]);
+    expect(missing(['UI-11'], ['bad_query', 'not_found'])).toEqual([]);
+  });
+
   it('SEC-11 entry ids are unique', () => {
     const ids = DENIAL_PATHS.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);

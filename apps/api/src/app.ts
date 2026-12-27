@@ -43,7 +43,7 @@ import { configurationGate } from './config/configuration-gate.js';
 import { createLogger, PinoNestLogger } from './logger.js';
 import { ApprovalService } from './approvals/approval-service.js';
 import { AuditController } from './audit/audit.controller.js';
-import { ProcessPagesController } from './processes/process-pages.controller.js';
+import { ProcessCatalogController, ProcessPagesController } from './processes/process-pages.controller.js';
 import { ReportPagesController } from './reports/report-pages.controller.js';
 import { ApprovalsController } from './approvals/approvals.controller.js';
 import { ChangeSetPagesController } from './approvals/changeset-pages.controller.js';
@@ -265,7 +265,7 @@ class AppModule {
     const pageChecks: PageChecks = { publicOrigin: env.publicUrl.origin, freshAuthSeconds: env.freshAuthSeconds };
     return {
       module: AppModule,
-      controllers: [ReportPagesController, McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController],
+      controllers: [ReportPagesController, McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController, ProcessCatalogController],
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: LOGGER, useValue: logger },
@@ -362,6 +362,16 @@ class AppModule {
               now: () => new Date(),
               onStartFailure: (runId, e) => {
                 logger.warn({ runId, err: e instanceof Error ? e.name : 'unknown' }, 'process workflow start failed');
+              },
+              // PRC-13: the same fact for a list, as the IDs.
+              listedProcessIds: (caller) => {
+                try {
+                  const active = holder.current;
+                  return [...new Set(rolesOf(caller, active.policy).flatMap((role) => [...(active.processGrants.get(role) ?? [])]))];
+                } catch (e) {
+                  if (e instanceof ConfigurationUnavailableError) return [];
+                  throw e;
+                }
               },
               // TRG-2: under the active configuration; without one, nobody but the starter sees a run.
               listsProcess: (caller, processId) => {

@@ -67,6 +67,7 @@ describe('UI-8 the page view of a process run', () => {
       title: 'Close a release',
       status: 'running',
       startedAt: NOW.toISOString(),
+      progressedAt: expect.any(String) as string,
       steps: [
         { id: 'found', operation: 'issues.search', status: 'read_done' },
         { id: 'rename', operation: 'catalog.update', status: 'waiting', changeset: { id: CS, status: 'preparing', visible: true } },
@@ -131,9 +132,10 @@ describe('APR-5 UI-8 the run block of a change-set', () => {
 });
 
 describe('UI-8 PRC-11 PRC-12 wait steps on the page view', () => {
-  it('UI-8 a wait step names what it waits for and shows neither an operation it does not have nor its deadline', async () => {
+  it('UI-8 PRC-14 a wait step names what it waits for and, while it waits, until when; a step that does not wait yet has no deadline', async () => {
     const audit = new InMemoryAuditLog();
-    const runs = new InMemoryProcessRunRepository(audit);
+    const MOVED = new Date('2026-12-26T10:00:30.000Z');
+    const runs = new InMemoryProcessRunRepository(audit, { now: () => MOVED });
     const repository = new InMemoryChangeSetRepository(audit, undefined, { runs, now: () => NOW });
     const definition: ProcessDefinition = {
       ...DEFINITION,
@@ -147,9 +149,23 @@ describe('UI-8 PRC-11 PRC-12 wait steps on the page view', () => {
     await runs.recordStep(RUN, 'settle', ['pending'], { status: 'waiting', result: { kind: 'wait', until: '2026-12-26T10:10:00.000Z' } }, event('e-2'));
     const page = await runPage({ runs, repository, mayViewAudit: () => false }, RUN, starter);
     expect(page?.steps).toEqual([
-      { id: 'settle', operation: '', status: 'waiting', wait: 'time' },
+      { id: 'settle', operation: '', status: 'waiting', wait: 'time', until: '2026-12-26T10:10:00.000Z' },
       { id: 'green', operation: 'ci.builds.get', status: 'pending', wait: 'condition' },
     ]);
+    // The last move: when the step began to wait.
+    expect(page?.progressedAt).toBe(MOVED.toISOString());
+
+    // PRC-14: a condition wait also says how often it looks.
+    await runs.recordStep(RUN, 'settle', ['waiting'], { status: 'completed' }, event('e-3'));
+    await runs.recordStep(RUN, 'green', ['pending'], { status: 'waiting', result: { kind: 'wait', until: '2026-12-26T10:20:00.000Z' } }, event('e-4'));
+    expect((await runPage({ runs, repository, mayViewAudit: () => false }, RUN, starter))?.steps).toEqual([
+      { id: 'settle', operation: '', status: 'completed', wait: 'time' },
+      { id: 'green', operation: 'ci.builds.get', status: 'waiting', wait: 'condition', until: '2026-12-26T10:20:00.000Z', every: 120 },
+    ]);
+
+    // PRC-10: the result is cleared when the run ends, and the deadline with it.
+    await runs.end(RUN, 'cancelled', undefined, event('e-5'), { stepId: 'green', from: ['waiting'], change: { status: 'stopped', code: 'cancelled' } });
+    expect((await runPage({ runs, repository, mayViewAudit: () => false }, RUN, starter))?.steps[1]).toEqual({ id: 'green', operation: 'ci.builds.get', status: 'stopped', wait: 'condition', code: 'cancelled' });
   });
 });
 

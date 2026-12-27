@@ -214,6 +214,9 @@ export class SessionController {
       expiresAt: session.expiresAt.toISOString(),
       // UI-2: whether the page shows the audit link; the audit routes check the flag themselves (SEC-1).
       viewAudit: mayViewAudit(this.configuration.current, roles),
+      // UI-10: whether the frame links the processes page: a role lists a process, or the session
+      // sees every run. The routes check for themselves; a run one started is reachable without the link.
+      processes: mayViewAudit(this.configuration.current, roles) || roles.some((role) => (this.configuration.current.processGrants.get(role)?.size ?? 0) > 0),
     });
   }
 }

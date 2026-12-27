@@ -37,7 +37,8 @@ function setup(options: { failStart?: boolean; failSignal?: boolean; lists?: (ca
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     now: () => NOW,
     onStartFailure: (runId) => failures.push(runId),
-    ...(options.lists === undefined ? {} : { listsProcess: options.lists }),
+    // One fact, as the app wires it: the caller's roles list the process, or they do not.
+    ...(options.lists === undefined ? {} : { listsProcess: options.lists, listedProcessIds: (caller) => (options.lists?.(caller) === true ? [DEFINITION.id] : []) }),
   });
   const start = (caller: Caller = alice) => service.start({ definition: DEFINITION, caller, correlationId: 'corr-1', input: { milestone: MARKER }, configHash: 'cfg' });
   const rows = (action: string): AuditEventInput[] => audit.events.filter((e) => e.action === action);
@@ -50,7 +51,7 @@ describe('PRC-7 starting a process run', () => {
     const result = await t.start();
     expect(result).toEqual({
       ok: true,
-      view: { runId: '00000000-0000-4000-8000-000000000001', processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'pending' }, { id: 'rename', status: 'pending' }] },
+      view: { runId: '00000000-0000-4000-8000-000000000001', processId: 'release.close', status: 'running', progressedAt: expect.any(String) as string, steps: [{ id: 'found', status: 'pending' }, { id: 'rename', status: 'pending' }] },
     });
     expect(await t.runs.get('00000000-0000-4000-8000-000000000001')).toMatchObject({
       processId: 'release.close',
@@ -94,7 +95,7 @@ describe('PRC-7 looking at a run', () => {
     await t.repository.create({ id: CS, operation: 'catalog.update', connection: 'shop', requester: 'alice-id', args: {}, configHash: 'cfg', correlationId: 'c', createdAt: NOW, expiresAt: new Date(NOW.getTime() + 3_600_000), processRun: { id: runId, position: 1 } }, { id: 'e2', actor: 'alice-id', action: 'changeset.transition', outcome: 'ok', correlationId: 'c', details: {} });
     await t.runs.recordStep(runId, 'rename', ['pending'], { status: 'waiting', code: `auto:${CS}` }, { id: 'e3', actor: 'alice-id', action: 'process.step', outcome: 'ok', correlationId: 'c', details: {} });
     const view = await t.service.view(runId, alice);
-    expect(view).toEqual({ runId, processId: 'release.close', status: 'running', steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changesetId: CS }] });
+    expect(view).toEqual({ runId, processId: 'release.close', status: 'running', progressedAt: expect.any(String) as string, steps: [{ id: 'found', status: 'read_done' }, { id: 'rename', status: 'waiting', changesetId: CS }] });
     // What a step read stays in the run: the view carries no result and no internal marker.
     expect(JSON.stringify(view)).not.toContain(MARKER);
     expect(JSON.stringify(view)).not.toContain('auto:');
@@ -106,7 +107,7 @@ describe('PRC-7 looking at a run', () => {
     if (!started.ok) throw new Error('not started');
     const { runId } = started.view;
     await t.runs.end(runId, 'stopped', 'requirement_failed', { id: 'e1', actor: 'alice-id', action: 'process.ended', outcome: 'ok', correlationId: 'c', details: {} }, { stepId: 'found', from: ['pending'], change: { status: 'stopped', code: 'issues_still_open' } });
-    expect(await t.service.view(runId, alice)).toEqual({ runId, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }, { id: 'rename', status: 'pending' }] });
+    expect(await t.service.view(runId, alice)).toEqual({ runId, processId: 'release.close', status: 'stopped', stopCode: 'requirement_failed', progressedAt: expect.any(String) as string, steps: [{ id: 'found', status: 'stopped', code: 'issues_still_open' }, { id: 'rename', status: 'pending' }] });
   });
 
   it('SEC-1 PRC-7 another caller, an unknown ID and a malformed one all see nothing', async () => {
@@ -194,6 +195,42 @@ describe('TRG-2 a run a trigger started', () => {
     if (!started.ok) throw new Error('not started');
     expect(await t.service.view(started.view.runId, bob)).toBeUndefined();
     expect(await t.service.cancel(started.view.runId, bob)).toBe('not_found');
+  });
+});
+
+describe('PRC-13 the list of runs a caller may see', () => {
+  const bot: Caller = { subject: 'service:release-bot', groups: [], clientId: 'release-bot' };
+  const carol: Caller = { subject: 'carol-id', groups: ['support'] };
+
+  it('PRC-13 SEC-1 for every caller the list holds exactly the runs get_process_run would show them: their own and, with a listing role, the triggered ones', async () => {
+    const t = setup({ lists: (caller) => caller.groups.includes('release') });
+    const ids: string[] = [];
+    for (const [caller, trigger] of [[alice, undefined], [bob, undefined], [bot, 'nightly'], [carol, undefined]] as const) {
+      const started = await t.service.start({ definition: DEFINITION, caller, correlationId: 'corr-1', input: { milestone: MARKER }, configHash: 'cfg', ...(trigger === undefined ? {} : { trigger }) });
+      if (!started.ok) throw new Error('not started');
+      ids.push(started.view.runId);
+    }
+    const [alices, bobs, nightly, carols] = ids;
+    const listed = async (caller: Caller): Promise<string[]> => (await t.service.list({ limit: 50 }, caller)).runs.map((row) => row.id).sort();
+    const shown = async (caller: Caller): Promise<string[]> => {
+      const seen: string[] = [];
+      for (const id of ids) if ((await t.service.view(id, caller)) !== undefined) seen.push(id);
+      return seen.sort();
+    };
+    expect(await listed(alice)).toEqual([alices, nightly].sort());
+    expect(await listed(bob)).toEqual([bobs, nightly].sort());
+    // A role that lists no process: her own run, and not the triggered one.
+    expect(await listed(carol)).toEqual([carols]);
+    for (const caller of [alice, bob, carol, bot]) expect(await listed(caller), caller.subject).toEqual(await shown(caller));
+  });
+
+  it('PRC-13 SEC-3 a row names no starter and holds nothing of the input', async () => {
+    const t = setup({ lists: () => true });
+    await t.start();
+    const page = await t.service.list({ limit: 50 }, alice);
+    expect(page.runs).toEqual([expect.objectContaining({ processId: 'release.close', title: 'Close', status: 'running', mine: true })]);
+    expect(page.runs[0]).not.toHaveProperty('starter');
+    expect(JSON.stringify(page)).not.toContain(MARKER);
   });
 });
 

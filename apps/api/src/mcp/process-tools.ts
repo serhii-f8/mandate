@@ -14,10 +14,12 @@ import type { ArgumentCheck, LoadedConfiguration } from '@mandate/config';
 import { rolesOf, type Caller, type ProcessDefinition } from '@mandate/core';
 import { runPageLink } from '../changesets/links.js';
 import type { ProcessRuns, RunView } from '../processes/process-runs.js';
+import { decodeRunCursor, parseRunListQuery } from '../processes/run-list.js';
 import type { BuiltinTool } from './tool-catalog.js';
 
 export const GET_PROCESS_RUN_TOOL = 'get_process_run';
 export const CANCEL_PROCESS_RUN_TOOL = 'cancel_process_run';
+export const LIST_PROCESS_RUNS_TOOL = 'list_process_runs';
 
 /** The processes a role of the caller lists (PRC-3); what `tools/list` shows and a call may name (MCP-2). */
 export function listedProcesses(configuration: Pick<LoadedConfiguration, 'processes' | 'processGrants' | 'policy'>, caller: Pick<Caller, 'subject' | 'groups'>): ProcessDefinition[] {
@@ -51,7 +53,8 @@ function summary(view: RunView): string {
     const current = view.steps[index];
     if (current !== undefined) {
       const where = `step ${String(index + 1)} of ${String(view.steps.length)} (${current.id})`;
-      return current.changesetId === undefined ? `${head}: ${where} is next.` : `${head}: ${where} waits on change-set ${current.changesetId}.`;
+      if (current.changesetId !== undefined) return `${head}: ${where} waits on change-set ${current.changesetId}.`;
+      return current.until === undefined ? `${head}: ${where} is next.` : `${head}: ${where} waits until ${current.until}.`;
     }
   }
   return `${head}.`;
@@ -71,11 +74,16 @@ export function runAnswer(view: RunView, publicUrl: URL): CallToolResult {
       status: view.status,
       ...(view.stopCode === undefined ? {} : { stop_code: view.stopCode }),
       ...(view.trigger === undefined ? {} : { trigger: view.trigger }),
+      ...(view.progressedAt === undefined ? {} : { progressed_at: view.progressedAt }),
       steps: view.steps.map((step) => ({
         id: step.id,
         status: step.status,
         ...(step.code === undefined ? {} : { code: step.code }),
         ...(step.changesetId === undefined ? {} : { changeset_id: step.changesetId }),
+        // PRC-14: what a wait step waits for, and while it waits, until when and how often it looks.
+        ...(step.wait === undefined ? {} : { wait: step.wait }),
+        ...(step.until === undefined ? {} : { until: step.until }),
+        ...(step.every === undefined ? {} : { every_seconds: step.every }),
       })),
       pageUrl,
     },
@@ -121,6 +129,64 @@ export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>, publicUrl: UR
       // Only an ID that names a run of the caller is an identifier worth auditing.
       ctx.report({ runId: view.runId });
       return runAnswer(view, publicUrl);
+    },
+  };
+}
+
+const nameTaken = (configuration: LoadedConfiguration, name: string): boolean =>
+  configuration.processes.has(name) || configuration.reports.has(name) || configuration.policy.operations.some((operation) => operation.toolName === name);
+
+const LIST_LIMITS = { max: 50, fallback: 20 } as const;
+const LIST_ARGS = z.strictObject({
+  status: z.enum(['running', 'completed', 'stopped', 'cancelled']).optional().describe('Only runs in this status.'),
+  limit: z.int().min(1).max(LIST_LIMITS.max).optional().describe('How many runs to return (default 20).'),
+  cursor: z.string().min(1).max(200).optional().describe('The next_cursor of the answer before, for the runs after it.'),
+});
+const LIST_SCHEMA: Readonly<Record<string, unknown>> = z.toJSONSchema(LIST_ARGS);
+
+/**
+ * PRC-13: the runs a caller may see, newest first, so that a run is found without its ID: a run a
+ * schedule started was handed to nobody. Listed, like the other run tools, to callers a role of
+ * whom lists a process.
+ */
+export function listProcessRunsTool(runs: Pick<ProcessRuns, 'list'>, publicUrl: URL): BuiltinTool {
+  return {
+    name: LIST_PROCESS_RUNS_TOOL,
+    description: 'List process runs you may see, newest first: those you started and the triggered runs of processes one of your roles lists. Each with its status, when it started and last moved, and the address of its page.',
+    inputSchema: LIST_SCHEMA,
+    // NFR-18: 1.6.0 added the name. A configuration whose operation, process or report already
+    // had it keeps it (the loader warns), and this tool is then not offered.
+    visibleTo: (caller, configuration) => listsAProcess(caller, configuration) && !nameTaken(configuration, LIST_PROCESS_RUNS_TOOL),
+    validate(args) {
+      const parsed = LIST_ARGS.safeParse(args);
+      if (!parsed.success) return { ok: false, message: parsed.error.issues.map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`).join('; ') };
+      // A cursor is only ever one this tool handed out.
+      return parsed.data.cursor !== undefined && decodeRunCursor(parsed.data.cursor) === undefined ? { ok: false, message: 'cursor: is not a next_cursor of this tool' } : { ok: true };
+    },
+    async handler(args, ctx) {
+      const parsed = parseRunListQuery(LIST_ARGS.parse(args), LIST_LIMITS);
+      if (!parsed.ok) return { isError: true, content: [{ type: 'text', text: 'The arguments are not valid.' }], structuredContent: { reason: 'invalid_arguments' } };
+      const page = await runs.list(parsed.query, ctx.caller);
+      const count = page.runs.length;
+      const head = count === 0 ? 'No process run' : `${String(count)} process run${count === 1 ? '' : 's'}`;
+      return {
+        content: [{ type: 'text', text: page.nextCursor === undefined ? `${head}.` : `${head}; more follow (next_cursor).` }],
+        structuredContent: {
+          runs: page.runs.map((row) => ({
+            run_id: row.id,
+            process: row.processId,
+            title: row.title,
+            status: row.status,
+            ...(row.stopCode === undefined ? {} : { stop_code: row.stopCode }),
+            started_at: row.startedAt,
+            progressed_at: row.progressedAt,
+            ...(row.trigger === undefined ? {} : { trigger: row.trigger }),
+            mine: row.mine,
+            pageUrl: runPageLink(publicUrl, row.id),
+          })),
+          ...(page.nextCursor === undefined ? {} : { next_cursor: page.nextCursor }),
+        },
+      };
     },
   };
 }

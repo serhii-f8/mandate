@@ -2,7 +2,8 @@
 // Copyright 2026 The Mandate Authors
 /**
  * SEC-11: every denial path of SPEC section 5.3, and every refusal of sections 5.13 to 5.16
- * (processes, triggers, reports, extension packages), with the test that proves it. Codes are the names
+ * (processes, triggers, reports, extension packages), with the test that proves it; and the
+ * refusals of the list of runs (PRC-13, UI-11), which must refuse what a single run refuses. Codes are the names
  * as built (`pending_approval`, not `approval_required`). The completeness test next to
  * `src/security` checks the codes against core and the titles against the files.
  */
@@ -11,7 +12,7 @@ export interface DenialPath {
   readonly requirement:
     | 'MCP-3' | 'POL-1' | 'POL-2' | 'POL-3' | 'POL-4' | 'POL-5' | 'POL-6' | 'POL-7' | 'POL-8' | 'SEC-10'
     // Sections 5.13 to 5.16: processes, triggers, reports, extension packages.
-    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-1' | 'EXT-2' | 'EXT-3';
+    | 'PRC-3' | 'PRC-4' | 'PRC-6' | 'PRC-7' | 'PRC-8' | 'PRC-13' | 'UI-11' | 'TRG-2' | 'TRG-3' | 'RPT-2' | 'RPT-4' | 'RPT-5' | 'EXT-1' | 'EXT-2' | 'EXT-3';
   readonly code: string;
   readonly surface: 'mcp' | 'page' | 'worker' | 'cli' | 'loader';
   readonly test: { readonly file: string; readonly title: string };
@@ -77,4 +78,9 @@ export const DENIAL_PATHS: readonly DenialPath[] = [
   { id: 'EXT-1/preset_sdk_incompatible', requirement: 'EXT-1', code: 'preset_sdk_incompatible', surface: 'loader', test: { file: 'packages/config/src/presets.test.ts', title: 'CONN-8 NFR-18 a preset whose sdk range the platform does not satisfy is refused with preset_sdk_incompatible' } },
   { id: 'EXT-2/preset_integrity_mismatch', requirement: 'EXT-2', code: 'preset_integrity_mismatch', surface: 'loader', test: { file: 'apps/api/test/e2e/example-config.e2e.test.ts', title: 'EXT-2 one changed byte in the installed package is refused with preset_integrity_mismatch' } },
   { id: 'EXT-2/preset_integrity_required', requirement: 'EXT-2', code: 'preset_integrity_required', surface: 'loader', test: { file: 'packages/config/src/load.test.ts', title: 'EXT-2 EXT-3 with the key set an entry without integrity is refused preset_integrity_required; a pinned one loads' } },
+  // The list of runs: it holds what the single run would show, and refuses a query it cannot check.
+  { id: 'PRC-13/unknown_tool', requirement: 'PRC-13', code: 'unknown_tool', surface: 'mcp', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'PRC-13 list_process_runs gives a caller the runs get_process_run would show them, with the address of each page' } },
+  { id: 'PRC-13/invalid_arguments', requirement: 'PRC-13', code: 'invalid_arguments', surface: 'mcp', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'PRC-13 list_process_runs gives a caller the runs get_process_run would show them, with the address of each page' } },
+  { id: 'UI-11/bad_query', requirement: 'UI-11', code: 'bad_query', surface: 'page', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'SEC-11 UI-11 a malformed filter, limit or cursor, and a parameter the list does not have, are a 400; no session is a 401' } },
+  { id: 'UI-11/not_found', requirement: 'UI-11', code: 'not_found', surface: 'page', test: { file: 'apps/api/test/e2e/processes.e2e.test.ts', title: 'UI-11 SEC-1 a run is in the list of a session exactly when its own page answers that session' } },
 ];

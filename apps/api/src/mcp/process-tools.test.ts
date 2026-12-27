@@ -6,7 +6,9 @@ import type { LoadedConfiguration } from '@mandate/config';
 import type { Caller } from '@mandate/core';
 import type { RunView } from '../processes/process-runs.js';
 import type { AuditDetails } from './audited-tool.js';
-import { cancelProcessRunTool, CANCEL_PROCESS_RUN_TOOL, getProcessRunTool, GET_PROCESS_RUN_TOOL, runAnswer, startFailedAnswer } from './process-tools.js';
+import type { RunListPage, RunListQuery } from '../processes/run-list.js';
+import { encodeRunCursor } from '../processes/run-list.js';
+import { cancelProcessRunTool, CANCEL_PROCESS_RUN_TOOL, getProcessRunTool, GET_PROCESS_RUN_TOOL, listProcessRunsTool, LIST_PROCESS_RUNS_TOOL, runAnswer, startFailedAnswer } from './process-tools.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext } from './tool-catalog.js';
 
@@ -54,6 +56,86 @@ describe('PRC-7 the answer that shows a run', () => {
 
   it('PRC-7 a completed run says so', () => {
     expect(text(runAnswer({ ...VIEW, status: 'completed', steps: [{ id: 'found', status: 'read_done' }] }, PUBLIC))).toBe(`Process run ${RUN} of release.close is completed. Open: ${PAGE}`);
+  });
+});
+
+describe('PRC-14 a waiting step says what it waits for and until when', () => {
+  it('PRC-14 a step that waits for a time or a condition carries the kind, the deadline and, for a condition, the seconds between looks; the run says when it last moved', () => {
+    const answer = runAnswer(
+      {
+        runId: RUN,
+        processId: 'release.close',
+        status: 'running',
+        progressedAt: '2026-12-26T10:00:30.000Z',
+        steps: [
+          { id: 'settle', status: 'completed', wait: 'time' },
+          { id: 'green', status: 'waiting', wait: 'condition', until: '2026-12-26T10:20:00.000Z', every: 120 },
+        ],
+      },
+      PUBLIC,
+    );
+    expect(answer.structuredContent).toEqual({
+      run_id: RUN,
+      process: 'release.close',
+      status: 'running',
+      progressed_at: '2026-12-26T10:00:30.000Z',
+      steps: [
+        { id: 'settle', status: 'completed', wait: 'time' },
+        { id: 'green', status: 'waiting', wait: 'condition', until: '2026-12-26T10:20:00.000Z', every_seconds: 120 },
+      ],
+      pageUrl: PAGE,
+    });
+    expect(text(answer)).toBe(`Process run ${RUN} of release.close is running: step 2 of 2 (green) waits until 2026-12-26T10:20:00.000Z. Open: ${PAGE}`);
+  });
+});
+
+describe('PRC-13 list_process_runs', () => {
+  const ROW = { id: RUN, processId: 'release.close', title: 'Close a release', status: 'stopped', stopCode: 'read_failed', startedAt: '2026-12-26T10:00:00.000Z', progressedAt: '2026-12-26T10:01:00.000Z', trigger: 'nightly', mine: false } as const;
+  const asked: RunListQuery[] = [];
+  const tool = listProcessRunsTool(
+    {
+      list: (query): Promise<RunListPage> => {
+        asked.push(query);
+        return Promise.resolve(query.status === 'completed' ? { runs: [] } : { runs: [ROW], nextCursor: 'next' });
+      },
+    },
+    PUBLIC,
+  );
+
+  it('PRC-13 is a read-only built-in, listed like the other run tools, that takes a status, a limit of 1 to 50 and a cursor', () => {
+    expect(tool.name).toBe(LIST_PROCESS_RUNS_TOOL);
+    expect(tool.readOnlyHint ?? true).toBe(true);
+    expect(tool.visibleTo?.({ subject: 'bob-id', groups: [] }, { processes: new Map(), reports: new Map(), processGrants: new Map(), policy: { roles: [], operations: [], roleMapping: [], serviceAccounts: [] } } as unknown as LoadedConfiguration)).toBe(false);
+    const cursor = encodeRunCursor({ createdAt: new Date('2026-12-26T10:00:00.000Z'), id: RUN });
+    for (const good of [{}, { status: 'running' }, { limit: 1 }, { limit: 50 }, { status: 'stopped', limit: 5, cursor }]) expect(tool.validate(good).ok, JSON.stringify(good)).toBe(true);
+    for (const bad of [{ status: 'expired' }, { limit: 0 }, { limit: 51 }, { limit: 2.5 }, { limit: '5' }, { cursor: 'x' }, { cursor: 7 }, { process: 'release.close' }, { extra: 1 }]) expect(tool.validate(bad).ok, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('NFR-18 a configuration whose operation, process or report already has the name keeps it: the built-in tool is not offered', () => {
+    const base = { processes: new Map([['release.close', { id: 'release.close', title: 'Close', inputSchema: {}, steps: [] }]]), reports: new Map(), processGrants: new Map([['releaser', new Set(['release.close'])]]), policy: { roles: [], operations: [], roleMapping: [{ group: 'release', roles: ['releaser'] }], serviceAccounts: [] } };
+    const as = (configuration: unknown): boolean | undefined => tool.visibleTo?.(alice, configuration as LoadedConfiguration);
+    expect(as(base)).toBe(true);
+    expect(as({ ...base, policy: { ...base.policy, operations: [{ id: 'runs.list', toolName: LIST_PROCESS_RUNS_TOOL }] } })).toBe(false);
+    expect(as({ ...base, processes: new Map<string, unknown>([...base.processes, [LIST_PROCESS_RUNS_TOOL, {}]]) })).toBe(false);
+    expect(as({ ...base, reports: new Map([[LIST_PROCESS_RUNS_TOOL, {}]]) })).toBe(false);
+  });
+
+  it('PRC-13 answers the runs with the address of each page and where the next page starts; 20 runs unless asked otherwise', async () => {
+    const answer = plain(await tool.handler({ status: 'stopped' }, context().ctx));
+    expect(asked.at(-1)).toEqual({ status: 'stopped', limit: 20 });
+    expect(answer.structuredContent).toEqual({
+      runs: [{ run_id: RUN, process: 'release.close', title: 'Close a release', status: 'stopped', stop_code: 'read_failed', started_at: '2026-12-26T10:00:00.000Z', progressed_at: '2026-12-26T10:01:00.000Z', trigger: 'nightly', mine: false, pageUrl: PAGE }],
+      next_cursor: 'next',
+    });
+    expect(text(answer)).toBe('1 process run; more follow (next_cursor).');
+    expect(answer.isError).toBeUndefined();
+  });
+
+  it('PRC-13 no run is an answer, not an error', async () => {
+    const answer = plain(await tool.handler({ status: 'completed', limit: 5 }, context().ctx));
+    expect(asked.at(-1)).toEqual({ status: 'completed', limit: 5 });
+    expect(answer.structuredContent).toEqual({ runs: [] });
+    expect(text(answer)).toBe('No process run.');
   });
 });
 

@@ -13,8 +13,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { processAuditEvent, type ProcessRun, type ProcessRunRepository } from '@mandate/core';
 import { pageLogin, startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer, type TestLoginUser } from '@mandate/testing';
+import { PROCESS_RUN_REPOSITORY } from '../../src/tokens.js';
 import { auditRows, connectClient, startApi, startDatabase, tokenFor, vaultOf, type RunningApi } from './helpers.js';
 
 const CONFIG = fileURLToPath(new URL('./fixtures/process-config', import.meta.url));
@@ -210,6 +213,8 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
       // PRC-7, UI-8: the address of the run's page, from the configured public URL.
       pageUrl: `${api.url}/app/processes/${runId}`,
       run_id: runId,
+      // PRC-14: when the run last moved.
+      progressed_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as string,
       process: PROCESS,
       status: 'completed',
       steps: [
@@ -253,6 +258,7 @@ describe('PRC-4 PRC-5 PRC-6 PRC-7 a run over two reads and a write with approval
       // A run stopped before its write step has no change-set: this is the only link to it.
       pageUrl: expect.stringMatching(new RegExp(`/app/processes/${started.run_id}$`)) as string,
       run_id: started.run_id,
+      progressed_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as string,
       process: PROCESS,
       status: 'stopped',
       stop_code: 'requirement_failed',
@@ -438,5 +444,186 @@ describe('UI-8 APR-5 a run on the trusted pages and in the approval views', () =
     expect(review.result.isError).toBeUndefined();
     expect(JSON.stringify(review.result.structuredContent)).toContain(JSON.stringify({ ...block, visible: false }));
     await call(alice, 'cancel_process_run', { run_id: started.run_id });
+  });
+});
+
+describe('UI-11 PRC-13 the list of runs, on the pages and as a tool', () => {
+  interface Row { id: string; processId: string; title: string; status: string; mine: boolean; trigger?: string; starter?: string; startedAt: string; progressedAt: string }
+  interface Listed { runs: Row[]; nextCursor?: string }
+  const login = async (user: TestLoginUser): Promise<string> => {
+    issuer.setLoginUser(user);
+    return (await pageLogin(api.url, user.username ?? user.sub, 'unused')).cookie;
+  };
+  const get = async (path: string, cookie?: string): Promise<{ status: number; body: unknown }> => {
+    const response = await fetch(`${api.url}${path}`, { headers: cookie === undefined ? {} : { cookie } });
+    const text = await response.text();
+    return { status: response.status, body: text === '' ? undefined : (JSON.parse(text) as unknown) };
+  };
+  /** Every run the session is listed, walked page by page. */
+  async function everyRun(cookie: string, query = ''): Promise<Row[]> {
+    const rows: Row[] = [];
+    let cursor: string | undefined;
+    do {
+      const answer = await get(`/api/v1/process-runs?limit=2${query}${cursor === undefined ? '' : `&cursor=${cursor}`}`, cookie);
+      expect(answer.status).toBe(200);
+      const page = answer.body as Listed;
+      expect(page.runs.length).toBeLessThanOrEqual(2);
+      rows.push(...page.runs);
+      cursor = page.nextCursor;
+    } while (cursor !== undefined);
+    return rows;
+  }
+
+  let aliceRun: string;
+  let bobRun: string;
+  let triggered: string;
+  let cookies: { alice: string; bob: string; erin: string; dave: string; eve: string };
+
+  beforeAll(async () => {
+    aliceRun = (await start(alice, BY_HAND, 'acme')).view.run_id;
+    bobRun = (await start(bob, BY_HAND, 'globex')).view.run_id;
+    // A run a schedule started, as the worker stores one (TRG-2): its starter is a service account.
+    triggered = randomUUID();
+    const at = new Date();
+    const run: ProcessRun = {
+      id: triggered,
+      processId: PROCESS,
+      definition: { id: PROCESS, title: 'Name the drafts of a brand', inputSchema: { type: 'object' }, steps: [{ id: 'active', call: 'shop.search_products', args: {}, require: [], submit: 'manual' }] },
+      starter: { subject: 'service:nightly-bot', groups: [], clientId: 'nightly-bot' },
+      input: { brand: 'acme', name: MARKER },
+      configHash: 'cfg',
+      correlationId: `corr-${triggered}`,
+      status: 'running',
+      cancelRequested: false,
+      createdAt: at,
+      progressedAt: at,
+      trigger: 'nightly',
+    };
+    await api.app.get<ProcessRunRepository>(PROCESS_RUN_REPOSITORY).create(run, processAuditEvent({ id: randomUUID(), action: 'process.started', actor: run.starter.subject, runId: run.id, processId: run.processId, correlationId: run.correlationId, details: { steps: 1 } }));
+    cookies = {
+      alice: await login({ sub: 'alice-id', username: 'alice', groups: ['content'] }),
+      bob: await login({ sub: 'bob-id', username: 'bob', groups: ['content'] }),
+      erin: await login({ sub: 'erin-id', username: 'erin', groups: ['viewers'] }),
+      dave: await login({ sub: 'dave-id', username: 'dave', groups: ['content-leads'] }),
+      eve: await login({ sub: 'eve-id', username: 'eve', groups: ['auditors'] }),
+    };
+  });
+
+  afterAll(async () => {
+    await call(alice, 'cancel_process_run', { run_id: aliceRun });
+    await call(bob, 'cancel_process_run', { run_id: bobRun });
+  });
+
+  it('UI-11 SEC-1 each session is listed its own runs and the triggered runs of processes its roles list; an audit viewer every run, with the starter', async () => {
+    const [a, b, e, d, v] = [await everyRun(cookies.alice), await everyRun(cookies.bob), await everyRun(cookies.erin), await everyRun(cookies.dave), await everyRun(cookies.eve)];
+    const ids = (rows: Row[]): string[] => rows.map((row) => row.id);
+    expect(ids(a)).toEqual(expect.arrayContaining([aliceRun, triggered]));
+    expect(ids(a)).not.toContain(bobRun);
+    expect(ids(b)).toEqual(expect.arrayContaining([bobRun, triggered]));
+    expect(ids(b)).not.toContain(aliceRun);
+    // erin's role lists the process of the triggered run and she started nothing.
+    expect(ids(e)).toEqual([triggered]);
+    // dave approves; his role lists no process.
+    expect(d).toEqual([]);
+    expect(ids(v)).toEqual(expect.arrayContaining([aliceRun, bobRun, triggered]));
+
+    expect(a.find((row) => row.id === aliceRun)).toMatchObject({ processId: BY_HAND, title: 'Name the drafts of a brand, submitted by hand', status: 'running', mine: true });
+    expect(a.find((row) => row.id === triggered)).toMatchObject({ processId: PROCESS, trigger: 'nightly', mine: false });
+    // Newest first, and no run twice across the pages.
+    expect(new Set(ids(v)).size).toBe(v.length);
+    expect(v.map((row) => row.startedAt)).toEqual([...v.map((row) => row.startedAt)].sort().reverse());
+    // The starter is named to a viewer of the audit log only.
+    expect(v.find((row) => row.id === aliceRun)?.starter).toBe('alice-id');
+    for (const row of [...a, ...b, ...e]) expect(row).not.toHaveProperty('starter');
+    // SEC-3: no input in any row.
+    expect(JSON.stringify([a, b, e, v])).not.toContain(MARKER);
+  });
+
+  it('UI-11 SEC-1 a run is in the list of a session exactly when its own page answers that session', async () => {
+    const all = [...new Set((await everyRun(cookies.eve)).map((row) => row.id))];
+    for (const [name, cookie] of Object.entries(cookies)) {
+      const listed = new Set((await everyRun(cookie)).map((row) => row.id));
+      for (const id of all) expect((await get(`/api/v1/process-runs/${id}`, cookie)).status, `${name} ${id}`).toBe(listed.has(id) ? 200 : 404);
+    }
+  });
+
+  it('UI-11 the list is filtered by status and by process', async () => {
+    const running = await everyRun(cookies.alice, '&status=running');
+    expect(running.map((row) => row.id)).toEqual(expect.arrayContaining([aliceRun, triggered]));
+    expect(running.every((row) => row.status === 'running')).toBe(true);
+    expect((await everyRun(cookies.alice, '&status=completed')).every((row) => row.status === 'completed')).toBe(true);
+    const ofProcess = await everyRun(cookies.alice, `&process=${PROCESS}`);
+    expect(ofProcess.map((row) => row.id)).toContain(triggered);
+    expect(ofProcess.every((row) => row.processId === PROCESS)).toBe(true);
+    expect(await everyRun(cookies.alice, '&process=no.such_process')).toEqual([]);
+  });
+
+  it('SEC-11 UI-11 a malformed filter, limit or cursor, and a parameter the list does not have, are a 400; no session is a 401', async () => {
+    for (const query of ['status=expired', 'limit=0', 'limit=101', 'limit=1e1', 'limit=-1', 'cursor=x', `cursor=${'A'.repeat(300)}`, 'process=No%20Such', `process=${'a'.repeat(129)}`, 'status=running&status=stopped', 'starter=alice-id']) {
+      const answer = await get(`/api/v1/process-runs?${query}`, cookies.alice);
+      expect(answer.status, query).toBe(400);
+      expect(answer.body, query).toEqual({ error: 'bad_query' });
+    }
+    expect((await get('/api/v1/process-runs')).status).toBe(401);
+    expect((await get('/api/v1/processes')).status).toBe(401);
+  });
+
+  it('PRC-13 list_process_runs gives a caller the runs get_process_run would show them, with the address of each page', async () => {
+    expect(await toolNames(alice)).toContain('list_process_runs');
+    expect(await toolNames(erin)).toContain('list_process_runs');
+    expect(await toolNames(dave)).not.toContain('list_process_runs');
+
+    const listed = async (token: string): Promise<{ run_id: string; pageUrl: string; mine: boolean; trigger?: string }[]> => {
+      const rows: { run_id: string; pageUrl: string; mine: boolean; trigger?: string }[] = [];
+      let cursor: string | undefined;
+      do {
+        const { result } = await call(token, 'list_process_runs', { limit: 2, ...(cursor === undefined ? {} : { cursor }) });
+        expect(result.isError).toBeUndefined();
+        const content = result.structuredContent as { runs: typeof rows; next_cursor?: string };
+        rows.push(...content.runs);
+        cursor = content.next_cursor;
+      } while (cursor !== undefined);
+      return rows;
+    };
+    const mine = await listed(alice);
+    expect(mine.map((row) => row.run_id).sort()).toEqual((await everyRun(cookies.alice)).map((row) => row.id).sort());
+    expect(mine.find((row) => row.run_id === aliceRun)).toMatchObject({ mine: true, pageUrl: expect.stringContaining(`/app/processes/${aliceRun}`) as string });
+    expect(mine.find((row) => row.run_id === triggered)).toMatchObject({ mine: false, trigger: 'nightly' });
+    expect((await listed(erin)).map((row) => row.run_id)).toEqual([triggered]);
+    // Every run the tool lists, the single-run tool shows; one it does not list, it does not.
+    for (const row of mine) expect((await call(alice, 'get_process_run', { run_id: row.run_id })).result.isError, row.run_id).toBeUndefined();
+    expect((await call(alice, 'get_process_run', { run_id: bobRun })).result.isError).toBe(true);
+    expect(JSON.stringify(mine)).not.toContain(MARKER);
+
+    // MCP-2: to a caller no role of whom lists a process, the tool does not exist.
+    const hidden: unknown = await call(dave, 'list_process_runs', {}).catch((e: unknown) => e);
+    expect((hidden as Error).message).toContain('Tool list_process_runs not found');
+    // MCP-3: an argument the schema refuses is an input error, not a query.
+    for (const args of [{ limit: 51 }, { status: 'expired' }, { cursor: 'x' }, { process: PROCESS }]) expect((await call(alice, 'list_process_runs', args)).result.isError, JSON.stringify(args)).toBe(true);
+  });
+
+  it('UI-11 the processes a session may start, with what each needs; a role that lists a process it cannot start is offered none', async () => {
+    const mine = await get('/api/v1/processes', cookies.alice);
+    expect(mine.status).toBe(200);
+    const processes = (mine.body as { processes: { id: string; title: string; description?: string; inputSchema: { required?: string[] }; triggers: unknown[] }[] }).processes;
+    expect(processes.map((p) => p.id).sort()).toEqual([BY_HAND, PROCESS].sort());
+    expect(processes.find((p) => p.id === PROCESS)).toMatchObject({
+      title: 'Name the drafts of a brand',
+      description: 'Gives every draft product of a brand one name, once the brand has no active product.',
+      inputSchema: { required: ['brand', 'name'] },
+      triggers: [],
+    });
+    // erin's role lists the process without the write of its last step (PRC-3).
+    expect((await get('/api/v1/processes', cookies.erin)).body).toEqual({ processes: [] });
+    expect((await get('/api/v1/processes', cookies.dave)).body).toEqual({ processes: [] });
+  });
+
+  it('UI-10 the session says whether the frame links the processes page', async () => {
+    const flag = async (cookie: string): Promise<unknown> => ((await get('/api/v1/session', cookie)).body as { processes?: unknown }).processes;
+    expect(await flag(cookies.alice)).toBe(true);
+    expect(await flag(cookies.erin)).toBe(true);
+    // An audit viewer sees every run; an approver whose role lists nothing has no page to open.
+    expect(await flag(cookies.eve)).toBe(true);
+    expect(await flag(cookies.dave)).toBe(false);
   });
 });
