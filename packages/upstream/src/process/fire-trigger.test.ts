@@ -125,6 +125,42 @@ describe('TRG-3 a trigger firing', () => {
     expect(t.rows('process.started')).toHaveLength(1);
   });
 
+  describe('TRG-3 NFR-2 a firing that is tried again after its run was created', () => {
+    const FIRING = '99999999-9999-4999-8999-999999999999';
+
+    it('TRG-3 finds that run as its own: fired, no trigger.skipped row, no second run, its workflow started if it has none', async () => {
+      const t = await setup();
+      // The first attempt created the run and died before it answered.
+      const first = await fireTrigger(t.deps, 'nightly', FIRING);
+      if (first.kind !== 'fired') throw new Error('not fired');
+      expect((await t.runs.get(first.runId))?.correlationId).toBe(FIRING);
+      expect(await fireTrigger(t.deps, 'nightly', FIRING)).toEqual(first);
+      expect(t.started).toHaveLength(1);
+      expect(t.ensured).toEqual([first.runId]);
+      expect(t.rows('process.started')).toHaveLength(1);
+      expect(t.rows('trigger.skipped')).toEqual([]);
+    });
+
+    it('TRG-3 also when the first attempt creates it between the look and the creation of the second', async () => {
+      const t = await setup();
+      const look = t.runs.runningOfTrigger.bind(t.runs);
+      let looks = 0;
+      t.runs.runningOfTrigger = (id) => (++looks <= 2 ? Promise.resolve(undefined) : look(id));
+      const outcomes = await Promise.all([fireTrigger(t.deps, 'nightly', FIRING), fireTrigger(t.deps, 'nightly', FIRING)]);
+      expect(outcomes[0].kind).toBe('fired');
+      expect(outcomes[1]).toEqual(outcomes[0]);
+      expect(t.rows('process.started')).toHaveLength(1);
+      expect(t.rows('trigger.skipped')).toEqual([]);
+    });
+
+    it('TRG-3 the run of another firing is still a previous run: skipped', async () => {
+      const t = await setup();
+      await fireTrigger(t.deps, 'nightly', FIRING);
+      expect(await fireTrigger(t.deps, 'nightly', '88888888-8888-4888-8888-888888888888')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
+      expect(t.rows('trigger.skipped')).toHaveLength(1);
+    });
+  });
+
   it('TRG-3 a trigger the active configuration no longer has is refused unknown_trigger and starts nothing', async () => {
     const t = await setup();
     t.use(await config(yaml({ triggers: false })));
@@ -199,7 +235,7 @@ describe('TRG-2 NTF-1 a firing that became no run tells the channels of the serv
     const outbox = new InMemoryTriggerNotificationOutbox();
     const failures: { triggerId: string; error: unknown }[] = [];
     let now = NOW;
-    const deps = { ...t.deps, now: () => now, notices: outbox, onNoticeFailure: (triggerId: string, error: unknown) => failures.push({ triggerId, error }) };
+    const deps = { ...t.deps, now: () => now, notices: { outbox, onFailure: (triggerId: string, error: unknown) => failures.push({ triggerId, error }) } };
     return { ...t, deps, outbox, failures, at: (next: Date) => (now = next) };
   }
 
@@ -257,10 +293,22 @@ describe('TRG-2 NTF-1 a firing that became no run tells the channels of the serv
     const t = await told();
     await fireTrigger(t.deps, 'nightly');
     const failure = new Error('connection lost');
-    const failing = { ...t.deps, notices: { queue: () => Promise.reject(failure) } };
+    const failing = { ...t.deps, notices: { ...t.deps.notices, outbox: { queue: () => Promise.reject(failure) } } };
     expect(await fireTrigger(failing, 'nightly')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
     expect(t.rows('trigger.skipped').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'previous_run_running', notified: 1 }]);
     expect(t.failures).toEqual([{ triggerId: 'nightly', error: failure }]);
+  });
+
+  it('NTF-3 TRG-2 channels that cannot be worked out leave the outcome as it is: the audit row says nobody is told, and the failure is reported', async () => {
+    const t = await told();
+    await fireTrigger(t.deps, 'nightly');
+    const failure = new Error('no channels');
+    const { configuration } = t.deps;
+    const broken = { ...configuration(), get notify(): never { throw failure; } } as LoadedConfiguration;
+    expect(await fireTrigger({ ...t.deps, configuration: () => broken }, 'nightly')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
+    expect(t.rows('trigger.skipped').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'previous_run_running', notified: 0 }]);
+    expect(t.failures).toEqual([{ triggerId: 'nightly', error: failure }]);
+    expect(t.outbox.all()).toEqual([]);
   });
 
   it('AUD-1 TRG-2 the audit row of the firing is written first: without it nothing is queued', async () => {

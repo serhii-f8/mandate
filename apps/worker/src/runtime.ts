@@ -150,9 +150,11 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
       logger.warn({ runId, err: error instanceof Error ? error.name : 'unknown' }, 'process workflow start failed');
     },
     // NTF-1: who is told that a firing became no run. A queue that fails is logged; the firing goes on (NTF-3).
-    notices: stores.notices,
-    onNoticeFailure: (triggerId, error) => {
-      logger.warn({ triggerId, err: error instanceof Error ? error.name : 'unknown' }, 'trigger notification not queued');
+    notices: {
+      outbox: stores.notices,
+      onFailure: (triggerId, error) => {
+        logger.warn({ triggerId, err: error instanceof Error ? error.name : 'unknown' }, 'trigger notification not queued');
+      },
     },
   });
   const changesets = createActivities({

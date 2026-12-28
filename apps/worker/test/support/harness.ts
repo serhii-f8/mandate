@@ -298,7 +298,7 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     tuning: { lookMs: 60_000, rateRetryMs: 1_000, ...opts.processTuning },
   });
   // TRG-3: a trigger firing, wired as the runtime wires it.
-  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now, notices: new PostgresTriggerNotificationOutbox(infra.database.db) });
+  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now, notices: { outbox: new PostgresTriggerNotificationOutbox(infra.database.db), onFailure: (_, error) => { throw error; } } });
   const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process, ...trigger };
   const { afterBeginExecution } = opts;
   const begin = registered.beginExecution.bind(registered);

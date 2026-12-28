@@ -22,22 +22,28 @@ export interface FireTriggerDeps extends Omit<StartRunDeps, 'runs' | 'links'> {
     /** Starts the workflow of a run that has none; one that was started is left alone. */
     ensureProcessStarted?(runId: string): Promise<void>;
   };
-  readonly runs: Pick<ProcessRunRepository, 'create' | 'end' | 'runningOfTrigger'>;
+  readonly runs: Pick<ProcessRunRepository, 'create' | 'end' | 'get' | 'runningOfTrigger'>;
   /** The current configuration (it changes on a reload). */
   readonly configuration: () => LoadedConfiguration;
   readonly audit: AuditLog;
-  /** NTF-1: where the notice of a firing that became no run is queued; absent, nobody is told. */
-  readonly notices?: Pick<TriggerNotificationOutbox, 'queue'>;
-  /** Called when a notice could not be queued; log the class only. */
-  readonly onNoticeFailure?: (triggerId: string, error: unknown) => void;
+  /** NTF-1: who hears of a firing that became no run; absent, nobody is told. */
+  readonly notices?: {
+    readonly outbox: Pick<TriggerNotificationOutbox, 'queue'>;
+    /** Called when a notice could not be queued, since the firing goes on without it; log the class only. */
+    readonly onFailure: (triggerId: string, error: unknown) => void;
+  };
 }
 
 /** The shape of an ID of the configuration; anything else names no trigger and is not written down. */
 const TRIGGER_ID = /^[a-z][a-z0-9_-]{0,62}$/;
 
-export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Promise<FireOutcome> {
+/**
+ * `firingId` is the same for every attempt of one firing (a UUID). It is the correlation ID of the firing's rows
+ * and of the run it creates, which is how an attempt made again tells its own run from a previous firing's.
+ */
+export async function fireTrigger(deps: FireTriggerDeps, triggerId: string, firingId: string = deps.newId()): Promise<FireOutcome> {
   const configuration = deps.configuration();
-  const correlationId = deps.newId();
+  const correlationId = firingId;
   const trigger = TRIGGER_ID.test(triggerId) ? configuration.triggers.get(triggerId) : undefined;
   const definition = trigger === undefined ? undefined : configuration.processes.get(trigger.processId);
 
@@ -68,26 +74,36 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
    */
   const notStarted = async (action: 'trigger.skipped' | 'trigger.refused', reason: TriggerNoticeReason): Promise<void> => {
     const { notices } = deps;
-    const targets = notices === undefined ? [] : runResultTargets(configuration, { starter: caller, processId: process });
+    let targets: readonly string[] = [];
+    try {
+      if (notices !== undefined) targets = runResultTargets(configuration, { starter: caller, processId: process });
+    } catch (error) {
+      notices?.onFailure(trigger.id, error);
+    }
     await row(action, caller, { process, reason, notified: targets.length });
     if (notices === undefined || targets.length === 0) return;
     try {
-      await notices.queue({ triggerId: trigger.id, processId: process, reason, now: deps.now(), targets, newId: deps.newId });
+      await notices.outbox.queue({ triggerId: trigger.id, processId: process, reason, now: deps.now(), targets, newId: deps.newId });
     } catch (error) {
-      deps.onNoticeFailure?.(trigger.id, error);
+      notices.onFailure(trigger.id, error);
     }
   };
   const skipped = async (): Promise<FireOutcome> => {
     await notStarted('trigger.skipped', 'previous_run_running');
     return { kind: 'skipped', reason: 'previous_run_running' };
   };
-  const running = await deps.runs.runningOfTrigger(trigger.id);
-  if (running !== undefined) {
+  /** What a firing answers over a run of its trigger that is still running. */
+  const over = async (running: string): Promise<FireOutcome> => {
     // A run whose creation was not followed by the start of its workflow (a crash in between) would
     // block its trigger until it expires: its workflow is started now if it has none.
     await deps.links.ensureProcessStarted?.(running);
-    return skipped();
-  }
+    // An earlier attempt of this firing created it and its answer was lost: this firing did happen.
+    if ((await deps.runs.get(running))?.correlationId !== correlationId) return skipped();
+    await row('trigger.fired', caller, { process, run_id: running });
+    return { kind: 'fired', runId: running };
+  };
+  const running = await deps.runs.runningOfTrigger(trigger.id);
+  if (running !== undefined) return over(running);
 
   // PRC-3, POL-8: the decision is on record before anything starts; an audit that fails throws (SEC-1).
   const roles = rolesOf(caller, configuration.policy);
@@ -121,9 +137,10 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
       notifyTargets: (run) => runResultTargets(configuration, run),
     });
   } catch (error) {
-    // Another firing created the trigger's run between the look above and this creation.
-    if (error instanceof TriggerRunExistsError) return skipped();
-    throw error;
+    if (!(error instanceof TriggerRunExistsError)) throw error;
+    // Another firing, or another attempt of this one, created the trigger's run between the look above and this creation.
+    const created = await deps.runs.runningOfTrigger(trigger.id);
+    return created === undefined ? skipped() : over(created);
   }
   if (!started.ok) {
     await row('trigger.refused', caller, { process, reason: 'executor_unavailable', run_id: started.runId });

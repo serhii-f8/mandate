@@ -156,23 +156,24 @@ describe('NTF-3 notification delivery on PostgreSQL', () => {
       audit: new DrizzleAuditLog(postgres.database.db),
       configuration: () => configuration,
       links: { startProcess: () => Promise.reject(new Error('no run starts in this test')) },
-      notices,
+      notices: { outbox: notices, onFailure: (_, error) => { throw error; } },
       newId: randomUUID,
       now: () => clock,
     });
+    const fire = async (): Promise<unknown> => new MockActivityEnvironment().run((): Promise<unknown> => activities.fireTrigger(TRIGGER_ID));
     const dispatcher = createNotificationDispatcher(deps(configuration, () => clock, { webhook: createWebhookSender({ vault }) }));
     const skipped = { outcome: 'skipped', reason: 'previous_run_running' };
 
-    await expect(activities.fireTrigger(TRIGGER_ID)).resolves.toEqual(skipped);
+    await expect(fire()).resolves.toEqual(skipped);
     await expect(dispatcher.runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
     clock = new Date('2026-12-28T10:05:00.000Z');
-    await expect(activities.fireTrigger(TRIGGER_ID)).resolves.toEqual(skipped);
+    await expect(fire()).resolves.toEqual(skipped);
     await expect(dispatcher.runOnce()).resolves.toMatchObject({ claimed: 0 });
     const text = `Scheduled start of "Close a release" (nightly) did not happen: its previous run is still running (previous_run_running). ${PUBLIC_URL}/app/processes`;
     expect(bodies.map((body) => JSON.parse(body) as unknown)).toEqual([{ text }]);
 
     clock = new Date('2026-12-29T00:00:00.000Z');
-    await activities.fireTrigger(TRIGGER_ID);
+    await fire();
     await expect(dispatcher.runOnce()).resolves.toMatchObject({ claimed: 1, sent: 1 });
     expect(bodies).toHaveLength(2);
 

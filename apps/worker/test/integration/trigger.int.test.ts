@@ -70,6 +70,8 @@ describe('TRG-3 schedule triggers on a real Temporal server', () => {
     await worker.processLinks.handle(runId).result();
     const run = await worker.runs.get(runId);
     expect(run).toMatchObject({ processId: 'release.close', trigger: TRIGGER_ID, status: 'completed', starter: { subject: 'service:release-bot', groups: [], clientId: 'release-bot' } });
+    // What a retried firing recognizes its own run by.
+    expect(run?.correlationId).toBe((await infra.client.workflow.getHandle(workflowId).describe()).runId);
     const events = await auditOf(run?.correlationId ?? '');
     expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['policy.decision', 'process.started', 'trigger.fired', 'process.step', 'process.ended']));
     expect(events.find((e) => e.action === 'trigger.fired')).toMatchObject({ actor: 'service:release-bot', subject: TRIGGER_ID, details: { process: 'release.close', run_id: runId } });
