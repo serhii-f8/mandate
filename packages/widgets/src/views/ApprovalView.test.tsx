@@ -353,6 +353,14 @@ describe('ApprovalView', () => {
     fireEvent.click(decision().getByRole('button', { name: 'Start execution' }));
     expect(start).toHaveBeenCalledTimes(1);
     expect((await decision().findByRole('alert')).textContent).toBe('Not started: executor_unavailable');
+    cleanup();
+    // PRC-7: the run ended after the view was loaded. A sentence, not the code of the API.
+    setup(
+      { ...deciding({ canDecide: false, reason: 'not_pending', canStart: true }), status: 'approved' },
+      actionsWith({ start: () => Promise.resolve({ ok: false, message: 'process_ended' }) }),
+    );
+    fireEvent.click(decision().getByRole('button', { name: 'Start execution' }));
+    expect((await decision().findByRole('alert')).textContent).toBe('Not started: The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.');
   });
 
   it('PRC-7 a step whose run has ended shows why it will not be executed in place of the start button, once', () => {

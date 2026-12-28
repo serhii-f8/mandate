@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { useCallback, useRef, useState } from 'react';
+import { RUN_ENDED_TEXT } from '../components/RunSection.js';
 import type { ActionResult } from '../model.js';
 
 export interface Action {
@@ -8,6 +9,9 @@ export interface Action {
   message?: string;
   run<T>(prefix: string, call: () => Promise<ActionResult<T>>, onOk: (value: T) => void): void;
 }
+
+/** PRC-7: the page's API refuses with a code. This one is a race with the end of the run, so no view hides the button in time. */
+const refusalText = (message: string): string => (message === 'process_ended' ? RUN_ENDED_TEXT : message);
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -43,7 +47,7 @@ export function useAction(): Action {
           if (r.ok) {
             done();
             onOk(r.value);
-          } else done(r.message);
+          } else done(refusalText(r.message));
         },
         (e: unknown) => {
           done(errorText(e));
