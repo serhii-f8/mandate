@@ -11,6 +11,34 @@ const NOW = new Date('2026-01-01T00:00:00.000Z');
 const LATER = new Date('2026-01-02T00:00:00.000Z');
 const HASH = 'h';
 
+/**
+ * The repository, holding every `approvals()` answer until `callers` of them have read. So each
+ * racer decides on the same rows; without this, one that reads after the other committed finds no
+ * step left and never reaches `recordDecision`.
+ */
+function readingTogether(repository: ChangeSetRepository, callers: number): ChangeSetRepository {
+  let arrived = 0;
+  let release: () => void = () => undefined;
+  const all = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return new Proxy(repository, {
+    get(target, key) {
+      if (key === 'approvals') {
+        return async (...args: Parameters<ChangeSetRepository['approvals']>) => {
+          const rows = await target.approvals(...args);
+          arrived += 1;
+          if (arrived === callers) release();
+          await all;
+          return rows;
+        };
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
+}
+
 /** Behavior every ChangeSetRepository implementation must have for approvals (APR-1, APR-3, APR-4, SEC-9, POL-6). */
 export function describeApprovalRepositoryContract(label: string, setup: () => Promise<ChangeSetRepositoryHarness>): void {
   describe(`${label} APR-1 APR-3 SEC-9 approval repository`, () => {
@@ -237,9 +265,10 @@ export function describeApprovalRepositoryContract(label: string, setup: () => P
     it('APR-3 concurrent recordDecision for the same step: exactly one ok', async () =>
       withRepo(async (c) => {
         const submitted = await submitChangeSet(c.repository, await prepared(c), { at: NOW });
+        const racing = readingTogether(c.repository, 2);
         const results = await Promise.allSettled([
-          recordApproval(c.repository, submitted, { approver: 'bob' }),
-          recordApproval(c.repository, submitted, { approver: 'carol' }),
+          recordApproval(racing, submitted, { approver: 'bob' }),
+          recordApproval(racing, submitted, { approver: 'carol' }),
         ]);
         expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
         const lost = results.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : []));
