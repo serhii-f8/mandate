@@ -111,7 +111,7 @@ describe('MCP-14 the server card', () => {
       operations: policy.operations.map((o) => o.id),
       roles: policy.roles.map((r) => r.id),
       connections: connections.map((c) => c.id),
-      hosts: [...connectionSettings.values()].flatMap((c) => (c.kind === 'openapi' ? [new URL(c.baseUrl).host] : [])),
+      hosts: [...connectionSettings.values()].flatMap((c) => [c.baseUrl, ...(c.auth !== undefined && 'tokenUrl' in c.auth ? [c.auth.tokenUrl] : [])]).map((address) => new URL(address).host),
       issuer: [issuer.issuer, new URL(issuer.issuer).host],
     };
     const body = await (await card(documented)).text();

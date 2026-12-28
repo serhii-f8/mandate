@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import type { Tool } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfigurationDirectory, packageIntegrity, type LoadedConfiguration } from '@mandate/config';
+import { usesActivity } from '@mandate/core';
 import { startTestIssuer, type StartedPostgres, type TestIssuer } from '@mandate/testing';
 import { configurationLoadOptions } from '@mandate/upstream';
 import { connectClient, startApi, startDatabase, testAdapters, tokenFor, type RunningApi } from './helpers.js';
@@ -143,5 +144,7 @@ describe('MCP-12 MCP-13 the tool list of an installation with every shipped pres
     // No configured operation is left out of the check above for want of a grant.
     const { configuration } = await load();
     expect(configuration.policy.operations.filter((op) => configuration.bindings.get(op.id)?.kind !== 'mcp').map((op) => op.toolName)).toEqual(OPERATIONS);
+    expect([...configuration.processes.keys()]).toEqual(PROCESSES);
+    expect([...configuration.reports.values()].filter((report) => !usesActivity(report)).map((report) => report.id)).toEqual(REPORTS);
   });
 });

@@ -26,7 +26,7 @@ export interface PageContext {
 
 export type PageRequest = Request & { page?: PageContext };
 
-/** No session needed: health, well-known documents, `/auth/*`, static files, and MCP (its own bearer gate). */
+/** No session needed: health, well-known documents, the server card, `/auth/*`, static files, and MCP (its own bearer gate). */
 export const Public = (): ClassDecorator & MethodDecorator => SetMetadata(PUBLIC_KEY, true);
 
 /** A trusted-page route: needs a page session; options add CSRF and freshness checks. */
