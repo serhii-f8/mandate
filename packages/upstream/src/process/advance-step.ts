@@ -27,6 +27,7 @@ import {
   type ChangeSetRecord,
   type ChangeSetRepository,
   type OperationDefinition,
+  type PolicyDecision,
   type ProcessRun,
   type ProcessRunRepository,
   type ProcessStep,
@@ -44,7 +45,7 @@ import {
   type UpstreamReader,
   type WorkflowStarter,
 } from '@mandate/core';
-import { authorizeOperationCall } from '../call/authorize.js';
+import { authorizeOperationCall, type CallAuthorization } from '../call/authorize.js';
 import { recordDecision } from '../call/decision.js';
 import { openChangeSet } from '../call/open-changeset.js';
 import { sendForApproval } from '../call/send-for-approval.js';
@@ -93,6 +94,63 @@ function callerOf(run: ProcessRun): Caller {
   return { subject, groups, ...(clientId === undefined ? {} : { clientId }) };
 }
 
+function runEvent(newId: () => string, run: ProcessRun, action: 'process.step' | 'process.ended', details: Details, changesetId?: string): AuditEventInput {
+  return processAuditEvent({
+    id: newId(),
+    action,
+    actor: run.starter.subject,
+    ...(run.starter.clientId === undefined ? {} : { clientId: run.starter.clientId }),
+    runId: run.id,
+    processId: run.processId,
+    correlationId: run.correlationId,
+    ...(changesetId === undefined ? {} : { changesetId }),
+    details,
+  });
+}
+
+export interface StopRunDeps {
+  readonly runs: Pick<ProcessRunRepository, 'end'>;
+  /** NTF-1: who is told is decided under the configuration that is current now. */
+  readonly configuration: () => LoadedConfiguration;
+  readonly newId: () => string;
+}
+
+/**
+ * Stops the run at a step: the step and the run change in one transaction (PRC-7), and its
+ * notification targets are told (NTF-1). `code` is a fixed code or a requirement's code, never a
+ * value. False when another attempt or a cancel was first; nothing is written then.
+ */
+export async function stopRun(deps: StopRunDeps, run: ProcessRun, row: RunStep, stopCode: StopCode, code: string, changesetId?: string): Promise<boolean> {
+  const notify = runResultTargets(deps.configuration(), run);
+  return deps.runs.end(
+    run.id,
+    'stopped',
+    stopCode,
+    runEvent(deps.newId, run, 'process.ended', { status: 'stopped', stop_code: stopCode, step: row.stepId, code, notified: notify.length }, changesetId),
+    { stepId: row.stepId, from: [row.status], change: { status: 'stopped', code } },
+    notify,
+  );
+}
+
+/** PRC-4: authorizes a call of a run as its starter, by the path of a tool call, with the run's correlation ID. */
+export function authorizeAsStarter(
+  deps: Pick<StepAdvancerDeps, 'audit' | 'rateCounter' | 'newId' | 'now'>,
+  run: ProcessRun,
+  configuration: LoadedConfiguration,
+  operation: OperationDefinition,
+  rawArgs: unknown,
+): Promise<CallAuthorization> {
+  return authorizeOperationCall(
+    { audit: deps.audit, rateCounter: deps.rateCounter, newId: deps.newId, wallClock: deps.now },
+    { caller: callerOf(run), correlationId: run.correlationId, snapshot: snapshotOf(configuration), operation, tool: operation.toolName, rawArgs },
+  );
+}
+
+/** POL-4: a refusal the next minute window may lift; a run is not stopped by its own pace. */
+export function isRateLimited(decision: PolicyDecision): boolean {
+  return decision.reason === 'limit_exceeded' && decision.detail === 'calls_per_minute';
+}
+
 function pick(item: Readonly<Record<string, unknown>>, fields: ReadonlySet<string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const field of fields) if (Object.hasOwn(item, field)) out[field] = item[field];
@@ -137,7 +195,7 @@ export async function readStep(
 }
 
 /** Whether a step after `stepId` takes its items or their count: only then must the read be the whole list. */
-function takesList(steps: readonly ProcessStep[], stepId: string): boolean {
+export function takesList(steps: readonly ProcessStep[], stepId: string): boolean {
   return steps.some((s) => stepReferences(s).some((ref) => 'from' in ref && ref.from === stepId && ('items' in ref || 'count' in ref)));
 }
 
@@ -156,18 +214,7 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
   const wait: StepAdvance = { kind: 'wait', lookMs: deps.tuning?.lookMs ?? PROCESS_LOOK_MS };
   const retryLater: StepAdvance = { kind: 'retry_later', afterMs: deps.tuning?.rateRetryMs ?? PROCESS_RATE_RETRY_MS };
 
-  const event = (run: ProcessRun, action: 'process.step' | 'process.ended', details: Details, changesetId?: string): AuditEventInput =>
-    processAuditEvent({
-      id: deps.newId(),
-      action,
-      actor: run.starter.subject,
-      ...(run.starter.clientId === undefined ? {} : { clientId: run.starter.clientId }),
-      runId: run.id,
-      processId: run.processId,
-      correlationId: run.correlationId,
-      ...(changesetId === undefined ? {} : { changesetId }),
-      details,
-    });
+  const event = (run: ProcessRun, action: 'process.step' | 'process.ended', details: Details, changesetId?: string): AuditEventInput => runEvent(deps.newId, run, action, details, changesetId);
 
   /** The run as it ended, when another attempt or a cancel was first. */
   const asEnded = async (runId: string): Promise<StepAdvance> => {
@@ -188,19 +235,9 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     return ended ? { kind: 'ended', status, ...(stopCode === undefined ? {} : { stopCode }) } : asEnded(run.id);
   };
 
-  /** Stops the run at a step: the step and the run change in one transaction (PRC-7). `code` is a fixed code or a requirement's code, never a value. */
-  const stop = async (run: ProcessRun, row: RunStep, stopCode: StopCode, code: string, changesetId?: string): Promise<StepAdvance> => {
-    const notify = targetsOf(run);
-    const ended = await runs.end(
-      run.id,
-      'stopped',
-      stopCode,
-      event(run, 'process.ended', { status: 'stopped', stop_code: stopCode, step: row.stepId, code, notified: notify.length }, changesetId),
-      { stepId: row.stepId, from: [row.status], change: { status: 'stopped', code } },
-      notify,
-    );
-    return ended ? { kind: 'ended', status: 'stopped', stopCode } : asEnded(run.id);
-  };
+  /** Stops the run at a step (`stopRun`). */
+  const stop = async (run: ProcessRun, row: RunStep, stopCode: StopCode, code: string, changesetId?: string): Promise<StepAdvance> =>
+    (await stopRun(deps, run, row, stopCode, code, changesetId)) ? { kind: 'ended', status: 'stopped', stopCode } : asEnded(run.id);
 
   /** Records a step change; when another attempt was first, the workflow looks again. */
   const record = async (run: ProcessRun, row: RunStep, from: StepStatus, change: RunStepChange, details: Details, changesetId?: string): Promise<boolean> => {
@@ -291,16 +328,12 @@ export function createStepAdvancer(deps: StepAdvancerDeps): StepAdvancer {
     operation: OperationDefinition,
     rawArgs: unknown,
   ): Promise<{ readonly args: Readonly<Record<string, unknown>> } | StepAdvance> => {
-    const authorization = await authorizeOperationCall(
-      { audit: deps.audit, rateCounter: deps.rateCounter, newId: deps.newId, wallClock: deps.now },
-      { caller: callerOf(run), correlationId: run.correlationId, snapshot: snapshotOf(configuration), operation, tool: operation.toolName, rawArgs },
-    );
+    const authorization = await authorizeAsStarter(deps, run, configuration, operation, rawArgs);
     switch (authorization.kind) {
       case 'invalid_arguments':
         return stop(run, row, 'invalid_arguments', 'invalid_arguments');
       case 'denied':
-        // POL-4: the next minute window may allow it; a run is not stopped by its own pace.
-        if (authorization.decision.reason === 'limit_exceeded' && authorization.decision.detail === 'calls_per_minute') return retryLater;
+        if (isRateLimited(authorization.decision)) return retryLater;
         return stop(run, row, 'policy_denied', authorization.decision.reason ?? 'denied');
       case 'rate_limit_unavailable':
       case 'audit_unavailable':
