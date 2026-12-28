@@ -10,22 +10,31 @@ import {
   notificationAuditEvent,
   renderNotification,
   renderRunNotification,
+  renderTriggerNotice,
+  TRIGGER_NOTICE_KIND,
+  triggerNoticeAuditEvent,
+  type AuditEventInput,
   type ChangeSetNotificationRow,
   type ChangeSetRecord,
   type ChangeSetRepository,
+  type NotificationDeliveries,
   type NotificationError,
   type NotificationOutbox,
   type NotificationRow,
+  type NotificationRowBase,
   type ProcessRunRepository,
   type RenderedNotification,
   type RenderInput,
   type RunNotificationRow,
+  type TriggerNoticeRow,
 } from '@mandate/core';
 import type { Logger } from 'pino';
 import type { EmailSender, SendOutcome, WebhookSender, WebhookTarget } from './senders.js';
 
 export interface DispatcherDeps {
   readonly outbox: NotificationOutbox;
+  /** NTF-1: the notices about firings that became no run; claimed beside `outbox` in every pass. */
+  readonly notices: NotificationDeliveries<TriggerNoticeRow>;
   readonly repository: Pick<ChangeSetRepository, 'get' | 'approvals'>;
   /** NTF-1: the run a row of an ended run names, and the run a change-set is a step of. */
   readonly runs: Pick<ProcessRunRepository, 'get' | 'steps'>;
@@ -50,7 +59,7 @@ export interface PassResult {
 }
 
 export interface NotificationDispatcher {
-  /** One claim and its concurrent sends; never throws (store errors are logged with a fixed message). */
+  /** One claim of each outbox and the concurrent sends; never throws (store errors are logged with a fixed message). */
   runOnce(): Promise<PassResult>;
   /** Loops runOnce every intervalMs until stop() resolves after the running pass. */
   start(): { stop(): Promise<void> };
@@ -73,6 +82,25 @@ type RowOutcome = 'sent' | 'retried' | 'failed' | 'lease_lost';
 
 const fail = (error: NotificationError): SendOutcome => ({ ok: false, error });
 
+/** What a row says, and the correlation ID of what it is about. */
+interface Told {
+  readonly rendered: RenderedNotification;
+  readonly correlationId: string;
+}
+
+/** An outbox and what its rows are about; delivery, retries and marks are the same for all. */
+interface Source<Row extends NotificationRowBase> {
+  readonly outbox: NotificationDeliveries<Row>;
+  /** Logged when the claim fails; nothing of the store's own message is (SEC-3). */
+  readonly claimFailed: string;
+  kindOf(row: Row): string;
+  /** Undefined when what the row is about cannot be read. */
+  tell(row: Row, configuration: LoadedConfiguration): Promise<Told | undefined>;
+  /** The correlation ID of the audit event when delivery did not come to know it. */
+  correlationOf(row: Row): Promise<string>;
+  auditEvent(input: { id: string; row: Row; outcome: 'sent' | 'failed'; error?: NotificationError; correlationId: string }): AuditEventInput;
+}
+
 /**
  * NTF-3 delivery beside the Temporal worker: claims due outbox rows under a lease, sends all rows
  * of a claim concurrently (so a claim never outlives its lease, NFR-4), and records the outcome
@@ -81,12 +109,6 @@ const fail = (error: NotificationError): SendOutcome => ({ ok: false, error });
  */
 export function createNotificationDispatcher(deps: DispatcherDeps): NotificationDispatcher {
   const intervalMs = deps.intervalMs ?? NOTIFICATION_DISPATCH_INTERVAL_MS;
-
-  /** What a row says, and the correlation ID of what it is about; undefined when that cannot be read. */
-  interface Told {
-    readonly rendered: RenderedNotification;
-    readonly correlationId: string;
-  }
 
   /** NTF-1: that a run ended. The title is the one the run was started with; nothing of its input is read. */
   async function ofRun(row: RunNotificationRow): Promise<Told | undefined> {
@@ -123,13 +145,44 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
     return { rendered, correlationId: changeset.correlationId };
   }
 
+  /** The change-sets and the runs. */
+  const notifications: Source<NotificationRow> = {
+    outbox: deps.outbox,
+    claimFailed: 'notification claim failed',
+    kindOf: (row) => row.kind,
+    tell: (row, configuration) => (isRunNotification(row) ? ofRun(row) : ofChangeSet(row, configuration)),
+    correlationOf: async (row) => {
+      const stored = isRunNotification(row) ? await deps.runs.get(row.processRunId) : await deps.repository.get(row.changesetId);
+      // The outbox references the change-set or the run, so it exists; the row ID keeps the event traceable otherwise.
+      return stored?.correlationId ?? row.id;
+    },
+    auditEvent: notificationAuditEvent,
+  };
+
+  /**
+   * NTF-1, TRG-2: the firings that became no run. Many firings stand behind one notice, so its
+   * events carry a correlation ID of their own. A process a reload removed is named by its ID.
+   */
+  const notices: Source<TriggerNoticeRow> = {
+    outbox: deps.notices,
+    claimFailed: 'trigger notification claim failed',
+    kindOf: () => TRIGGER_NOTICE_KIND,
+    tell: (row, configuration) =>
+      Promise.resolve({
+        rendered: renderTriggerNotice(row, { processTitle: configuration.processes.get(row.processId)?.title ?? row.processId, publicUrl: deps.publicUrl }),
+        correlationId: deps.newId(),
+      }),
+    correlationOf: () => Promise.resolve(deps.newId()),
+    auditEvent: triggerNoticeAuditEvent,
+  };
+
   /** Renders and sends one row; any throw (store, render, sender) is `internal`. */
-  async function deliver(row: NotificationRow): Promise<{ outcome: SendOutcome; correlationId?: string }> {
+  async function deliver<Row extends NotificationRowBase>(source: Source<Row>, row: Row): Promise<{ outcome: SendOutcome; correlationId?: string }> {
     try {
       const configuration = deps.configuration();
       const target = configuration.notifications.find((n) => n.id === row.target);
       if (target === undefined) return { outcome: fail('target_unknown') };
-      const told = isRunNotification(row) ? await ofRun(row) : await ofChangeSet(row, configuration);
+      const told = await source.tell(row, configuration);
       if (told === undefined) return { outcome: fail('internal') };
       const { rendered, correlationId } = told;
       if (target.kind === 'email') {
@@ -143,47 +196,39 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
     }
   }
 
-  /** The correlation ID of the audit event: that of the change-set or the run, or a fresh read when delivery did not load it. */
-  async function correlationOf(row: NotificationRow, known: string | undefined): Promise<string> {
-    if (known !== undefined) return known;
-    const stored = isRunNotification(row) ? await deps.runs.get(row.processRunId) : await deps.repository.get(row.changesetId);
-    // The outbox references the change-set or the run, so it exists; the row ID keeps the event traceable otherwise.
-    return stored?.correlationId ?? row.id;
-  }
-
-  async function record(row: NotificationRow, delivered: { outcome: SendOutcome; correlationId?: string }): Promise<RowOutcome> {
+  async function record<Row extends NotificationRowBase>(source: Source<Row>, row: Row, delivered: { outcome: SendOutcome; correlationId?: string }): Promise<RowOutcome> {
     const attempt = row.attempts;
     const { outcome } = delivered;
     if (outcome.ok) {
-      const audit = notificationAuditEvent({
+      const audit = source.auditEvent({
         id: deps.newId(),
         row,
         outcome: 'sent',
-        correlationId: await correlationOf(row, delivered.correlationId),
+        correlationId: delivered.correlationId ?? (await source.correlationOf(row)),
       });
-      return (await deps.outbox.markSent({ id: row.id, attempt, now: deps.now(), audit })) ? 'sent' : 'lease_lost';
+      return (await source.outbox.markSent({ id: row.id, attempt, now: deps.now(), audit })) ? 'sent' : 'lease_lost';
     }
     const next = afterFailure(attempt);
     if (next.kind === 'retry') {
       const nextAttemptAt = new Date(deps.now().getTime() + next.delayMs);
-      return (await deps.outbox.markRetry({ id: row.id, attempt, error: outcome.error, nextAttemptAt })) ? 'retried' : 'lease_lost';
+      return (await source.outbox.markRetry({ id: row.id, attempt, error: outcome.error, nextAttemptAt })) ? 'retried' : 'lease_lost';
     }
-    const audit = notificationAuditEvent({
+    const audit = source.auditEvent({
       id: deps.newId(),
       row,
       outcome: 'failed',
       error: outcome.error,
-      correlationId: await correlationOf(row, delivered.correlationId),
+      correlationId: delivered.correlationId ?? (await source.correlationOf(row)),
     });
-    return (await deps.outbox.markFailed({ id: row.id, attempt, error: outcome.error, audit })) ? 'failed' : 'lease_lost';
+    return (await source.outbox.markFailed({ id: row.id, attempt, error: outcome.error, audit })) ? 'failed' : 'lease_lost';
   }
 
-  async function handle(row: NotificationRow): Promise<RowOutcome | undefined> {
-    const delivered = await deliver(row);
+  async function handle<Row extends NotificationRowBase>(source: Source<Row>, row: Row): Promise<RowOutcome | undefined> {
+    const delivered = await deliver(source, row);
     const error = delivered.outcome.ok ? undefined : delivered.outcome.error;
     let outcome: RowOutcome;
     try {
-      outcome = await record(row, delivered);
+      outcome = await record(source, row, delivered);
     } catch {
       // The lease runs out and the row is claimed again; the store's message can name the database.
       deps.logger.error({ notification: row.id }, 'notification mark failed');
@@ -192,7 +237,7 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
     deps.logger.info(
       {
         notification: row.id,
-        kind: row.kind,
+        kind: source.kindOf(row),
         target: row.target,
         attempts: row.attempts,
         outcome,
@@ -203,18 +248,24 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
     return outcome;
   }
 
-  async function runOnce(): Promise<PassResult> {
-    let rows: readonly NotificationRow[];
+  /** One claim and its sends. A claim that fails is logged and yields nothing. */
+  async function passOf<Row extends NotificationRowBase>(source: Source<Row>): Promise<readonly (RowOutcome | undefined)[]> {
+    let rows: readonly Row[];
     try {
-      rows = await deps.outbox.claim({ now: deps.now(), limit: NOTIFICATION_CLAIM_LIMIT, leaseMs: NOTIFICATION_LEASE_MS });
+      rows = await source.outbox.claim({ now: deps.now(), limit: NOTIFICATION_CLAIM_LIMIT, leaseMs: NOTIFICATION_LEASE_MS });
     } catch {
-      deps.logger.error({}, 'notification claim failed');
-      return { claimed: 0, sent: 0, retried: 0, failed: 0 };
+      deps.logger.error({}, source.claimFailed);
+      return [];
     }
     // All rows at once: 20 sequential sends of up to 10 s each would outlive the 120 s lease (NFR-4).
-    const outcomes = await Promise.all(rows.map(handle));
+    return Promise.all(rows.map((row) => handle(source, row)));
+  }
+
+  async function runOnce(): Promise<PassResult> {
+    // Side by side: a claim that fails or is slow holds up nothing of the other outbox.
+    const outcomes = (await Promise.all([passOf(notifications), passOf(notices)])).flat();
     const count = (o: RowOutcome): number => outcomes.filter((x) => x === o).length;
-    return { claimed: rows.length, sent: count('sent'), retried: count('retried'), failed: count('failed') };
+    return { claimed: outcomes.length, sent: count('sent'), retried: count('retried'), failed: count('failed') };
   }
 
   function start(): { stop(): Promise<void> } {

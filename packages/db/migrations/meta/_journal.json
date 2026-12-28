@@ -176,6 +176,13 @@
       "when": 1798404161244,
       "tag": "0024_activity_by_time",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798466673283,
+      "tag": "0025_trigger_notification",
+      "breakpoints": true
     }
   ]
 }

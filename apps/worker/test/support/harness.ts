@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { LoadedConfiguration } from '@mandate/config';
 import type { ChangeWriter, ExecutionGuard, RateCounter, UpstreamReader } from '@mandate/core';
-import { DrizzleAuditLog, PostgresChangeSetRepository, PostgresProcessRunRepository, PostgresRateCounter, type Database } from '@mandate/db';
+import { DrizzleAuditLog, PostgresChangeSetRepository, PostgresProcessRunRepository, PostgresRateCounter, PostgresTriggerNotificationOutbox, type Database } from '@mandate/db';
 import {
   clientDataConverter,
   parseTemporalKeys,
@@ -296,7 +296,7 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     tuning: { lookMs: 60_000, rateRetryMs: 1_000, ...opts.processTuning },
   });
   // TRG-3: a trigger firing, wired as the runtime wires it.
-  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now });
+  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now, notices: new PostgresTriggerNotificationOutbox(infra.database.db) });
   const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process, ...trigger };
   const worker = await createWorker({
     connection: opts.connection ?? infra.env.nativeConnection,

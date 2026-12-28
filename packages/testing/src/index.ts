@@ -13,6 +13,8 @@ export { InMemoryProcessRunRepository } from './in-memory-process-run-repository
 export { CONTRACT_DEFINITION, contractRun, describeProcessRunRepositoryContract, runEvent, type ProcessRunRepositoryHarness } from './process-run-repository-contract.js';
 export { InMemoryNotificationOutbox } from './in-memory-notification-outbox.js';
 export { describeNotificationOutboxContract, type NotificationOutboxHarness } from './notification-outbox-contract.js';
+export { InMemoryTriggerNotificationOutbox } from './in-memory-trigger-notification-outbox.js';
+export { describeTriggerNotificationOutboxContract, type TriggerNotificationOutboxHarness } from './trigger-notification-outbox-contract.js';
 export { InMemoryTaskRepository } from './in-memory-task-repository.js';
 export { describeTaskRepositoryContract, type TaskRepositoryHarness } from './task-repository-contract.js';
 export { InMemoryFileStore } from './in-memory-file-store.js';

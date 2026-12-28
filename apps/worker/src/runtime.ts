@@ -28,6 +28,7 @@ import {
   PostgresNotificationOutbox,
   PostgresProcessRunRepository,
   PostgresRateCounter,
+  PostgresTriggerNotificationOutbox,
   runAuditRetention,
   sealAuditChain,
   type Database,
@@ -104,6 +105,8 @@ interface RuntimeStores {
   readonly rateCounter: PostgresRateCounter;
   readonly processLinks: TemporalProcessLinks;
   readonly changesetStarter: TemporalWorkflowStarter;
+  /** NTF-1: the outbox of the firings that became no run. */
+  readonly notices: PostgresTriggerNotificationOutbox;
 }
 
 /**
@@ -145,6 +148,11 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
     now: () => new Date(),
     onStartFailure: (runId, error) => {
       logger.warn({ runId, err: error instanceof Error ? error.name : 'unknown' }, 'process workflow start failed');
+    },
+    // NTF-1: who is told that a firing became no run. A queue that fails is logged; the firing goes on (NTF-3).
+    notices: stores.notices,
+    onNoticeFailure: (triggerId, error) => {
+      logger.warn({ triggerId, err: error instanceof Error ? error.name : 'unknown' }, 'trigger notification not queued');
     },
   });
   const changesets = createActivities({
@@ -347,6 +355,7 @@ export async function startWorkerRuntime(
     });
     const runs = new PostgresProcessRunRepository(database.db);
     const processLinks = new TemporalProcessLinks({ client: temporalClient, taskQueue: env.taskQueue });
+    const notices = new PostgresTriggerNotificationOutbox(database.db);
     // The two batch activities record mandate_batch_duration_seconds (NFR-12).
     const activities = timeBatchActivities(activitiesFor({
       configuration,
@@ -362,9 +371,11 @@ export async function startWorkerRuntime(
       rateCounter,
       processLinks,
       changesetStarter: new TemporalWorkflowStarter({ client: temporalClient, taskQueue: env.taskQueue }),
+      notices,
     }), meter);
     const dispatcher = createNotificationDispatcher({
       outbox: new PostgresNotificationOutbox(database.db),
+      notices,
       repository,
       runs,
       configuration: () => configuration.current,

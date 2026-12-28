@@ -2,8 +2,8 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import type { LoadedConfiguration, NotificationConfig } from '@mandate/config';
-import { isRunNotification, renderNotification, type ChangeSetRecord, type NewNotification, type NotificationOutbox, type NotificationRow, type ProcessRun } from '@mandate/core';
-import { contractRun, InMemoryChangeSetRepository, InMemoryProcessRunRepository, recordApproval, runEvent, submitChangeSet } from '@mandate/testing';
+import { isRunNotification, renderNotification, type ChangeSetRecord, type NewNotification, type NotificationOutbox, type NotificationRow, type ProcessRun, type TriggerNoticeReason } from '@mandate/core';
+import { contractRun, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryTriggerNotificationOutbox, recordApproval, runEvent, submitChangeSet } from '@mandate/testing';
 import type { Logger } from 'pino';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrepared } from '../../test/support/changesets.js';
@@ -54,6 +54,7 @@ class RecordingWebhook implements WebhookSender {
 let base: LoadedConfiguration;
 let repository: InMemoryChangeSetRepository;
 let runs: InMemoryProcessRunRepository;
+let notices: InMemoryTriggerNotificationOutbox;
 let email: RecordingEmail;
 let webhook: RecordingWebhook;
 let lines: LogLine[];
@@ -81,6 +82,7 @@ function recordingLogger(): Pick<Logger, 'info' | 'warn' | 'error'> {
 function deps(overrides: Partial<DispatcherDeps> = {}): DispatcherDeps {
   return {
     outbox: repository.outbox,
+    notices,
     repository,
     runs,
     configuration: () => configuration,
@@ -137,6 +139,7 @@ beforeEach(() => {
   repository = new InMemoryChangeSetRepository();
   // One outbox for both, as the one table.
   runs = new InMemoryProcessRunRepository(repository.audit, { outbox: repository.outbox, now: () => clock });
+  notices = new InMemoryTriggerNotificationOutbox(repository.audit);
   email = new RecordingEmail();
   webhook = new RecordingWebhook();
   lines = [];
@@ -452,5 +455,108 @@ describe('NTF-2 the dispatcher says which step of which process a change-set is'
     await dispatcher({ repository: asStep, runs: { get: () => Promise.resolve(undefined), steps: () => Promise.resolve([]) } }).runOnce();
     expect(email.calls).toHaveLength(1);
     expect(email.calls[0]?.text).not.toContain('step 2 of 2');
+  });
+});
+
+describe('NTF-1 TRG-2 the dispatcher tells that a scheduled start did not happen', () => {
+  const TITLE = 'Close a release';
+
+  /** The process of the run contract, so that its title can be read; `configuration` is what the dispatcher sees. */
+  function withProcess(): void {
+    const { definition } = contractRun();
+    configuration = { ...configuration, processes: new Map([['release.close', { ...definition, title: TITLE }]]) };
+  }
+
+  const queue = (targets: readonly string[], reason: TriggerNoticeReason = 'previous_run_running'): Promise<number> =>
+    notices.queue({ triggerId: 'nightly', processId: 'release.close', reason, now: clock, targets, newId: randomUUID });
+
+  it('NTF-1 NTF-2 a notice is sent by e-mail and by webhook, and each audit row is about the trigger with a correlation ID of its own', async () => {
+    withProcess();
+    await queue(['ops-mail', 'team-chat']);
+    await expect(dispatcher().runOnce()).resolves.toEqual({ claimed: 2, sent: 2, retried: 0, failed: 0 });
+    const text = `Scheduled start of "${TITLE}" (nightly) did not happen: its previous run is still running (previous_run_running). ${PUBLIC_URL}/app/processes`;
+    expect(email.calls).toEqual([{ to: [RECIPIENT], subject: `${TITLE}: scheduled start did not happen (previous_run_running)`, text }]);
+    expect(webhook.calls.map((c) => c.text)).toEqual([text]);
+    expect(notices.all().map((row) => [row.state, row.attempts])).toEqual([['sent', 1], ['sent', 1]]);
+    const audit = repository.audit.events.filter((e) => e.action.startsWith('notification.'));
+    expect(audit).toHaveLength(2);
+    for (const event of audit) {
+      expect(event).toMatchObject({ action: 'notification.sent', actor: 'system', subject: 'nightly', outcome: 'ok', details: { kind: 'trigger_not_started', process: 'release.close', reason: 'previous_run_running', attempts: 1 } });
+      expect(event).not.toHaveProperty('changesetId');
+    }
+    expect(new Set(audit.map((e) => e.correlationId)).size).toBe(2);
+    expect(lines.map((l) => [l.level, l.msg])).toEqual([['info', 'notification attempt'], ['info', 'notification attempt']]);
+    expect(lines[0]?.obj).toMatchObject({ kind: 'trigger_not_started', attempts: 1, outcome: 'sent' });
+  });
+
+  it('NTF-3 a notice is retried on the schedule of every notification and fails after 8 attempts', async () => {
+    withProcess();
+    webhook.answer = () => Promise.resolve({ ok: false, error: 'http_status' });
+    await queue(['team-chat']);
+    const gaps: number[] = [];
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      const due = notices.all()[0]?.nextAttemptAt;
+      if (due === undefined) throw new Error('row missing');
+      clock = due;
+      await dispatcher().runOnce();
+      const row = notices.all()[0];
+      if (row?.state === 'pending') gaps.push(row.nextAttemptAt.getTime() - clock.getTime());
+    }
+    expect(gaps).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000]);
+    expect(notices.all()).toMatchObject([{ state: 'failed', attempts: 8, lastError: 'http_status' }]);
+    expect(repository.audit.events.filter((e) => e.action.startsWith('notification.'))).toMatchObject([{ action: 'notification.failed', subject: 'nightly', outcome: 'error', details: { target: 'team-chat', attempts: 8, error: 'http_status' } }]);
+  });
+
+  it('NTF-2 a process a reload removed is named by its ID, and a channel it removed fails target_unknown', async () => {
+    await queue(['team-chat', 'removed-channel'], 'policy_denied');
+    await expect(dispatcher().runOnce()).resolves.toEqual({ claimed: 2, sent: 1, retried: 1, failed: 0 });
+    expect(webhook.calls.map((c) => c.text)).toEqual([expect.stringContaining('Scheduled start of "release.close" (nightly) did not happen: its service account may not start the process (policy_denied).')]);
+    expect(notices.all().map((row) => [row.target, row.state, row.lastError])).toEqual([['team-chat', 'sent', undefined], ['removed-channel', 'pending', 'target_unknown']]);
+  });
+
+  it('NTF-3 a claim of notices that fails is logged with a fixed message and stops no other delivery', async () => {
+    const cs = await queued(['ops-mail']);
+    const failing = {
+      claim: () => Promise.reject(new Error('relation "trigger_notification" does not exist at db.internal')),
+      markSent: notices.markSent.bind(notices),
+      markRetry: notices.markRetry.bind(notices),
+      markFailed: notices.markFailed.bind(notices),
+    };
+    await expect(dispatcher({ notices: failing }).runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+    expect(only(cs.id).state).toBe('sent');
+    expect(lines.filter((l) => l.level === 'error')).toEqual([{ level: 'error', obj: {}, msg: 'trigger notification claim failed' }]);
+  });
+
+  it('NTF-3 a claim of notices that hangs does not hold up the other deliveries of the pass', async () => {
+    const cs = await queued(['ops-mail']);
+    let release: () => void = () => undefined; // replaced synchronously by the Promise executor
+    const hanging = {
+      claim: () =>
+        new Promise<never[]>((resolve) => {
+          release = () => {
+            resolve([]);
+          };
+        }),
+      markSent: notices.markSent.bind(notices),
+      markRetry: notices.markRetry.bind(notices),
+      markFailed: notices.markFailed.bind(notices),
+    };
+    const pass = dispatcher({ notices: hanging }).runOnce();
+    try {
+      await vi.waitFor(() => {
+        expect(only(cs.id).state).toBe('sent');
+      });
+    } finally {
+      release();
+    }
+    await expect(pass).resolves.toMatchObject({ claimed: 1, sent: 1 });
+  });
+
+  it('NTF-3 notices are delivered when the claim of the other outbox fails', async () => {
+    withProcess();
+    await queue(['team-chat']);
+    const failing = delegating(repository.outbox, { claim: () => Promise.reject(new Error('connection lost')) });
+    await expect(dispatcher({ outbox: failing }).runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+    expect(webhook.calls).toHaveLength(1);
   });
 });

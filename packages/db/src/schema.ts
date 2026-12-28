@@ -7,6 +7,7 @@ import {
   boolean,
   check,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -41,6 +42,7 @@ import type {
   PlanEntry,
   RollbackItemStatus,
   TaskKind,
+  TriggerNoticeReason,
   VerificationStatus,
 } from '@mandate/core';
 
@@ -564,6 +566,37 @@ export const notificationOutbox = pgTable(
       sql`(${t.kind} IN ('run_completed', 'run_stopped') AND ${t.processRunId} IS NOT NULL AND ${t.changesetId} IS NULL AND ${t.round} IS NULL AND ${t.step} IS NULL) OR (${t.kind} NOT IN ('run_completed', 'run_stopped') AND ${t.processRunId} IS NULL AND ${t.changesetId} IS NOT NULL AND ${t.round} IS NOT NULL AND ${t.step} IS NOT NULL)`,
     ),
     check('notification_outbox_state_check', sql`${t.state} IN ('pending', 'sent', 'failed')`),
+  ],
+);
+
+/**
+ * Notices that a scheduled firing became no run (NTF-1, TRG-2), added by migration
+ * `0025_trigger_notification`: an outbox of its own with the delivery columns of
+ * `notification_outbox`, whose claim has no filter by kind, so an earlier worker never meets a row
+ * it cannot render. One row per trigger, reason, UTC day and target. It holds no input (SEC-3).
+ */
+export const triggerNotification = pgTable(
+  'trigger_notification',
+  {
+    id: uuid('id').primaryKey(),
+    // Identifiers of the configuration; neither has a table to reference.
+    triggerId: text('trigger_id').notNull(),
+    processId: text('process_id').notNull(),
+    reason: text('reason').$type<TriggerNoticeReason>().notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    target: text('target').notNull(),
+    state: text('state').$type<NotificationState>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull(),
+    lastError: text('last_error').$type<NotificationError>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('trigger_notification_producer_key').on(t.triggerId, t.reason, t.day, t.target),
+    index('trigger_notification_due_idx').on(t.nextAttemptAt).where(sql`${t.state} = 'pending'`),
+    check('trigger_notification_reason_check', sql`${t.reason} IN ('previous_run_running', 'policy_denied', 'invalid_input')`),
+    check('trigger_notification_state_check', sql`${t.state} IN ('pending', 'sent', 'failed')`),
   ],
 );
 

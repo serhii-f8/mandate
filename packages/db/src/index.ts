@@ -22,6 +22,7 @@ export { AUDIT_RETENTION_LOCK_KEY, AUDIT_SEAL_LOCK_KEY, CONFIG_LOCK_KEY, FILE_ST
 export { CONFIG_CHANNEL, PostgresConfigRevisionStore, type PostgresConfigRevisionStoreOptions } from './config-revision-store.js';
 export { PostgresChangeSetRepository, type PostgresChangeSetRepositoryOptions } from './changeset-repository.js';
 export { insertNotifications, insertRunNotifications, PostgresNotificationOutbox } from './notification-outbox.js';
+export { PostgresTriggerNotificationOutbox } from './trigger-notification-outbox.js';
 export { PostgresCredentialVault } from './credential-vault.js';
 export { PostgresFileStore } from './file-store.js';
 export { PostgresProcessRunRepository, type PostgresProcessRunRepositoryOptions } from './process-run-repository.js';
@@ -44,6 +45,7 @@ export {
   notificationOutbox,
   rateBucket,
   stagedFile,
+  triggerNotification,
   webLogin,
   webSession,
 } from './schema.js';

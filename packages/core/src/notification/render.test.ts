@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalRecord } from '../approval/model.js';
 import type { ChangeSetRecord } from '../changeset/model.js';
-import { renderNotification, type RenderInput } from './render.js';
+import { renderNotification, renderTriggerNotice, type RenderInput } from './render.js';
 import { resultNotifications } from './targets.js';
 
 const changeset = {
@@ -105,5 +105,28 @@ describe('NTF-2 notification templates', () => {
     expect(() =>
       renderNotification({ ...base, changeset: { ...changeset, approvalPlan: undefined } as unknown as ChangeSetRecord, row: row('approval_requested') }),
     ).toThrow('notification cannot be rendered');
+  });
+});
+
+describe('NTF-2 the text that says a scheduled start did not happen', () => {
+  const PUBLIC = 'http://localhost:8400';
+  const notice = { triggerId: 'nightly', reason: 'previous_run_running' as const };
+
+  it.each([
+    ['previous_run_running', 'its previous run is still running (previous_run_running)'],
+    ['policy_denied', 'its service account may not start the process (policy_denied)'],
+    ['invalid_input', "the process does not accept the trigger's input (invalid_input)"],
+  ] as const)('NTF-2 TRG-2 %s: the process title, the trigger, the reason and the address of the processes page', (reason, sentence) => {
+    expect(renderTriggerNotice({ triggerId: 'nightly', reason }, { processTitle: 'Close a release', publicUrl: PUBLIC })).toEqual({
+      subject: `Close a release: scheduled start did not happen (${reason})`,
+      text: `Scheduled start of "Close a release" (nightly) did not happen: ${sentence}. ${PUBLIC}/app/processes`,
+    });
+  });
+
+  it('NTF-2 control characters in the process title become spaces', () => {
+    const r = renderTriggerNotice(notice, { processTitle: 'Close\r\nBcc: x@example.test', publicUrl: PUBLIC });
+    // eslint-disable-next-line no-control-regex -- the absence of control characters is what is tested
+    expect(`${r.subject}${r.text}`).not.toMatch(/[\u0000-\u001f]/);
+    expect(r.subject).toBe('Close  Bcc: x@example.test: scheduled start did not happen (previous_run_running)');
   });
 });

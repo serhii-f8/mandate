@@ -4,6 +4,7 @@ import type { ApprovalRecord } from '../approval/model.js';
 import type { ChangeSetRecord } from '../changeset/model.js';
 import type { ProcessRun, RunStep } from '../process/run.js';
 import type { ChangeSetNotificationRow } from './outbox.js';
+import type { TriggerNoticeReason, TriggerNoticeRow } from './trigger-notice.js';
 
 export interface RenderInput {
   readonly row: Pick<ChangeSetNotificationRow, 'kind' | 'round' | 'step'>;
@@ -66,6 +67,25 @@ export function renderRunNotification(input: { readonly run: Pick<ProcessRun, 'i
     case 'running':
       throw new Error(UNRENDERABLE);
   }
+}
+
+/** One fixed sentence per reason, with its code as the audit row of the firing names it. */
+const NOT_STARTED: Readonly<Record<TriggerNoticeReason, string>> = {
+  previous_run_running: 'its previous run is still running (previous_run_running)',
+  policy_denied: 'its service account may not start the process (policy_denied)',
+  invalid_input: "the process does not accept the trigger's input (invalid_input)",
+};
+
+/**
+ * NTF-2: that a scheduled start did not happen: the process title, the trigger, the reason and the
+ * address of the processes page. Never the input or a part of it (SEC-3).
+ */
+export function renderTriggerNotice(row: Pick<TriggerNoticeRow, 'triggerId' | 'reason'>, at: { readonly processTitle: string; readonly publicUrl: string }): RenderedNotification {
+  const title = clean(at.processTitle);
+  return {
+    subject: `${title}: scheduled start did not happen (${row.reason})`,
+    text: `Scheduled start of "${title}" (${clean(row.triggerId)}) did not happen: ${NOT_STARTED[row.reason]}. ${clean(at.publicUrl)}/app/processes`,
+  };
 }
 
 /** NTF-2: fixed templates; only identifiers, counts, names and the link are interpolated (SEC-3). */

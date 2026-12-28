@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
 import type { AuditEventInput } from '@mandate/core';
-import { InMemoryAuditLog, InMemoryProcessRunRepository } from '@mandate/testing';
+import { InMemoryAuditLog, InMemoryProcessRunRepository, InMemoryTriggerNotificationOutbox } from '@mandate/testing';
 import { fireTrigger } from './fire-trigger.js';
 
 const NOW = new Date('2026-12-27T02:00:00.000Z');
@@ -189,5 +189,103 @@ describe('TRG-3 a trigger firing', () => {
     t.audit.failNext = new Error('audit down');
     await expect(fireTrigger(t.deps, 'nightly')).rejects.toThrow();
     expect(t.started).toEqual([]);
+  });
+});
+
+describe('TRG-2 NTF-1 a firing that became no run tells the channels of the service account', () => {
+  /** A setup whose role has the channel `ops-mail`, with an outbox of notices and a clock. */
+  async function told(change: (configuration: LoadedConfiguration) => LoadedConfiguration = (c) => c) {
+    const t = await setup({ configuration: change(await config(yaml({ results: 'ops-mail' }))) });
+    const outbox = new InMemoryTriggerNotificationOutbox();
+    const failures: { triggerId: string; error: unknown }[] = [];
+    let now = NOW;
+    const deps = { ...t.deps, now: () => now, notices: outbox, onNoticeFailure: (triggerId: string, error: unknown) => failures.push({ triggerId, error }) };
+    return { ...t, deps, outbox, failures, at: (next: Date) => (now = next) };
+  }
+
+  /** The role still lists the process; the operation it calls is not granted any more. */
+  const withoutGrant = (c: LoadedConfiguration): LoadedConfiguration => ({ ...c, policy: { ...c.policy, roles: c.policy.roles.map((role) => ({ ...role, grants: [] })) } });
+
+  const withInput = (c: LoadedConfiguration): LoadedConfiguration => {
+    const nightly = c.triggers.get('nightly');
+    if (nightly === undefined) throw new Error('no trigger');
+    return { ...c, triggers: new Map([['nightly', { ...nightly, input: { milestone: 7, marker: MARKER } }]]) };
+  };
+
+  it('TRG-2 NTF-1 a skipped firing queues previous_run_running, and its audit row says how many channels are told', async () => {
+    const t = await told();
+    await fireTrigger(t.deps, 'nightly');
+    expect(t.outbox.all()).toEqual([]);
+    expect(t.rows('trigger.fired')[0]?.details).not.toHaveProperty('notified');
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
+    expect(t.outbox.all()).toMatchObject([{ triggerId: 'nightly', processId: 'release.check', reason: 'previous_run_running', day: '2026-12-27', target: 'ops-mail', state: 'pending', attempts: 0 }]);
+    expect(t.rows('trigger.skipped').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'previous_run_running', notified: 1 }]);
+  });
+
+  it('TRG-2 NTF-1 a firing refused policy_denied queues it while the role still lists the process', async () => {
+    const t = await told(withoutGrant);
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'policy_denied' });
+    expect(t.outbox.all()).toMatchObject([{ triggerId: 'nightly', reason: 'policy_denied', target: 'ops-mail' }]);
+    expect(t.rows('trigger.refused').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'policy_denied', notified: 1 }]);
+  });
+
+  it('TRG-2 NTF-1 SEC-3 a firing refused invalid_input queues it, without the input', async () => {
+    const t = await told(withInput);
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'invalid_input' });
+    expect(t.outbox.all()).toMatchObject([{ triggerId: 'nightly', reason: 'invalid_input', target: 'ops-mail' }]);
+    expect(t.rows('trigger.refused').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'invalid_input', notified: 1 }]);
+    expect(JSON.stringify([t.outbox.all(), t.audit.events])).not.toContain(MARKER);
+  });
+
+  it('TRG-2 NTF-1 a role that no longer lists the process queues nothing', async () => {
+    const t = await told((c) => ({ ...c, processGrants: new Map() }));
+    expect(await fireTrigger(t.deps, 'nightly')).toEqual({ kind: 'refused', reason: 'policy_denied' });
+    expect(t.outbox.all()).toEqual([]);
+    expect(t.rows('trigger.refused').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'policy_denied', notified: 0 }]);
+  });
+
+  it('TRG-2 NTF-1 unknown_trigger and executor_unavailable queue nothing here', async () => {
+    const t = await told();
+    await fireTrigger(t.deps, 'no-such-trigger');
+    await fireTrigger({ ...t.deps, links: { ...t.deps.links, startProcess: () => Promise.reject(new Error('temporal unreachable')) } }, 'nightly');
+    expect(t.rows('trigger.refused').map((e) => e.details.reason)).toEqual(['unknown_trigger', 'executor_unavailable']);
+    for (const row of t.rows('trigger.refused')) expect(row.details).not.toHaveProperty('notified');
+    expect(t.outbox.all()).toEqual([]);
+  });
+
+  it('NTF-3 TRG-2 a queue that throws leaves the outcome and the audit row as they are, and is reported', async () => {
+    const t = await told();
+    await fireTrigger(t.deps, 'nightly');
+    const failure = new Error('connection lost');
+    const failing = { ...t.deps, notices: { queue: () => Promise.reject(failure) } };
+    expect(await fireTrigger(failing, 'nightly')).toEqual({ kind: 'skipped', reason: 'previous_run_running' });
+    expect(t.rows('trigger.skipped').map((e) => e.details)).toEqual([{ process: 'release.check', reason: 'previous_run_running', notified: 1 }]);
+    expect(t.failures).toEqual([{ triggerId: 'nightly', error: failure }]);
+  });
+
+  it('AUD-1 TRG-2 the audit row of the firing is written first: without it nothing is queued', async () => {
+    const t = await told();
+    await fireTrigger(t.deps, 'nightly');
+    t.audit.failNext = new Error('audit down');
+    await expect(fireTrigger(t.deps, 'nightly')).rejects.toThrow('audit down');
+    expect(t.outbox.all()).toEqual([]);
+  });
+
+  it('TRG-2 NTF-1 a five-minute trigger behind a run that takes a day queues one row on the first skip and none on the next 287', async () => {
+    const t = await told();
+    const midnight = Date.parse('2026-12-28T00:00:00.000Z');
+    await fireTrigger(t.deps, 'nightly');
+    const counts: number[] = [];
+    for (let i = 0; i < 288; i += 1) {
+      t.at(new Date(midnight + i * 300_000));
+      await fireTrigger(t.deps, 'nightly');
+      counts.push(t.outbox.all().length);
+    }
+    expect(t.rows('trigger.skipped')).toHaveLength(288);
+    expect(counts).toEqual(Array.from({ length: 288 }, () => 1));
+    expect(t.outbox.all()).toMatchObject([{ day: '2026-12-28', createdAt: new Date(midnight) }]);
+    t.at(new Date(midnight + 288 * 300_000));
+    await fireTrigger(t.deps, 'nightly');
+    expect(t.outbox.all().map((row) => row.day)).toEqual(['2026-12-28', '2026-12-29']);
   });
 });

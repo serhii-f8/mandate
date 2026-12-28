@@ -5,19 +5,20 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { LoadedConfiguration, NotificationConfig } from '@mandate/config';
 import { DEFAULT_TUNING } from '@mandate/temporal';
-import { insertNotifications, PostgresChangeSetRepository, PostgresNotificationOutbox, PostgresProcessRunRepository } from '@mandate/db';
+import { DrizzleAuditLog, insertNotifications, PostgresChangeSetRepository, PostgresNotificationOutbox, PostgresProcessRunRepository, PostgresTriggerNotificationOutbox } from '@mandate/db';
 import { allowAllGuard, contractRun, runEvent, ScriptedWriter, startSmtpSink, type SmtpSink } from '@mandate/testing';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createActivities } from '../../src/activities/index.js';
+import { createActivities, createTriggerActivities } from '../../src/activities/index.js';
 import { createNotificationDispatcher, type DispatcherDeps } from '../../src/notifications/dispatcher.js';
 import { createSmtpSender } from '../../src/notifications/email.js';
 import { createWebhookSender } from '../../src/notifications/webhook.js';
 import { createPrepared } from '../support/changesets.js';
 import { testConfiguration } from '../support/configuration.js';
 import { MemoryVault } from '../support/magento.js';
+import { processConfiguration, TRIGGER_ID } from '../support/processes.js';
 import { auditEventsOf, startTestPostgres, type TestPostgres } from '../support/postgres.js';
 
 const PUBLIC_URL = 'http://mandate.example.test';
@@ -25,6 +26,7 @@ const PUBLIC_URL = 'http://mandate.example.test';
 let postgres: TestPostgres;
 let repository: PostgresChangeSetRepository;
 let outbox: PostgresNotificationOutbox;
+let notices: PostgresTriggerNotificationOutbox;
 let runs: PostgresProcessRunRepository;
 let base: LoadedConfiguration;
 
@@ -32,6 +34,7 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   repository = new PostgresChangeSetRepository(postgres.database.db);
   outbox = new PostgresNotificationOutbox(postgres.database.db);
+  notices = new PostgresTriggerNotificationOutbox(postgres.database.db);
   runs = new PostgresProcessRunRepository(postgres.database.db);
   base = await testConfiguration();
 });
@@ -47,6 +50,7 @@ function configured(notifications: readonly NotificationConfig[], results: reado
 function deps(configuration: LoadedConfiguration, clock: () => Date, senders: Pick<DispatcherDeps, 'email' | 'webhook'>): DispatcherDeps {
   return {
     outbox,
+    notices,
     repository,
     runs,
     configuration: () => configuration,
@@ -120,6 +124,64 @@ describe('NTF-3 notification delivery on PostgreSQL', () => {
       [run.id],
     );
     expect(audit.rows).toEqual([{ action: 'notification.sent', changeset_id: null, correlation_id: run.correlationId, details: { kind: 'run_stopped', target: 'team-chat', attempts: 2, run_id: run.id } }]);
+  });
+
+  it('NTF-1 TRG-2 a skipped firing reaches the webhook once; a second skipped firing of the same day does not, and one of the next day does', async () => {
+    const bodies: string[] = [];
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        bodies.push(Buffer.concat(chunks).toString('utf8'));
+        res.writeHead(200).end();
+      });
+    });
+    const s = server;
+    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+    const port = (s.address() as AddressInfo).port;
+    const vault = new MemoryVault();
+    await vault.put({ ref: 'chat-hook', scheme: 'webhook_url', secret: { url: `http://127.0.0.1:${String(port)}/hook` }, actor: 'test' });
+    const configuration: LoadedConfiguration = {
+      ...(await processConfiguration()),
+      notifications: [{ id: 'team-chat', kind: 'webhook', url_credential_ref: 'chat-hook', allowed_hosts: ['127.0.0.1'], allow_private_network: true }],
+      notify: new Map([['releaser', { approvalRequests: [], results: ['team-chat'] }]]),
+    };
+
+    // The trigger's previous run is still running for the whole test.
+    const run = { ...contractRun(), processId: 'release.close', trigger: TRIGGER_ID };
+    await runs.create(run, runEvent(run, 'process.started'));
+    let clock = new Date('2026-12-28T10:00:00.000Z');
+    const activities = createTriggerActivities({
+      runs,
+      audit: new DrizzleAuditLog(postgres.database.db),
+      configuration: () => configuration,
+      links: { startProcess: () => Promise.reject(new Error('no run starts in this test')) },
+      notices,
+      newId: randomUUID,
+      now: () => clock,
+    });
+    const dispatcher = createNotificationDispatcher(deps(configuration, () => clock, { webhook: createWebhookSender({ vault }) }));
+    const skipped = { outcome: 'skipped', reason: 'previous_run_running' };
+
+    await expect(activities.fireTrigger(TRIGGER_ID)).resolves.toEqual(skipped);
+    await expect(dispatcher.runOnce()).resolves.toEqual({ claimed: 1, sent: 1, retried: 0, failed: 0 });
+    clock = new Date('2026-12-28T10:05:00.000Z');
+    await expect(activities.fireTrigger(TRIGGER_ID)).resolves.toEqual(skipped);
+    await expect(dispatcher.runOnce()).resolves.toMatchObject({ claimed: 0 });
+    const text = `Scheduled start of "Close a release" (nightly) did not happen: its previous run is still running (previous_run_running). ${PUBLIC_URL}/app/processes`;
+    expect(bodies.map((body) => JSON.parse(body) as unknown)).toEqual([{ text }]);
+
+    clock = new Date('2026-12-29T00:00:00.000Z');
+    await activities.fireTrigger(TRIGGER_ID);
+    await expect(dispatcher.runOnce()).resolves.toMatchObject({ claimed: 1, sent: 1 });
+    expect(bodies).toHaveLength(2);
+
+    const audit = await postgres.database.pool.query<{ action: string; details: Record<string, unknown> }>("SELECT action, details FROM audit_event WHERE subject = $1 AND (action LIKE 'notification.%' OR action = 'trigger.skipped') ORDER BY seq", [TRIGGER_ID]);
+    expect(audit.rows.map((row) => row.action)).toEqual(['trigger.skipped', 'notification.sent', 'trigger.skipped', 'trigger.skipped', 'notification.sent']);
+    expect(audit.rows[1]?.details).toEqual({ kind: 'trigger_not_started', target: 'team-chat', attempts: 1, process: 'release.close', reason: 'previous_run_running', day: '2026-12-28' });
+    expect(JSON.stringify(audit.rows)).not.toContain('/hook');
+    // The notice says nothing about the run: it is as it was.
+    expect((await runs.get(run.id))?.status).toBe('running');
   });
 
   it('NTF-3 a failing webhook retries and ends failed while the change-set completes', async () => {

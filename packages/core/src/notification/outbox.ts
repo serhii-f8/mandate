@@ -19,7 +19,8 @@ export type NotificationError =
   | 'smtp_rejected'
   | 'internal';
 
-interface NotificationRowBase {
+/** The delivery fields of every notification row, whatever it is about. */
+export interface NotificationRowBase {
   readonly id: string;
   readonly target: string;
   readonly state: NotificationState;
@@ -51,15 +52,22 @@ export function isRunNotification(row: NotificationRow): row is RunNotificationR
   return row.kind === 'run_completed' || row.kind === 'run_stopped';
 }
 
-/** NTF-3 delivery port. Every mark is fenced by `attempt` (= `attempts` returned by the claim) and `state = 'pending'`; false when fenced. */
-export interface NotificationOutbox {
+/**
+ * The claim and the marks of an outbox (NTF-3). Every mark is fenced by `attempt` (= `attempts`
+ * returned by the claim) and `state = 'pending'`; false when fenced.
+ */
+export interface NotificationDeliveries<Row extends NotificationRowBase> {
   /** Due pending rows (`next_attempt_at <= now`), oldest due first, at most `limit`; each gets attempts + 1 and next_attempt_at = now + leaseMs. */
-  claim(req: { now: Date; limit: number; leaseMs: number }): Promise<readonly NotificationRow[]>;
+  claim(req: { now: Date; limit: number; leaseMs: number }): Promise<readonly Row[]>;
   /** state sent, sent_at = now, and `audit` in one transaction. */
   markSent(req: { id: string; attempt: number; now: Date; audit: AuditEventInput }): Promise<boolean>;
   markRetry(req: { id: string; attempt: number; error: NotificationError; nextAttemptAt: Date }): Promise<boolean>;
   /** state failed, last_error, and `audit` in one transaction. */
   markFailed(req: { id: string; attempt: number; error: NotificationError; audit: AuditEventInput }): Promise<boolean>;
+}
+
+/** NTF-3 delivery port of the notifications about change-sets and runs. */
+export interface NotificationOutbox extends NotificationDeliveries<NotificationRow> {
   /** The rows of a change-set, ordered by created_at, kind, step, target. */
   listFor(changesetId: string): Promise<readonly ChangeSetNotificationRow[]>;
   /** The rows of a process run, ordered by created_at, kind, target. */

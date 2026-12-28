@@ -4,10 +4,12 @@
  * One firing of a schedule trigger (TRG-3): under the active configuration, as the trigger's
  * service account, through the same start check and the same run start as a call of the process
  * tool (PRC-3, PRC-7). A firing while the trigger's previous run is still running is skipped.
- * Every firing leaves one `trigger.*` row; none carries the input (SEC-3).
+ * Every firing leaves one `trigger.*` row; none carries the input (SEC-3). A firing that was
+ * skipped, or refused by policy or for its input, also tells the channels of the service account,
+ * once per trigger, reason and UTC day (TRG-2, NTF-1).
  */
 import { processStartCheck, type LoadedConfiguration } from '@mandate/config';
-import { policyDecisionAuditEvent, rolesOf, runResultTargets, serviceSubject, TriggerRunExistsError, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository } from '@mandate/core';
+import { policyDecisionAuditEvent, rolesOf, runResultTargets, serviceSubject, TriggerRunExistsError, type AuditLog, type Caller, type PolicyDecision, type ProcessRunRepository, type TriggerNoticeReason, type TriggerNotificationOutbox } from '@mandate/core';
 import { startRun, type StartRunDeps } from './start-run.js';
 
 export type FireOutcome =
@@ -24,6 +26,10 @@ export interface FireTriggerDeps extends Omit<StartRunDeps, 'runs' | 'links'> {
   /** The current configuration (it changes on a reload). */
   readonly configuration: () => LoadedConfiguration;
   readonly audit: AuditLog;
+  /** NTF-1: where the notice of a firing that became no run is queued; absent, nobody is told. */
+  readonly notices?: Pick<TriggerNotificationOutbox, 'queue'>;
+  /** Called when a notice could not be queued; log the class only. */
+  readonly onNoticeFailure?: (triggerId: string, error: unknown) => void;
 }
 
 /** The shape of an ID of the configuration; anything else names no trigger and is not written down. */
@@ -35,7 +41,7 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
   const trigger = TRIGGER_ID.test(triggerId) ? configuration.triggers.get(triggerId) : undefined;
   const definition = trigger === undefined ? undefined : configuration.processes.get(trigger.processId);
 
-  const row = (action: 'trigger.fired' | 'trigger.skipped' | 'trigger.refused', actor: Pick<Caller, 'subject' | 'clientId'> | undefined, details: Readonly<Record<string, string>>) =>
+  const row = (action: 'trigger.fired' | 'trigger.skipped' | 'trigger.refused', actor: Pick<Caller, 'subject' | 'clientId'> | undefined, details: Readonly<Record<string, string | number>>) =>
     deps.audit.append({
       id: deps.newId(),
       actor: actor?.subject ?? 'system',
@@ -54,8 +60,25 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
   const caller: Caller = { subject: serviceSubject(trigger.as), groups: [], clientId: trigger.as };
   const process = definition.id;
 
+  /**
+   * The audit row of a firing that became no run, then its notice: the row is the record and does
+   * not wait for the queue, and a queue that fails does not fail the firing (NTF-3). `notified` is
+   * the number of channels such a firing is told to, as in `process.ended`; each of them hears of
+   * it once a day, which the outbox sees to.
+   */
+  const notStarted = async (action: 'trigger.skipped' | 'trigger.refused', reason: TriggerNoticeReason): Promise<void> => {
+    const { notices } = deps;
+    const targets = notices === undefined ? [] : runResultTargets(configuration, { starter: caller, processId: process });
+    await row(action, caller, { process, reason, notified: targets.length });
+    if (notices === undefined || targets.length === 0) return;
+    try {
+      await notices.queue({ triggerId: trigger.id, processId: process, reason, now: deps.now(), targets, newId: deps.newId });
+    } catch (error) {
+      deps.onNoticeFailure?.(trigger.id, error);
+    }
+  };
   const skipped = async (): Promise<FireOutcome> => {
-    await row('trigger.skipped', caller, { process, reason: 'previous_run_running' });
+    await notStarted('trigger.skipped', 'previous_run_running');
     return { kind: 'skipped', reason: 'previous_run_running' };
   };
   const running = await deps.runs.runningOfTrigger(trigger.id);
@@ -75,13 +98,13 @@ export async function fireTrigger(deps: FireTriggerDeps, triggerId: string): Pro
       : { effect: 'deny', rule: check.reason === 'operation_not_granted' ? `role:${check.role}/process:${process}` : 'default-deny', reason: 'no_grant', roles };
   await deps.audit.append(policyDecisionAuditEvent({ id: deps.newId(), caller, tool: process, decision, correlationId }));
   if (decision.effect === 'deny') {
-    await row('trigger.refused', caller, { process, reason: 'policy_denied' });
+    await notStarted('trigger.refused', 'policy_denied');
     return { kind: 'refused', reason: 'policy_denied' };
   }
 
   // The loader checked the input; a schema the process changed since is caught here.
   if (configuration.processValidators.get(process)?.(trigger.input).ok !== true) {
-    await row('trigger.refused', caller, { process, reason: 'invalid_input' });
+    await notStarted('trigger.refused', 'invalid_input');
     return { kind: 'refused', reason: 'invalid_input' };
   }
 

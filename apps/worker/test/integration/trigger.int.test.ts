@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { reconcileSchedules, scheduleIdOf, TemporalSchedulePort, TRIGGER_WORKFLOW, type TriggerSchedule, type TriggerWorkflowResult } from '@mandate/temporal';
+import { contractRun, runEvent } from '@mandate/testing';
 import { ScheduleNotFoundError } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { quietTemporalLogs, startInfrastructure, startTestWorker, type Infra, type TestWorker } from '../support/harness.js';
-import { processConfiguration, processReader, TRIGGER_ID } from '../support/processes.js';
+import { FOUND, processConfiguration, processReader, RENAME, TRIGGER_ID } from '../support/processes.js';
 import { waitFor } from '../support/prepared-by-workflow.js';
 
 quietTemporalLogs();
@@ -14,7 +15,8 @@ let worker: TestWorker;
 
 beforeAll(async () => {
   infra = await startInfrastructure();
-  const configuration = await processConfiguration();
+  // NTF-1: the service account's role has a channel; nothing is delivered here.
+  const configuration = { ...(await processConfiguration()), notify: new Map([['releaser', { approvalRequests: [], results: ['team-chat'] }]]) };
   worker = await startTestWorker(infra, { configuration, reader: processReader(3) });
 }, 180_000);
 
@@ -71,6 +73,27 @@ describe('TRG-3 schedule triggers on a real Temporal server', () => {
     const events = await auditOf(run?.correlationId ?? '');
     expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['policy.decision', 'process.started', 'trigger.fired', 'process.step', 'process.ended']));
     expect(events.find((e) => e.action === 'trigger.fired')).toMatchObject({ actor: 'service:release-bot', subject: TRIGGER_ID, details: { process: 'release.close', run_id: runId } });
+  });
+
+  it('TRG-2 NTF-1 a firing of the schedule behind a run that is still running is skipped and leaves one notice for the channel of the service account', async () => {
+    // A run that waits for a write to be confirmed, so it is running for as long as the test looks.
+    const held = contractRun();
+    const run = { ...held, processId: 'release.close', trigger: TRIGGER_ID, definition: { ...held.definition, id: 'release.close', steps: [FOUND, RENAME] }, starter: { subject: 'service:release-bot', groups: [], clientId: 'release-bot' } };
+    await worker.runs.create(run, runEvent(run, 'process.started'));
+    const handle = infra.client.schedule.getHandle(scheduleIdOf(worker.taskQueue, TRIGGER_ID));
+    const before = (await handle.describe()).info.recentActions.length;
+    await handle.trigger();
+    let workflowId = '';
+    await waitFor('the schedule took its second action', async () => {
+      const actions = (await handle.describe()).info.recentActions;
+      workflowId = actions.length > before ? (actions.at(-1)?.action.workflow.workflowId ?? '') : '';
+      return workflowId !== '';
+    });
+    expect(await infra.client.workflow.getHandle(workflowId).result()).toEqual({ outcome: 'skipped', reason: 'previous_run_running' });
+    const stored = await infra.database.pool.query('SELECT trigger_id, process_id, reason, target, state, attempts FROM trigger_notification');
+    expect(stored.rows).toEqual([{ trigger_id: TRIGGER_ID, process_id: 'release.close', reason: 'previous_run_running', target: 'team-chat', state: 'pending', attempts: 0 }]);
+    const skipped = await infra.database.pool.query<AuditRow>("SELECT action, actor, subject, details FROM audit_event WHERE action = 'trigger.skipped'");
+    expect(skipped.rows).toEqual([{ action: 'trigger.skipped', actor: 'service:release-bot', subject: TRIGGER_ID, details: { process: 'release.close', reason: 'previous_run_running', notified: 1 } }]);
   });
 
   it('TRG-3 a changed schedule is replaced, and the schedule of a trigger that is gone is deleted', async () => {
