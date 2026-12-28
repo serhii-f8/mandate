@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Requirements: MCP-12, MCP-13, MCP-14, MCP-8, SEC-6, SEC-11, CFG-2, AUTH-2
+- Requirements: MCP-12, MCP-13, MCP-14, MCP-8, EXE-7, SEC-3, SEC-6, SEC-11, CFG-2, AUTH-2
 - Makes an exception to: ADR 0085 (what a warning message may quote)
 
 ## Context
@@ -44,7 +44,7 @@ A tool name over 64 characters:
 ## Decision
 
 These choices were made with this increment and are the owner's to overrule: rule B, `rollback_changeset`
-as a read, and a warning for a name that is too long.
+as a read, the two cancels as destructive, and a warning for a name that is too long.
 
 **Hints (MCP-12).** Every tool states all three, by the table of MCP-12. No hint depends on the caller, and
 where the truth is unknown it is the less safe one:
@@ -56,16 +56,23 @@ where the truth is unknown it is the less safe one:
 - An operation and a report over upstream reads have `openWorldHint: true`. ChatGPT's guideline permits
   `false` for a bounded private account; Mandate cannot know what a connection is bound to.
 - `submit_for_approval` and `decide_changeset` let a change reach the upstream system: destructive and open.
-- `create_plan`, `exclude_changeset_items`, `cancel_changeset` and `cancel_process_run` change only
-  Mandate's own record, and what they change can be made again: neither.
+- `cancel_changeset` and `cancel_process_run` are destructive and open too. A cancel during an execution
+  stops a bulk write between two batches (EXE-7): part of the change is upstream, part is not, and the
+  execution is not resumed. A cancelled run cannot be resumed either, and starting the process again
+  repeats the steps that ran. Both decide whether a next write happens. The design had them as neither, for
+  changing only Mandate's own record; that is not so, and a tool is never announced safer than it is. The
+  cost is one question of the client before a cancel. This departs from the design's table and is open to
+  the owner.
+- `create_plan` and `exclude_changeset_items` change only Mandate's own record and stop nothing: neither.
 - `rollback_changeset` is read-only. It said otherwise, with the reason that it leads to a write which the
   user confirms on the page. It writes nothing itself, the confirmation needs a fresh login on the trusted
   page (SEC-8), and no later call of the client completes it, so rule B gives it nothing to announce.
 
 The title and the hints are required fields of a built-in tool's type, so one without them does not compile.
 
-**Titles.** The configured title is served unless it holds only white space or control characters. This
-covers operations, processes and reports. Only an operation warns, `operation_without_title`.
+**Titles.** The configured title is served unless it holds only white space, control characters or invisible
+format characters (U+200B and its like). This covers operations, processes and reports. Only an operation
+warns, `operation_without_title`.
 
 **Names and order (MCP-13).** An operation whose ID is over 64 characters with its `operation_prefix` loads
 with `tool_name_too_long`. It is served to nobody: grants, overrides, process calls and report sources name
@@ -84,20 +91,29 @@ is that of SEP-2127, at the path the SEP recommends. The functions that build it
 metadata take the environment and no configuration, so neither can name an operation, role, connection or
 upstream host. The SEP has no key for authorization, so the card says nothing about it; the
 protected-resource metadata does. It has one key for an address to read, `websiteUrl`, which holds
-`MANDATE_DOCUMENTATION_URL`. The card uses the per-address limit for unauthenticated requests: `/healthz` has
-no limit, and a public route without one is not wanted.
+`MANDATE_DOCUMENTATION_URL`. That address is served to anyone, so one with user information is refused at
+start, with a message that does not repeat it. The card uses the per-address limit for unauthenticated
+requests: `/healthz` has no limit, and a public route without one is not wanted.
 
 **Refusals (SEC-11).** A tool result with `isError` keeps its text of 1.6.0 as a prefix, character for
 character, and gains one of five fixed sentences and `structuredContent.code`. When the answer links a page,
 `Open: <address>` stands before the sentence. The last step of the pipeline completes any error that lacks
 a code or a sentence (`internal`, and the sentence that names the correlation ID).
 
-- Where a change-set's status refuses the call, "Prepare the change-set again." is said only of one that
-  failed, expired or was cancelled. One that waits, runs or is done must not be prepared a second time, or
-  its writes happen twice. One that is being prepared is worth a wait of two seconds.
-- A failed preparation is prepared again, unless the same call would fail the same way: on its targets or
-  file (other arguments), on the configuration or a credential (the administrator), on an upstream tool that
-  changed or an execution service that is down (the operator).
+- "Prepare the change-set again." is said only of a change-set that can no longer be used, whose execution
+  never started and which is a step of no process run and no plan. One that waits, runs or is done must not
+  be prepared a second time, or its writes happen twice; neither must one that failed or was cancelled after
+  its execution started, which may have written. A step prepared again on its own would leave its run's
+  guards or its plan's order (PRC-8, PRC-15, EXE-13). One that is being prepared is worth a wait of two seconds.
+- A hash that is not the change-set's is a wrong argument, on every tool: the change-set is live, and
+  `get_changeset` shows its hash. Only a seal that this release cannot recompute (CS-4), and a stored hash that no longer
+  matches at the start (SEC-9), are answered by the rule above.
+- Where none of the five sentences says what can be done (a step whose run ended or whose earlier step
+  failed, a failed execution, a finished change-set), it is "Call it again with other arguments.": it says
+  little and leads to nothing harmful. The set stays closed; a sixth sentence is the owner's to add.
+- A failed preparation of a call is prepared again, unless the same call would fail the same way: on its
+  targets or file (other arguments), on the configuration or a credential (the administrator), on an upstream
+  tool that changed or an execution service that is down (the operator).
 - A policy denial adds only whom to ask, except for `calls_per_minute`, which names the seconds to wait.
 - A JSON-RPC error stays one, with its message, and gains `error.data.code`. It is `unknown_tool` both for
   a tool that does not exist and for one the caller may not use (MCP-2); which one it was is in the audit
@@ -109,15 +125,13 @@ a code or a sentence (`internal`, and the sentence that names the correlation ID
   `false` to `true`; `destructiveHint` of a `write_opaque`, from `false` to `true`; and `readOnlyHint` of
   `rollback_changeset`, from `false` to `true`. A client may ask before the first two and may stop asking
   before the third. Every other hint is as it was, or is stated where it was absent and a client had to
-  assume the protocol's default.
+  assume the protocol's default; for the two cancels the stated value is that default, so a client may ask
+  before them.
 - **Open:** both directories ask that a description says when to use the tool. Several built-in ones do
   not, `ping` ("Check that Mandate is reachable.") and `list_my_operations` among them, and nothing checks
   it for a configured one. To be written before a submission.
-- **Open:** ChatGPT's guideline names cancellation among the destructive effects. `cancel_changeset` and
-  `cancel_process_run` say `false`. The reason above is Mandate's, not the guideline's, and a reviewer may
-  disagree. To be decided before a submission.
-- Claude's "tools that modify or delete data" can be read to include a create, and the four built-in tools
-  that change Mandate's own record. The narrower reading is kept.
+- Claude's "tools that modify or delete data" can be read to include a create, and the two built-in tools
+  that change only Mandate's own record. The narrower reading is kept.
 - A script that compares a whole refusal text breaks. The start of the text and the code are what to match.
 - `io.github.serhii-f8/mandate` is the card's `name` until the owner names another.
 - The card's path is fixed at `/mcp/server-card`. A proxy that publishes `/mcp` under another path must map
@@ -127,15 +141,18 @@ a code or a sentence (`internal`, and the sentence that names the correlation ID
 
 Known limits:
 
-- A title made only of invisible format characters, such as U+200B, is served as it is.
-- `MANDATE_DOCUMENTATION_URL` is served as given, to anyone. User information in it is not refused.
 - A configured phrase list finds five phrases and is no review of a description.
 - Inside a preset bound with `preset_params`, a warning reads "makes preset operation X invalid: id:
   <code>: …", as the older warnings there do, although nothing is invalid.
 - No full stop is put between a validator's or a policy's text and the sentence: the old text is kept as it is.
 - `tasks/get` names the correlation ID of the request that asks, not of the call that made the task.
-- `process_ended` is followed by "Prepare the change-set again.", which for a step of a run means to start
-  the process again.
+- Excluding items from a step of a process run cancels the source and hands its place to the new change-set.
+  Nothing on the source tells of the run any more, so a later call that names the source still says "Prepare
+  the change-set again."; the change-set to go on with is the new one.
+- A person reads the next step in the widgets too: they show the text of a refused call as the message of the
+  button, and the sentence is written for a caller of tools. Cutting it there needs the sentences in
+  `packages/core`, whose one entry point imports Node modules, so a second entry point and a new dependency
+  of the widget bundles. Not done here.
 
 ## Verified
 
@@ -169,9 +186,13 @@ Known limits:
   The conformance test ties its protocol versions to those the suites run. SDK 2.4.0 does not export
   2026-07-28 in its list of versions, so the card's are a constant.
 - `apps/api/test/e2e/security-denials.e2e.test.ts`: the code and next step of the denial paths whose catalogue
-  entry names that file, over HTTP. `apps/api/src/mcp/tool-pipeline.refusals.test.ts`: refusals start with their
-  text of 1.6.0 and none leaves without a code. The refusals of each built-in tool are in its own unit test.
-- Not run for this record: the acceptance scripts, one of which was changed to match the start of a text.
+  entry names that file, over HTTP. `apps/api/src/security/denial-answers.test.ts`: the same for every entry
+  that is answered by a tool result, through the pipeline; an entry that nothing produces fails it.
+  `apps/api/src/mcp/tool-pipeline.refusals.test.ts`: refusals start with their text of 1.6.0 and none leaves
+  without a code. The refusals of each built-in tool are in its own unit test.
+- `scripts/acceptance/`: `phase-2.sh`, `phase-9.sh`, `process.sh`, `reports.sh`, `release.sh` and
+  `triggers.sh` pass on a composed stack. `phase-3.sh` and `phase-4.sh` were not completed: a new Magento
+  sandbox does not install, because Composer refuses packages with security advisories.
 
 ### Not yet verified
 

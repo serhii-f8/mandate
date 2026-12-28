@@ -66,8 +66,8 @@ what the call itself does.
 | A process with a step that writes | no | **yes** | yes |
 | A process that only reads and waits | no | no | yes |
 | A report | yes | no | yes |
-| `submit_for_approval`, `decide_changeset` | no | **yes** | yes |
-| `create_plan`, `exclude_changeset_items`, `cancel_changeset`, `cancel_process_run` | no | no | no |
+| `submit_for_approval`, `decide_changeset`, `cancel_changeset`, `cancel_process_run` | no | **yes** | yes |
+| `create_plan`, `exclude_changeset_items` | no | no | no |
 | The other built-in tools, `rollback_changeset` among them | yes | no | no |
 
 The three columns are `readOnlyHint`, `destructiveHint` and `openWorldHint`.
@@ -75,7 +75,8 @@ The three columns are `readOnlyHint`, `destructiveHint` and `openWorldHint`.
 **When a tool is destructive**, the client may ask the user before it calls the tool. Whether it does is
 the client's decision; for Claude, its documentation says that it can depend on the user's settings, the
 organization's settings and the permission setting of the conversation. An update is marked destructive
-because it replaces a value, although the call only prepares a change-set. So a user can be asked twice:
+because it replaces a value, although the call only prepares a change-set. A cancel is marked destructive
+because it can stop an execution part way: what is written stays written, and the rest is not. So a user can be asked twice:
 by the client before the call, and by Mandate where the role's approval rule wants a person.
 
 A hint is advice to the client and protects nothing. Grants, approvals and limits are enforced by the
@@ -101,8 +102,8 @@ in this table. Mandate has not been submitted to either directory.
 | Every tool has a title | Claude | MCP-12. Without a configured `title` the ID is served as words, and the load warns |
 | `readOnlyHint` or `destructiveHint`, whichever applies | Claude | MCP-12 |
 | All three hints as explicit booleans | ChatGPT | MCP-12 |
-| `destructiveHint: true` for what modifies or deletes data | Claude | MCP-12, except that a create, and the four built-in tools that change only Mandate's own record, say `false` |
-| `destructiveHint: true` for deletion, overwriting and cancellation, also when it can be undone | ChatGPT | MCP-12 for operations and processes. **Open:** `cancel_changeset` and `cancel_process_run` say `false`, and the guideline names cancellation |
+| `destructiveHint: true` for what modifies or deletes data | Claude | MCP-12, except that a create, and `create_plan` and `exclude_changeset_items`, which change only Mandate's own record, say `false` |
+| `destructiveHint: true` for deletion, overwriting and cancellation, also when it can be undone | ChatGPT | MCP-12, for operations, processes and the two built-in tools that cancel |
 | `readOnlyHint: false` for starting a job or workflow | ChatGPT | MCP-12: a process is never read-only |
 | Names of at most 64 characters | Claude | MCP-13 |
 | Reads and writes in separate tools | Claude | An operation has one risk class. What you configure decides this: bind one upstream call per operation |
@@ -110,7 +111,7 @@ in this table. Mandate has not been submitted to either directory.
 | A description states "precisely what the tool does and when to invoke it" (Claude); it explains "its purpose and behavior, when to use it, and any relevant limitations or side effects" (ChatGPT) | both | What it does: the built-in descriptions. **Open:** when to use it. Several built-in descriptions do not say, for example those of `ping` and `list_my_operations`. For your tools, write it in `description`; nothing checks it |
 | A description does not tell the model how to behave (Claude), or to prefer the tool over others (ChatGPT) | both | SEC-6 for the built-in tools; for yours, the load warns about five phrases. That is a hint, not a review: read your descriptions |
 | The description of a tool that takes "freeform endpoint paths, query strings, or request bodies" names the target API or links to it | Claude | No built-in tool takes one. If an operation of yours does, name the API in its `description`; nothing checks it |
-| "Keep responses reasonably sized for the task" | Claude | In part: a read whose binding names its list in `response.items` answers at most `response.max_items` records (100 by default, 500 at most), and `get_changeset` at most 100 items a page. Other answers, and the size of one record, depend on the operation you configure |
+| "Keep responses reasonably sized for the task" | Claude | In part: a read whose binding names its list in `response.items` answers at most `response.max_items` records (100 by default, 500 at most), `get_changeset` at most 100 items a page, `list_process_runs` at most 50 runs a page and `list_staged_files` at most 200 files. The other answers of your operations, and the size of one record, depend on what you configure |
 | Errors are clear (both), and say what to do (Claude) | both | SEC-11 |
 
 **Dots in names.** Operation names contain dots (`catalog.search_products`). Neither document allows or

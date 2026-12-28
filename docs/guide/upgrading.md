@@ -113,8 +113,9 @@ behind its own previous run sends one message a day.
 **A client may ask before more calls.** Every tool now states three hints, and an operation of risk
 `write` that is not a create, or of risk `write_opaque`, has `destructiveHint: true`; it was `false`. A
 client that asks its user before a destructive tool may now ask before such a call. What the call does
-has not changed: it prepares a change-set. Reconnect the client, or refresh its tool list, after the upgrade: a client that
-kept the old list keeps the old hints ([Connecting Claude and ChatGPT](connecting-clients.md)).
+has not changed: it prepares a change-set. `cancel_changeset` and `cancel_process_run` are announced as
+destructive too, because a cancel can stop an execution part way. Reconnect the client, or refresh its
+tool list, after the upgrade: a client that kept the old list keeps the old hints ([Connecting Claude and ChatGPT](connecting-clients.md)).
 
 **`rollback_changeset` is announced read-only.** It only checks and answers a link, so a client may now
 call it without asking. The rollback itself is still confirmed on the page.

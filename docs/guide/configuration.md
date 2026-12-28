@@ -45,8 +45,8 @@ calls.
 - Since 1.7.0, three more, about the tool an operation, a process or a report is served as. Each message
   starts with its code. The first names the title that is served, the second the tool, the third the
   phrase it found; the file and path of the warning say where:
-  - `operation_without_title`: an enabled operation has no `title`, or one of only white space or control
-    characters. The tool is served with its ID read as words. Set `title` on the operation or in `overrides`.
+  - `operation_without_title`: an enabled operation has no `title`, or one of only white space, control
+    or invisible format characters. The tool is served with its ID read as words. Set `title` on the operation or in `overrides`.
   - `tool_name_too_long`: with its connection's `operation_prefix`, the ID of an enabled operation has more
     than 64 characters. No grant can name it, so it is served to nobody. Shorten `operation_prefix`.
   - `description_reads_as_instruction`: the description of an enabled operation, a process or a report
@@ -766,7 +766,7 @@ becomes `OIDC_WEB_CLIENT_SECRET`).
 | `OIDC_ISSUER` | required | Expected `iss` of access tokens |
 | `OIDC_JWKS_URL` | required | Where the api fetches signing keys; may be an internal URL |
 | `MANDATE_PUBLIC_URL` | required | Origin without path, query or fragment; base of page and callback URLs |
-| `MANDATE_DOCUMENTATION_URL` | none | http(s) URL of the documentation for the users of this installation, an address without credentials; blank means unset. Anyone can read it without a token: `websiteUrl` of the server card (`GET /mcp/server-card`) and `resource_documentation` of the protected-resource metadata |
+| `MANDATE_DOCUMENTATION_URL` | none | http(s) URL of the documentation for the users of this installation, an address without credentials (one with user information is refused at start); blank means unset. Anyone can read it without a token: `websiteUrl` of the server card (`GET /mcp/server-card`) and `resource_documentation` of the protected-resource metadata |
 | `OIDC_WEB_CLIENT_ID` | `mandate-web` | Client of the trusted-page login |
 | `OIDC_WEB_CLIENT_SECRET` | required | Secret of that client |
 | `OIDC_AUTHORIZATION_URL` | `<issuer>/protocol/openid-connect/auth` | Browser-facing |
