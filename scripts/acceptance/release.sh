@@ -95,13 +95,14 @@ reopen_all() {
 }
 
 cleanup() {
-  # A run that stopped half-way must leave the sandboxes as the other scripts expect them. Best effort.
-  reopen_all >/dev/null 2>&1 || true
-  # guard-at-execution pauses the worker; a run that ended in between must not leave it so.
-  (cd "$WORK/mandate" 2>/dev/null && compose unpause worker >/dev/null 2>&1) || true
+  # guard-at-execution pauses the worker over an approved close: it must never go on once the issue
+  # that holds the close back is closed again, so the stack is gone before the sandboxes are restored.
+  (cd "$WORK/mandate" 2>/dev/null && compose kill worker >/dev/null 2>&1) || true
   # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
   if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color >"$MANDATE_ACCEPT_LOG_DIR/release.log" 2>&1) || true; fi
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
+  # A run that stopped half-way must leave the sandboxes as the other scripts expect them. Best effort.
+  reopen_all >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
