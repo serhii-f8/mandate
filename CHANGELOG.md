@@ -13,6 +13,11 @@ Two uses of a change-set whose process run has ended no longer work; see
 
 - The guards of a write step of a process run are checked again immediately before its first write. The reads its `require` refers to are made again as the run's starter, audited and counted, and the requirements are evaluated over what they answer now. A guard that no longer holds ends the change-set `failed` with `requirement_failed`, nothing written, and stops the run; so do a read that is denied (`policy_denied`) or cut short (`read_truncated`). A read refused by `calls_per_minute` is made again in the next minute. A change-set that began to write is not asked again, also when its workflow is reset. Before, a change-set approved days later was executed on what had been true when it was prepared (PRC-15, ADR 0094).
 - A scheduled firing that became no run is told. When a firing is skipped (`previous_run_running`) or refused (`policy_denied`, `invalid_input`), the `notify.results` channels of the service account's role that lists the process get one notice per trigger, reason and UTC day. The audit rows `trigger.skipped` and `trigger.refused` carry `notified`, the number of channels such a firing is told to. Migration `0025_trigger_notification` (TRG-2, NTF-1, ADR 0095).
+- Every tool has a title and states `readOnlyHint`, `destructiveHint` and `openWorldHint`, so a client can tell a read from a change. An operation without a configured title is served with its ID read as words (MCP-12, ADR 0096).
+- A server card at `GET /mcp/server-card` (SEP-2127), readable without a token: name, version, description, the MCP address and its protocol versions, nothing of the configuration. The server also reports its real version to clients; it said `0.0.0` (MCP-14, ADR 0096).
+- `MANDATE_DOCUMENTATION_URL`: the address of your own documentation, served in the server card and as `resource_documentation` of the protected-resource metadata (MCP-14, AUTH-2).
+- Loader warnings `operation_without_title`, `tool_name_too_long` (with its `operation_prefix` the operation has an ID over 64 characters, which no grant can name) and `description_reads_as_instruction` (CFG-2, MCP-12, MCP-13, SEC-6).
+- Guide: [Connecting Claude and ChatGPT](docs/guide/connecting-clients.md).
 
 ### Changed
 
@@ -21,6 +26,10 @@ Two uses of a change-set whose process run has ended no longer work; see
 - **Excluding items from a step of a process run cancels the change-set they were excluded from.** It used to stay `prepared` outside the run, where it could be started without the run's guards. Two exclusions from one step at the same time no longer both succeed (PRC-8, CS-5, ADR 0094).
 - `examples/packages/release` 1.1.0: the two closing steps repeat what ties each title to its ID, so a milestone or version renamed or closed while its close waits for approval is not closed (`code_title_is_not_the_milestone`, `plan_version_renamed` and their neighbours, now also at `close_code` and `close_plan`). Its README says when the guards are asked and what they do not cover. The content hash changes: pin the new one (PRC-15, EXT-4).
 - Integration and end-to-end tests start one PostgreSQL container per package and test run instead of one per test file (NFR-15).
+- **A client may now ask before a `write` that is not a create, and before a `write_opaque`:** their `destructiveHint` is `true` (it was `false`). What the call does has not changed. Reconnect the client or refresh its tool list after the upgrade (MCP-12, ADR 0096).
+- `rollback_changeset` is announced read-only: it checks and answers a link, and the rollback is confirmed on the page (MCP-8, MCP-12).
+- **The text of a refused tool call ends with a next step, and its code is in `structuredContent.code`.** The text of 1.6.0 stays as its start; a script must match the start of a text, or the code. "Tool failed." and "Audit unavailable" name the correlation ID. The JSON-RPC errors for an unknown tool and for an unavailable audit log keep their messages and gain `error.data.code` (SEC-11, ADR 0096).
+- The description of `list_staged_files` describes instead of instructing (SEC-6).
 
 ### Fixed
 

@@ -19,7 +19,7 @@ Keycloak login once and then calls tools with the user's token.
 | Local testing | The reference terminal client in `tooling/acceptance/` |
 
 Hosted clients need to reach the endpoint and Keycloak over public HTTPS. The exact settings are in
-[Connect Claude or ChatGPT](first-bulk-update.md#connect-claude-or-chatgpt-optional).
+[Connecting Claude and ChatGPT](connecting-clients.md), with what each client is told about a tool.
 
 ## What a user sees
 

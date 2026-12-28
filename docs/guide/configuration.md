@@ -42,6 +42,15 @@ calls.
   a report without granting an operation it calls; an `equals` or `in` condition of a report `where` over an input
   that is not required; a `wait_until` whose `args` refer to the record it waits for; a package of processes
   and reports only that declares `mandate.code`.
+- Since 1.7.0, three more, about the tool an operation, a process or a report is served as. Each message
+  starts with its code. They name the tool or its title, so that you can find it:
+  - `operation_without_title`: an enabled operation has no `title`, or one of only white space or control
+    characters. The tool is served with its ID read as words. Set `title` on the operation or in `overrides`.
+  - `tool_name_too_long`: with its connection's `operation_prefix`, the ID of an enabled operation has more
+    than 64 characters. No grant can name it, so it is served to nobody. Shorten `operation_prefix`.
+  - `description_reads_as_instruction`: the description of an enabled operation, a process or a report
+    contains "ignore", "you must", "always call", "before any other tool" or "do not tell". The tool is
+    served all the same. Write what the tool does, not what the model shall do.
 - A check added in a minor release is a warning. It may become an error in the next major release
   ([versioning](versioning.md#deprecation), ADR 0085).
 
@@ -94,7 +103,7 @@ Each entry has `adapter: openapi` or `adapter: mcp`.
 | `auth.signature_method` | `HMAC-SHA256`, `HMAC-SHA1` | `HMAC-SHA256` | `oauth1` only; since 1.1.0 |
 | `auth.client_auth` | `basic`, `body` | `basic` | `oauth_password` only; since 1.1.0. `basic`: client id and secret in a Basic header. `body`: as form fields, for token endpoints that do not accept the header |
 | `preset` | id | none | Names an entry of `presets` |
-| `operation_prefix` | string | none | `^[a-z][a-z0-9_]{0,30}$`; requires `preset` |
+| `operation_prefix` | string | none | `^[a-z][a-z0-9_]{0,30}$`; requires `preset`. An operation ID longer than 64 characters with it can be granted to nobody (`tool_name_too_long`) |
 | `preset_params` | map of name to value | none | Since 1.1.0; requires `preset`. Values of the preset's [parameters](presets.md#parameters): a string (up to 4000 characters), a number, a boolean or a list of up to 500 strings, of the declared type (never coerced); at most 50 entries. Unset parameters take the preset's default |
 | `timeout_ms` | integer | 10000 | 1-120000 |
 | `retry.max_attempts` | integer | 3 | 1-10 |
@@ -517,7 +526,7 @@ whole number from 1 to 100000. Absent keys take the defaults.
 | --- | --- | --- |
 | `mcp_user_per_minute` | 300 | Each signed-in user |
 | `mcp_service_account_per_minute` | 600 | Each service account (see `rate_limit_per_minute` to override) |
-| `unauthenticated_per_minute` | 60 | Requests without a valid token, per client address |
+| `unauthenticated_per_minute` | 60 | Requests without a valid token, per client address: refused MCP requests, the login routes and, since 1.7.0, the server card share it |
 | `reports_user_per_minute` | 30 | Since 1.5.0. Report views per person and minute, by the tool and the page together (RPT-5) |
 
 The client address comes from `X-Forwarded-For` only as far as `MANDATE_TRUST_PROXY` allows.
@@ -756,7 +765,7 @@ becomes `OIDC_WEB_CLIENT_SECRET`).
 | `OIDC_ISSUER` | required | Expected `iss` of access tokens |
 | `OIDC_JWKS_URL` | required | Where the api fetches signing keys; may be an internal URL |
 | `MANDATE_PUBLIC_URL` | required | Origin without path, query or fragment; base of page and callback URLs |
-| `MANDATE_DOCUMENTATION_URL` | none | http(s) URL of the documentation for the users of this installation; blank means unset. Anyone can read it without a token: `websiteUrl` of the server card (`GET /mcp/server-card`) and `resource_documentation` of the protected-resource metadata |
+| `MANDATE_DOCUMENTATION_URL` | none | http(s) URL of the documentation for the users of this installation, an address without credentials; blank means unset. Anyone can read it without a token: `websiteUrl` of the server card (`GET /mcp/server-card`) and `resource_documentation` of the protected-resource metadata |
 | `OIDC_WEB_CLIENT_ID` | `mandate-web` | Client of the trusted-page login |
 | `OIDC_WEB_CLIENT_SECRET` | required | Secret of that client |
 | `OIDC_AUTHORIZATION_URL` | `<issuer>/protocol/openid-connect/auth` | Browser-facing |

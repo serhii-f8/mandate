@@ -222,7 +222,8 @@ set `MANDATE_KEYCLOAK_PUBLIC_URL`, `MANDATE_MCP_RESOURCE` and `MANDATE_PUBLIC_UR
   bundled realm.
 
 Both then show the same login, the same per-user tool list and the same approval flow you used
-above.
+above. [Connecting Claude and ChatGPT](connecting-clients.md) lists every setting and what a client is
+told about each tool.
 
 ### Background
 

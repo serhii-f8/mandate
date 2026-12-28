@@ -73,9 +73,9 @@ Two rules for you:
 
 ## Upgrading to 1.7.0
 
-1.7.0 is additive for configurations: a configuration that loads on 1.6.0 loads on 1.7.0, and the
-configuration schema and the connector SDK do not change. What a process run does changes in three
-ways.
+1.7.0 is additive for configurations: a configuration that loads on 1.6.0 loads on 1.7.0, with
+warnings where a new check found something, and the configuration schema and the connector SDK do not
+change. What a process run does changes in three ways, and so does what an AI client is told.
 
 **The guards of a write step are checked twice.** The `require` of a write step is evaluated when
 the step is prepared and again, over fresh reads, before its first write
@@ -109,6 +109,24 @@ it, or let it expire.
 account's role now hear that a firing was skipped or refused, once a day per trigger and reason
 ([Be told when a run ends](processes.md#be-told-when-a-run-ends)). A schedule that regularly fires
 behind its own previous run sends one message a day.
+
+**A client may ask before more calls.** Every tool now states three hints, and an operation of risk
+`write` that is not a create, or of risk `write_opaque`, has `destructiveHint: true`; it was `false`. A
+client that asks its user before a destructive tool may now ask before such a call. What the call does
+has not changed: it prepares a change-set. Reconnect the client, or refresh its tool list, after the upgrade: a client that
+kept the old list keeps the old hints ([Connecting Claude and ChatGPT](connecting-clients.md)).
+
+**`rollback_changeset` is announced read-only.** It only checks and answers a link, so a client may now
+call it without asking. The rollback itself is still confirmed on the page.
+
+**A refused tool call says more.** The text of 1.6.0 is followed by a sentence that says what to do
+next, and the code is in `structuredContent.code`. A script that compares a whole text must compare its
+start, or better the code.
+
+`mandate validate` can print three new warnings: an operation without a title, a tool name over 64
+characters, a description that instructs the model
+([Errors and warnings](configuration.md#errors-and-warnings)). A CI job that runs it with `--strict`
+fails on them until the configuration is changed.
 
 To replace instances one after another, start one 1.7.0 `api` first: it applies migration 0025, and
 a 1.7.0 worker does not start without it. Then replace every worker, then the other `api`

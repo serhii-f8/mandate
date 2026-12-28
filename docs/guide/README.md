@@ -21,6 +21,7 @@ Reference and operations:
 - [Reports](reports.md)
 - [Extension packages](extension-packages.md)
 - [Extending Mandate with a coding agent](extending-with-agents.md)
+- [Connecting Claude and ChatGPT](connecting-clients.md)
 - [MCP upstreams](mcp-upstreams.md)
 - [Service accounts](service-accounts.md)
 - [Backup and restore](backup-and-restore.md)
