@@ -137,9 +137,15 @@ describe('EXT-4 processes and reports in a package', () => {
 
   it('CFG-2 MCP-13 a packaged ID that id_prefix takes over 64 characters is refused by the schema, so no warning stands for it', async () => {
     const prefix = 'p'.repeat(31);
-    const long = `items.${'r'.repeat(30)}`;
-    const result = await load(config(`, bind: { shop: shop }, id_prefix: ${prefix}`).replace('processes: [items.review]', 'processes: []'), { processes: PROCESSES.replace('items.review', long) });
-    expect(result.ok ? [] : result.issues.map((i) => i.path)).toContain('processes[0].id');
+    const prefixed = (length: number): Promise<LoadResult> => {
+      const id = `items.${'r'.repeat(length - prefix.length - '.items.'.length)}`;
+      expect(`${prefix}.${id}`).toHaveLength(length);
+      const text = config(`, bind: { shop: shop }, id_prefix: ${prefix}`).replace('processes: [items.review]', 'processes: []').replace('reports: [items.overview]', 'reports: []');
+      return load(text, { processes: PROCESSES.replace('items.review', id) });
+    };
+    const over = await prefixed(65);
+    expect(over.ok ? [] : over.issues.map((i) => `${i.path}: ${i.message}`)).toEqual(['processes[0].id: is too long or too large (maximum 64)']);
+    expect((await prefixed(64)).ok).toBe(true);
   });
 
   it('EXT-4 an operation the bound connection does not offer is refused where the package names it', async () => {

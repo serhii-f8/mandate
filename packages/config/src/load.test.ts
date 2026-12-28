@@ -1272,7 +1272,10 @@ describe('CFG-2 ADR 0085 warnings on what a tool is served as', () => {
     // An override's title is the served one: it covers a missing title, and a blank one does not.
     const override = (title: string): string => `version: 1\noverrides:\n  - { operation: catalog.search_products, title: '${title}' }\n`;
     expect(found(await load({ 'overrides.yaml': override('Find products') }))).toEqual([]);
-    expect(found(await load({ 'operations.yaml': titled, 'overrides.yaml': override(' ') }))).toEqual(expected);
+    // A blank override title is the cause, so the warning is at it, over a configured title or none.
+    const atOverride = ['overrides.yaml overrides[0].title: operation_without_title: no title is configured; "Catalog search products" is served'];
+    expect(found(await load({ 'operations.yaml': titled, 'overrides.yaml': override(' ') }))).toEqual(atOverride);
+    expect(found(await load({ 'overrides.yaml': override(' ') }))).toEqual(atOverride);
   });
 
   it('CFG-2 MCP-12 a disabled operation is no tool: none of the warnings', async () => {
@@ -1285,7 +1288,7 @@ describe('CFG-2 ADR 0085 warnings on what a tool is served as', () => {
   });
 
   /** A copy of the fake preset whose first operation is `fake.<34 characters>`, bound once per prefix. */
-  async function loadPrefixed(prefixes: readonly string[]): Promise<LoadResult> {
+  async function loadPrefixed(prefixes: readonly string[], extra = ''): Promise<LoadResult> {
     const dir = await mkdtemp(join(tmpdir(), 'mandate-long-name-'));
     try {
       const preset = join(dir, 'fake-preset');
@@ -1295,7 +1298,7 @@ describe('CFG-2 ADR 0085 warnings on what a tool is served as', () => {
       const connections = prefixes.map(
         (prefix, i) => `  - { id: c${String(i)}, adapter: openapi, base_url: https://c${String(i)}.example.test, credential_ref: token, preset: fake, operation_prefix: ${prefix} }\n`,
       );
-      const config = `version: 1\npresets:\n  - { id: fake, package: "@mandate/fake-preset" }\nconnections:\n${connections.join('')}`;
+      const config = `version: 1\npresets:\n  - { id: fake, package: "@mandate/fake-preset" }\nconnections:\n${connections.join('')}${extra}`;
       return await loadConfigurationSources([{ file: 'config.yaml', text: config }], { presetDirs: [dir] });
     } finally {
       await rm(dir, { recursive: true });
@@ -1310,13 +1313,20 @@ describe('CFG-2 ADR 0085 warnings on what a tool is served as', () => {
     const name65 = `${'p'.repeat(30)}.${'n'.repeat(34)}`;
     expect(name65).toHaveLength(65);
     expect(found(at65).filter((w) => w.includes('tool_name_too_long'))).toEqual([
-      `@mandate/fake-preset/preset.yaml operations[0].id: tool_name_too_long: ${name65} has 65 characters; a client may refuse a name over 64`,
+      `@mandate/fake-preset/preset.yaml operations[0].id: tool_name_too_long: ${name65} has 65 characters; no grant can name an operation over 64, so it is served to nobody; shorten operation_prefix`,
     ]);
     expect(at65.ok && at65.configuration.policy.operations.map((o) => o.toolName)).toContain(name65);
     expect(found(over).filter((w) => w.includes('tool_name_too_long'))).toEqual([expect.stringContaining('has 66 characters')]);
     const at64 = await loadPrefixed(['p'.repeat(29)]);
     expect(at64.ok && at64.configuration.policy.operations.map((o) => o.toolName)).toContain(`${'p'.repeat(29)}.${'n'.repeat(34)}`);
     expect(found(at64).filter((w) => w.includes('tool_name_too_long'))).toEqual([]);
+  });
+
+  it('CFG-2 MCP-13 what tool_name_too_long says holds: a role cannot grant such an operation and an override cannot rename it', async () => {
+    const prefix = 'p'.repeat(30);
+    const name = `${prefix}.${'n'.repeat(34)}`;
+    const result = await loadPrefixed([prefix], `roles:\n  - { id: reader, grants: [{ operation: ${name} }] }\noverrides:\n  - { operation: ${name}, tool_name: short }\n`);
+    expect(issues(result).map((i) => i.path).sort()).toEqual(['overrides[0].operation', 'roles[0].grants[0].operation']);
   });
 
   it('CFG-2 MCP-13 two bindings whose prefixes make the same tool name are refused as before, with no tool_name_too_long in its place', async () => {

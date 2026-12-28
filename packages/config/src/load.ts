@@ -683,12 +683,13 @@ export async function loadConfigurationSources(sources: readonly { file: string;
     const override = overrideById.get(definition.id);
     const id = [...located.path, 'id'];
     const untitled = untitledWarning(definition.title, definition.id);
-    if (untitled !== undefined) warn(located.source, id, untitled);
-    const tooLong = toolNameWarning(definition.toolName);
-    if (tooLong !== undefined) {
-      if (override?.value.tool_name === undefined) warn(located.source, id, tooLong);
-      else warn(override.source, [...override.path, 'tool_name'], tooLong);
+    if (untitled !== undefined) {
+      if (override?.value.title === undefined) warn(located.source, id, untitled);
+      else warn(override.source, [...override.path, 'title'], untitled);
     }
+    // Never an override's `tool_name`: that is at most 64, and no override names a longer operation ID.
+    const tooLong = toolNameWarning(definition.toolName);
+    if (tooLong !== undefined) warn(located.source, id, tooLong);
     const instructs = instructionWarning(definition.description);
     if (instructs !== undefined) {
       if (override?.value.description === undefined) warn(located.source, id, instructs);

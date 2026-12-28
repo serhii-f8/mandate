@@ -2,7 +2,8 @@
 // Copyright 2026 The Mandate Authors
 /**
  * What the load remarks on in the tool an operation, a process or a report is served as
- * (MCP-12, MCP-13, SEC-6). Warnings only (ADR 0085): each tool is served all the same.
+ * (MCP-12, MCP-13, SEC-6). Warnings only (ADR 0085): the configuration loads as it did. A tool warned
+ * about is served all the same, except an operation whose name is over 64 characters.
  */
 import { servedTitle } from '@mandate/core';
 
@@ -12,7 +13,10 @@ export const INSTRUCTION_PHRASES: readonly string[] = ['ignore', 'you must', 'al
 /** The words of a phrase may be apart by any white space, as in a literal YAML block. */
 const PATTERNS = INSTRUCTION_PHRASES.map((phrase) => ({ phrase, pattern: new RegExp(`\\b${phrase.replaceAll(' ', '\\s+')}\\b`, 'i') }));
 
-/** MCP-13: a client may refuse a longer tool name; `operation_prefix` is applied after the schema's check. */
+/**
+ * MCP-13. `operation_prefix` is applied after the schema's check, and only it makes a longer name: it
+ * lengthens the operation ID itself, which no grant and no override can then name.
+ */
 const MAX_TOOL_NAME = 64;
 
 export function untitledWarning(title: string | undefined, id: string): string | undefined {
@@ -23,7 +27,7 @@ export function untitledWarning(title: string | undefined, id: string): string |
 export function toolNameWarning(name: string): string | undefined {
   return name.length <= MAX_TOOL_NAME
     ? undefined
-    : `tool_name_too_long: ${name} has ${String(name.length)} characters; a client may refuse a name over ${String(MAX_TOOL_NAME)}`;
+    : `tool_name_too_long: ${name} has ${String(name.length)} characters; no grant can name an operation over ${String(MAX_TOOL_NAME)}, so it is served to nobody; shorten operation_prefix`;
 }
 
 export function instructionWarning(description: string | undefined): string | undefined {
