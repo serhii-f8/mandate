@@ -10,7 +10,7 @@
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { createSchemaCompiler } from '@mandate/config';
-import { planBlockedText, TASK_TTL_MS, type ApprovalPlan, type ChangeSetRecord, type StartOutcome } from '@mandate/core';
+import { planBlockedText, TASK_TTL_MS, type ApprovalPlan, type ChangeSetRecord, type ChangeSetStatus, type StartOutcome } from '@mandate/core';
 import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { planGateOf } from '../changesets/plan-view.js';
 import { pageLink } from '../changesets/links.js';
@@ -19,7 +19,7 @@ import { auditUnavailable } from './audited-tool.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import { notFound } from './changeset-tools.js';
 import { deniedResult } from './policy-answers.js';
-import { DEFAULT_WAIT_SECONDS, refusal, type FixedStep } from './refusals.js';
+import { DEFAULT_WAIT_SECONDS, refusal, refusalInStatus, type FixedStep } from './refusals.js';
 import { createTaskResult, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext, BuiltinTool } from './tool-catalog.js';
 import { RELEASES_CHANGES } from './tool-hints.js';
@@ -43,22 +43,26 @@ const HASH_MISMATCH_TEXT = 'The change-set changed; review it again.';
  * link (MCP-6). `not_found` and policy denials do not use it.
  */
 const refusedFor = (id: string, code: string, text: string, next: FixedStep): CallToolResult => refusal(code, text, next, { structured: { changesetId: id } });
-const wrongStatus = (id: string, code: 'wrong_status' | 'not_prepared', status: string): CallToolResult =>
-  refusedFor(id, code, `Change-set ${id} cannot be submitted in status ${status}.`, 'prepare_again');
+const wrongStatus = (id: string, code: 'wrong_status' | 'not_prepared', status: ChangeSetStatus): CallToolResult =>
+  refusalInStatus(code, `Change-set ${id} cannot be submitted in status ${status}.`, status, { changesetId: id });
 const unavailable = (id: string, correlationId: string): CallToolResult =>
   refusal('executor_unavailable', `Change-set ${id} could not be started: the execution service is unavailable.`, 'tell_operator', { correlationId, structured: { changesetId: id } });
 
 type StartRefusal = Exclude<StartOutcome, { ok: true }>;
 
-/** What to do next after a refused start (SEC-11); `planBlocked` answers for the order of a plan, `notFound` for an unknown ID. */
-const START_NEXT_STEP: Readonly<Record<Exclude<StartRefusal['reason'], 'plan_blocked' | 'not_found'>, FixedStep>> = {
+/** The statuses from which an earlier step can still complete. */
+const MAY_COMPLETE: readonly ChangeSetStatus[] = ['preparing', 'prepared', 'pending_approval', 'approved', 'executing'];
+
+/**
+ * What to do next after a refused start (SEC-11). `not_found`, `not_executable` and the two orders,
+ * of a plan and of a process run, are answered by what is stored now.
+ */
+const START_NEXT_STEP: Readonly<Record<Exclude<StartRefusal['reason'], 'not_found' | 'not_executable' | 'plan_blocked' | 'process_blocked'>, FixedStep>> = {
   hash_mismatch: 'prepare_again',
   expired: 'prepare_again',
-  not_executable: 'prepare_again',
   not_approved: 'ask_administrator',
   limit_exceeded: 'ask_administrator',
   process_ended: 'prepare_again',
-  process_blocked: 'prepare_again',
 };
 
 /** Fixed texts for the executor's refusals; the error code is the refusal reason. */
@@ -145,6 +149,21 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
     return refusal('plan_blocked', text, 'wait', { seconds: DEFAULT_WAIT_SECONDS, structured: { changesetId: id } });
   }
 
+  /** The text does not name the status, which the caller reads with `get_changeset`; only the next step follows it. */
+  async function notExecutable(id: string, text: string): Promise<ToolAnswer> {
+    return refusalInStatus('not_executable', text, (await deps.repository.get(id))?.status, { changesetId: id });
+  }
+
+  /** PRC-8: worth waiting for unless an earlier step ended otherwise than completed. */
+  async function processBlocked(id: string, text: string): Promise<ToolAnswer> {
+    const run = (await deps.repository.get(id))?.processRun;
+    const earlier = run === undefined ? [] : (await deps.repository.processRunSteps(run.id)).filter((s) => s.position < run.position && s.status !== 'completed');
+    if (earlier.length > 0 && earlier.every((s) => MAY_COMPLETE.includes(s.status))) {
+      return refusal('process_blocked', text, 'wait', { seconds: DEFAULT_WAIT_SECONDS, structured: { changesetId: id } });
+    }
+    return refusedFor(id, 'process_blocked', text, 'prepare_again');
+  }
+
   /** Today's text and `errorCode` for every outcome; no code for an unknown ID, a wrong status or a failed audit write. */
   function answer(call: Call, id: string, outcome: SubmitOutcome): Promise<ToolAnswer> | ToolAnswer {
     switch (outcome.kind) {
@@ -185,12 +204,17 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
       case 'executor_unavailable':
         call.report({ errorCode: 'executor_unavailable' });
         return unavailable(id, call.correlationId);
-      case 'start_refused':
-        call.report({ errorCode: outcome.refusal.reason });
+      case 'start_refused': {
+        const { reason } = outcome.refusal;
+        call.report({ errorCode: reason });
         // The executor's not_found names nothing, like any not_found answer.
-        if (outcome.refusal.reason === 'not_found') return notFound(id);
-        if (outcome.refusal.reason === 'plan_blocked') return planBlocked(id);
-        return refusedFor(id, outcome.refusal.reason, startRefusalText(id, outcome.role, outcome.refusal), START_NEXT_STEP[outcome.refusal.reason]);
+        if (reason === 'not_found') return notFound(id);
+        if (reason === 'plan_blocked') return planBlocked(id);
+        const text = startRefusalText(id, outcome.role, outcome.refusal);
+        if (reason === 'not_executable') return notExecutable(id, text);
+        if (reason === 'process_blocked') return processBlocked(id, text);
+        return refusedFor(id, reason, text, START_NEXT_STEP[reason]);
+      }
     }
   }
 

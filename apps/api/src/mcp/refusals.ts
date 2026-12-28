@@ -7,6 +7,8 @@
  * content enters one (SEC-3, SEC-5).
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { ChangeSetStatus } from '@mandate/core';
+import { TASK_POLL_INTERVAL_MS } from './tasks/task-result.js';
 
 export type NextStep = 'other_arguments' | 'prepare_again' | 'wait' | 'ask_administrator' | 'tell_operator';
 
@@ -44,6 +46,36 @@ export function refusal(code: string, text: string, next: NextStep, extra: Refus
   return { isError: true, content: [{ type: 'text', text: `${text} ${sentence}` }], structuredContent: { ...extra.structured, code } };
 }
 
+/** A change-set that is being prepared is looked at again as often as a task is. */
+const PREPARING_WAIT_SECONDS = TASK_POLL_INTERVAL_MS / 1000;
+
+/**
+ * What to do about a change-set whose status refuses the call: it is prepared again only when it is
+ * dead. One that waits, runs or is done must not be prepared a second time, or its writes happen
+ * twice; a rejected one was decided by a person, so it is not simply prepared again either.
+ */
+const STATUS_NEXT_STEP: Readonly<Record<ChangeSetStatus, 'prepare_again' | 'wait' | 'other_arguments'>> = {
+  preparing: 'wait',
+  prepared: 'other_arguments',
+  pending_approval: 'other_arguments',
+  approved: 'other_arguments',
+  executing: 'other_arguments',
+  completed: 'other_arguments',
+  completed_with_errors: 'other_arguments',
+  rejected: 'other_arguments',
+  rolling_back: 'other_arguments',
+  rolled_back: 'other_arguments',
+  failed: 'prepare_again',
+  expired: 'prepare_again',
+  cancelled: 'prepare_again',
+};
+
+/** A refusal because of the status a change-set has; an unknown status names no change-set to prepare again. */
+export function refusalInStatus(code: string, text: string, status: ChangeSetStatus | undefined, structured: Structured): CallToolResult {
+  const next = status === undefined ? 'other_arguments' : STATUS_NEXT_STEP[status];
+  return next === 'wait' ? refusal(code, text, next, { seconds: PREPARING_WAIT_SECONDS, structured }) : refusal(code, text, next, { structured });
+}
+
 const SENTENCE = new RegExp(
   ` (${[
     NEXT_STEP_TEXT.other_arguments(),
@@ -61,22 +93,25 @@ export function splitNextStep(text: string): { readonly lead: string; readonly s
 }
 
 /**
- * The last check before a tool result leaves (SEC-11): an error without a code gets `internal` and
- * the operator sentence, so no refusal is served without one. Anything else is returned unchanged.
+ * The last check before a tool result leaves (SEC-11): an error without a code gets `internal`, and
+ * one whose text ends with no next step gets the operator sentence. Anything else is returned unchanged.
  */
 export function completeRefusal(answer: CallToolResult, correlationId: string): CallToolResult {
   if (answer.isError !== true) return answer;
   // `structuredContent` is `unknown` in the SDK type; only an object can carry a code.
   const raw = answer.structuredContent;
   const old = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Structured) : undefined;
-  if (typeof old?.code === 'string') return answer;
-  const structuredContent = { ...old, code: 'internal' };
+  const coded = typeof old?.code === 'string';
   const sentence = NEXT_STEP_TEXT.tell_operator(correlationId);
   const first = answer.content.findIndex((block) => block.type === 'text');
+  const firstBlock = answer.content[first];
+  const worded = firstBlock?.type === 'text' && splitNextStep(firstBlock.text) !== undefined;
+  if (coded && worded) return answer;
+  const structuredContent = coded ? old : { ...old, code: 'internal' };
   const oldJson = old === undefined ? undefined : JSON.stringify(old);
   const content = answer.content.map((block, i) => {
     if (block.type !== 'text') return block;
-    if (i === first) return { ...block, text: `${block.text} ${sentence}` };
+    if (i === first) return worded ? block : { ...block, text: `${block.text} ${sentence}` };
     // MCP-4: the text copy of the data stays a copy.
     return block.text === oldJson ? { ...block, text: JSON.stringify(structuredContent) } : block;
   });

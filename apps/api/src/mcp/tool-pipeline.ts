@@ -384,8 +384,8 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
       report({ operation: operation.id });
       // R8 on the evaluation the arguments were validated with: not `ok` there is refused here,
       // whatever the router sees later; the router still checks its own (both must be `ok`).
-      const refusal = derivedFrom === undefined ? undefined : pinRefusal(operation, derivedFrom);
-      const result = refusal ?? (await deps.invokerFor(configuration, req.correlationId).invoke({ operation, args: validArgs, caller: req.caller, asTask: req.tasks, report }));
+      const pinned = derivedFrom === undefined ? undefined : pinRefusal(operation, derivedFrom);
+      const result = pinned ?? (await deps.invokerFor(configuration, req.correlationId).invoke({ operation, args: validArgs, caller: req.caller, asTask: req.tasks, report }));
       // The operation ID stays authoritative over whatever the invoker reports.
       if (result.auditDetails !== undefined) report({ ...result.auditDetails, operation: operation.id });
       if (result.task !== undefined) {

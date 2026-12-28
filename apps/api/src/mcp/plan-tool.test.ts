@@ -157,9 +157,32 @@ describe('MCP-10 create_plan', () => {
       const tool = createPlanTool({ repository: store, newId: () => PLAN_ID, now: () => NOW });
       const result = plain(await tool.handler({ title: 'x', changesets: [A, B] }, { caller: alice, snapshot: undefined as never, correlationId: 'c', tasks: false, report: (d) => reports.push(d) }));
       const answered = reason === 'not_requester' ? 'not_found' : reason;
-      const next = reason === 'not_prepared' ? 'Prepare the change-set again.' : 'Call it again with other arguments.';
+      const next = 'Call it again with other arguments.';
       expect(result, reason).toEqual({ isError: true, content: [{ type: 'text', text: `${text} ${next}` }], structuredContent: { reason: answered, ...(withId ? { changesetId: B } : {}), code: answered } });
       expect(reports, reason).toEqual([{ errorCode: reason }]);
+    }
+  });
+
+  it('SEC-11 not_prepared says to prepare again only for a change-set that is dead', async () => {
+    for (const [status, expiresAt, next] of [
+      ['preparing', '2099-01-01T00:00:00.000Z', 'Wait 2 seconds and call it again.'],
+      ['pending_approval', '2099-01-01T00:00:00.000Z', 'Call it again with other arguments.'],
+      ['completed', '2099-01-01T00:00:00.000Z', 'Call it again with other arguments.'],
+      ['cancelled', '2099-01-01T00:00:00.000Z', 'Prepare the change-set again.'],
+      // Due to expire: the stored status is still `prepared`.
+      ['prepared', '2000-01-01T00:00:00.000Z', 'Prepare the change-set again.'],
+    ] as const) {
+      const { store } = await setup();
+      const get = store.get.bind(store);
+      store.get = async (id) => {
+        const record = await get(id);
+        return record === undefined || id !== B ? record : { ...record, status, expiresAt: new Date(expiresAt) };
+      };
+      store.createPlan = () => Promise.resolve({ ok: false, reason: 'not_prepared', changesetId: B });
+      const tool = createPlanTool({ repository: store, newId: () => PLAN_ID, now: () => NOW });
+      const result = plain(await tool.handler({ title: 'x', changesets: [A, B] }, { caller: alice, snapshot: undefined as never, correlationId: 'c', tasks: false, report: () => undefined }));
+      expect(result.content, status).toEqual([{ type: 'text', text: `Change-set ${B} is not prepared, or has expired; only prepared change-sets can be put in a plan. ${next}` }]);
+      expect(result.structuredContent, status).toEqual({ reason: 'not_prepared', changesetId: B, code: 'not_prepared' });
     }
   });
 

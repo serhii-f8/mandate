@@ -122,7 +122,7 @@ describe('MCP-8 rollback_changeset end to end', () => {
     });
 
     const stale = await call(alice, 'rollback_changeset', { changeset_id: closed.id, hash: `sha256:${'0'.repeat(64)}` });
-    expect(first(stale.result)).toBe(`The change-set changed; review it again. Open: ${link(closed.id)} Prepare the change-set again.`);
+    expect(first(stale.result)).toBe(`The change-set changed; review it again. Open: ${link(closed.id)} Call it again with other arguments.`);
 
     for (const [{ correlationId }, code] of [
       [refused, 'not_rollbackable'],

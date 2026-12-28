@@ -43,7 +43,8 @@ const NEXT_STEP: Readonly<Record<DecisionRefusal, FixedStep>> = {
   separation_of_duties: 'ask_administrator',
   widget_not_allowed: 'ask_administrator',
   step_up_required: 'ask_administrator',
-  hash_mismatch: 'prepare_again',
+  // A change-set never changes its hash, so another hash is a wrong argument.
+  hash_mismatch: 'other_arguments',
   count_mismatch: 'other_arguments',
   comment_required: 'other_arguments',
   comment_invalid: 'other_arguments',

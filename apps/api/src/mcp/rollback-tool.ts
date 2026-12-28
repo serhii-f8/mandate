@@ -49,7 +49,8 @@ const REASON_TEXT: Readonly<Record<RollbackReason, (id: string, status: string) 
 /** What to do next (SEC-11): an order is kept by rolling back the later step, another change-set. */
 const NEXT_STEP: Readonly<Record<RollbackReason | Exclude<RollbackRefusal['refusal'], 'not_rollbackable'>, FixedStep>> = {
   not_found: 'other_arguments',
-  hash_mismatch: 'prepare_again',
+  // A change-set never changes its hash, so another hash is a wrong argument.
+  hash_mismatch: 'other_arguments',
   policy_denied: 'ask_administrator',
   already_rolled_back: 'other_arguments',
   not_finished: 'other_arguments',

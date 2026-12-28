@@ -263,6 +263,13 @@ describe('APR-8 decide_changeset widget tool', () => {
     expect(await s.repository.approvals(ID)).toEqual([]);
   });
 
+  it('SEC-11 SEC-9 a wrong hash is a wrong argument: a change-set never changes its hash', async () => {
+    const s = await setup();
+    const answer = await s.call(bob, { hash: `sha256:${'b'.repeat(64)}` });
+    expect(text(answer)).toMatch(/ Call it again with other arguments\.$/);
+    expect(answer).toMatchObject({ isError: true, structuredContent: { code: 'hash_mismatch' } });
+  });
+
   it('APR-8 a refusal answers the fixed refusal text and reports its code', async () => {
     const s = await setup();
     const answer = await s.call(bob, { count: 3 });

@@ -81,7 +81,7 @@ const NEXT_STEP = {
   file_not_found: 'other_arguments',
   file_too_large: 'other_arguments',
   file_type_not_allowed: 'other_arguments',
-  // Preparation and execution. `nextStepOf` answers for every failure of a change-set that exists.
+  // Preparation and execution; `nextStepOf` adds most other failures of a change-set that exists.
   incomplete_read: 'prepare_again',
   lookup_failed: 'prepare_again',
   cancelled: 'prepare_again',
@@ -122,9 +122,15 @@ function codeOf(r: InvocationResult): keyof typeof NEXT_STEP {
   return isKnown(code) ? code : 'internal';
 }
 
-/** A failed preparation is prepared again, whatever failed it, unless the execution service was not there to prepare it. */
+/**
+ * A failed preparation is prepared again, unless the same call would fail the same way: on what it
+ * names, on the configuration, on an upstream tool an operator has to review, or without the
+ * execution service.
+ */
 function nextStepOf(r: InvocationResult, code: keyof typeof NEXT_STEP): NextStep {
-  return r.structured?.changeset !== undefined && code !== 'executor_unavailable' ? 'prepare_again' : NEXT_STEP[code];
+  const next = NEXT_STEP[code];
+  if (r.structured?.changeset === undefined || next === 'other_arguments' || next === 'ask_administrator') return next;
+  return code === 'executor_unavailable' || code === 'upstream_changed' ? next : 'prepare_again';
 }
 
 /** An operation's result on the wire; `correlationId` is that of the request, for a failure to name (SEC-11). */

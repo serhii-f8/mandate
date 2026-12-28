@@ -12,7 +12,7 @@ import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { excludableIn, excludeItems, type ExclusionDeps } from '../changesets/exclusions.js';
 import { preparedAnswer, toCallToolResult } from '../changesets/results.js';
 import { notFound } from './changeset-tools.js';
-import { refusal, type FixedStep } from './refusals.js';
+import { refusal, refusalInStatus, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
@@ -41,7 +41,10 @@ function refused(id: string, r: DeriveRefusal): { code: string; result: CallTool
   const answer = (text: string, next: FixedStep): { code: string; result: CallToolResult } => ({ code, result: refusal(code, text, next, { structured: { changesetId: id } }) });
   switch (r.reason) {
     case 'not_prepared':
-      return answer(r.status === 'expired' ? `Change-set ${id} has expired.` : `Change-set ${id} cannot be edited in status ${r.status}.`, 'prepare_again');
+      return {
+        code,
+        result: refusalInStatus(code, r.status === 'expired' ? `Change-set ${id} has expired.` : `Change-set ${id} cannot be edited in status ${r.status}.`, r.status, { changesetId: id }),
+      };
     case 'expired':
       return answer(`Change-set ${id} has expired.`, 'prepare_again');
     case 'hash_mismatch':

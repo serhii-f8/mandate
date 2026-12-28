@@ -148,7 +148,7 @@ describe('MCP-8 rollback_changeset', () => {
 
   it('MCP-8 each refusal has its fixed text and code', async () => {
     const cases: { name: string; setup: Setup; args?: Record<string, unknown>; snapshot?: Snapshot; code: string; reason?: string; text: string; next: string }[] = [
-      { name: 'hash', setup: {}, args: { hash: OTHER_HASH }, code: 'hash_mismatch', text: 'The change-set changed; review it again.', next: 'Prepare the change-set again.' },
+      { name: 'hash', setup: {}, args: { hash: OTHER_HASH }, code: 'hash_mismatch', text: 'The change-set changed; review it again.', next: 'Call it again with other arguments.' },
       {
         name: 'requested',
         setup: { rollbackRequest: true },

@@ -17,10 +17,11 @@ import {
   planCreatedEvent,
   planShapeRefusal,
   type ChangeSetRepository,
+  type ChangeSetStatus,
   type CreatePlanRefusal,
   type PlanRecord,
 } from '@mandate/core';
-import { refusal, type FixedStep } from './refusals.js';
+import { refusal, refusalInStatus } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
@@ -60,14 +61,12 @@ const REFUSAL_TEXT: Readonly<Record<AnsweredRefusal, (id: string) => string>> = 
   too_many_steps: () => `A plan holds at most ${String(PLAN_MAX_STEPS)} change-sets.`,
 };
 
-/** Only a change-set that is not prepared can be put right by preparing it again; the rest is about the list. */
-const nextStep = (reason: AnsweredRefusal): FixedStep => (reason === 'not_prepared' ? 'prepare_again' : 'other_arguments');
-
-function refused(reason: CreatePlanRefusal, changesetId?: string): CallToolResult {
+/** `status` is that of a change-set that is not prepared; every other refusal is about the list (SEC-11). */
+function refused(reason: CreatePlanRefusal, changesetId?: string, status?: ChangeSetStatus): CallToolResult {
   const answered: AnsweredRefusal = reason === 'not_requester' ? 'not_found' : reason;
-  return refusal(answered, REFUSAL_TEXT[answered](changesetId ?? ''), nextStep(answered), {
-    structured: { reason: answered, ...(changesetId === undefined ? {} : { changesetId }) },
-  });
+  const text = REFUSAL_TEXT[answered](changesetId ?? '');
+  const structured = { reason: answered, ...(changesetId === undefined ? {} : { changesetId }) };
+  return answered === 'not_prepared' ? refusalInStatus(answered, text, status, structured) : refusal(answered, text, 'other_arguments', { structured });
 }
 
 function validate(args: unknown): ArgumentCheck {
@@ -85,6 +84,12 @@ export function createPlanTool(deps: PlanToolDeps): BuiltinTool {
       if ((await deps.repository.get(id))?.requester !== subject) return id;
     }
     return undefined;
+  }
+
+  /** The status `id` has now; one that is due to expire still reads `prepared` in the store. */
+  async function statusOf(id: string, now: Date): Promise<ChangeSetStatus | undefined> {
+    const record = await deps.repository.get(id);
+    return record?.status === 'prepared' && record.expiresAt.getTime() <= now.getTime() ? 'expired' : record?.status;
   }
 
   return {
@@ -130,7 +135,8 @@ export function createPlanTool(deps: PlanToolDeps): BuiltinTool {
       });
       if (!result.ok) {
         report({ errorCode: result.reason });
-        return refused(result.reason, result.changesetId);
+        const status = result.reason === 'not_prepared' && result.changesetId !== undefined ? await statusOf(result.changesetId, now) : undefined;
+        return refused(result.reason, result.changesetId, status);
       }
       const stored = await deps.repository.planSteps(result.plan.id);
       // Created in this call and never deleted; a missing plan is a storage fault, not an answer.

@@ -141,6 +141,24 @@ describe('change-set answers', () => {
     expect(correlated(down)).toMatchObject({ content: [{ text: `${down.text} Give the correlation ID corr-1 to the operator.` }, {}], structuredContent: { code: 'executor_unavailable' } });
   });
 
+  it('SEC-11 a failed preparation that the same call cannot put right says what can', () => {
+    const administrator = 'Ask whoever administers this installation.';
+    const other = 'Call it again with other arguments.';
+    for (const [errorCode, sentence] of [
+      ['credential_missing', administrator],
+      ['credential_unusable', administrator],
+      ['egress_denied', administrator],
+      ['operation_unavailable', administrator],
+      ['too_many_targets', other],
+      ['targets_missing', other],
+      ['duplicate_targets', other],
+      ['upstream_changed', 'Give the correlation ID corr-1 to the operator.'],
+    ] as const) {
+      const answer = preparationErrorAnswer(record('failed', { errorCode }));
+      expect(toCallToolResult(answer, 'corr-1'), errorCode).toMatchObject({ content: [{ text: `${answer.text} ${sentence}` }, {}], structuredContent: { ...answer.structured, code: errorCode } });
+    }
+  });
+
   it('SEC-11 a failed read says who can help, by its code; a code that is not listed is internal', () => {
     for (const [errorCode, code, sentence] of [
       ['busy', 'busy', 'Wait 60 seconds and call it again.'],

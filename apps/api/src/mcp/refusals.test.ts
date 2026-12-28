@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
-import { completeRefusal, NEXT_STEP_TEXT, refusal, splitNextStep, type NextStep } from './refusals.js';
+import { completeRefusal, NEXT_STEP_TEXT, refusal, refusalInStatus, splitNextStep, type NextStep } from './refusals.js';
 
 const CORRELATION = '7d0a4c52-3f0e-4e0f-9a53-1f0a7a0f0c11';
 
@@ -58,6 +58,49 @@ describe('SEC-11 completeRefusal', () => {
       content: [{ type: 'text', text: STEPS.tell_operator }],
       structuredContent: { code: 'internal' },
     });
+  });
+
+  it('SEC-11 an error with its own code but no next step keeps the code and gets the operator sentence', () => {
+    const coded: CallToolResult = {
+      isError: true,
+      content: [{ type: 'text', text: 'It broke.' }, { type: 'text', text: '{"code":"own"}' }],
+      structuredContent: { code: 'own' },
+    };
+    const completed = completeRefusal(coded, CORRELATION);
+    expect(completed).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: `It broke. ${STEPS.tell_operator}` }, { type: 'text', text: '{"code":"own"}' }],
+      structuredContent: { code: 'own' },
+    });
+    expect(completeRefusal(completed, CORRELATION)).toBe(completed);
+    // And the other way round: a sentence without a code gets no second one.
+    const worded = completeRefusal({ isError: true, content: [{ type: 'text', text: `Gone. ${STEPS.prepare_again}` }] }, CORRELATION);
+    expect(worded).toEqual({ isError: true, content: [{ type: 'text', text: `Gone. ${STEPS.prepare_again}` }], structuredContent: { code: 'internal' } });
+  });
+
+  it('SEC-11 the next step follows the status of the change-set: prepared again only when it is dead', () => {
+    const sentences = {
+      preparing: 'Wait 2 seconds and call it again.',
+      prepared: STEPS.other_arguments,
+      pending_approval: STEPS.other_arguments,
+      approved: STEPS.other_arguments,
+      executing: STEPS.other_arguments,
+      completed: STEPS.other_arguments,
+      completed_with_errors: STEPS.other_arguments,
+      rejected: STEPS.other_arguments,
+      rolling_back: STEPS.other_arguments,
+      rolled_back: STEPS.other_arguments,
+      failed: STEPS.prepare_again,
+      expired: STEPS.prepare_again,
+      cancelled: STEPS.prepare_again,
+    } as const;
+    for (const [status, sentence] of Object.entries(sentences) as [keyof typeof sentences, string][]) {
+      expect(refusalInStatus('wrong_status', 'No.', status, { changesetId: 'cs-1' }), status).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: `No. ${sentence}` }],
+        structuredContent: { changesetId: 'cs-1', code: 'wrong_status' },
+      });
+    }
   });
 
   it('SEC-11 leaves a refusal with a code and a successful answer as they are', () => {

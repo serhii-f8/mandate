@@ -155,7 +155,7 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
       { name: 'foreign change-set', code: 'not_found', caller: bob, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} was not found.`, next: 'Call it again with other arguments.' },
       { name: 'due to expire', code: 'expired', setup: { expiresAt: NOW }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
       { name: 'already expired', code: 'expired', setup: { stage: 'expired' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
-      { name: 'not prepared', code: 'not_prepared', setup: { stage: 'executing' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} cannot be edited in status executing.`, next: 'Prepare the change-set again.' },
+      { name: 'not prepared', code: 'not_prepared', setup: { stage: 'executing' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} cannot be edited in status executing.`, next: 'Call it again with other arguments.' },
       { name: 'stale hash', code: 'hash_mismatch', args: { changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, text: 'The change-set changed; review it again.', next: 'Prepare the change-set again.' },
       {
         name: 'control character',
