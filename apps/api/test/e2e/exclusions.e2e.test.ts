@@ -122,7 +122,7 @@ describe('CS-5 MCP-8 exclude_changeset_items end to end', () => {
     // MCP-6: refusals for alice's own change-set name it and link its page.
     const page = `${api.url}/app/changesets/${source.id}`;
     const named = { changesetId: source.id, pageUrl: page };
-    expect(stale.result).toMatchObject({ isError: true, content: [{ type: 'text', text: `The change-set changed; review it again. Open: ${page} Prepare the change-set again.` }], structuredContent: named });
+    expect(stale.result).toMatchObject({ isError: true, content: [{ type: 'text', text: `The change-set changed; review it again. Open: ${page} Call it again with other arguments.` }], structuredContent: named });
     const nothing = await exclude(alice, source, { exclude: ['SKU-0001', 'SKU-0002', 'SKU-0003'] });
     expect(nothing.result).toMatchObject({
       isError: true,

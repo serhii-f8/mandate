@@ -46,7 +46,9 @@ export interface DeriveRequest {
 }
 
 export type DeriveRefusal =
-  | { readonly reason: 'not_found' | 'not_excludable' | 'expired' | 'hash_mismatch' | 'invalid_request' | 'empty_request' | 'nothing_left' | 'process_ended' }
+  | { readonly reason: 'not_found' | 'not_excludable' | 'expired' | 'invalid_request' | 'empty_request' | 'nothing_left' | 'process_ended' }
+  /** `unknownVersion`: the given hash is right, and this release cannot recompute the stored one (CS-4). */
+  | { readonly reason: 'hash_mismatch'; readonly unknownVersion?: true }
   | { readonly reason: 'not_prepared'; readonly status: ChangeSetStatus }
   | { readonly reason: 'unknown_items'; readonly count: number };
 
@@ -100,7 +102,7 @@ export async function deriveChangeSet(deps: DeriveDeps, req: DeriveRequest): Pro
   if (source.status !== 'prepared') return { ok: false, reason: 'not_prepared', status: source.status };
   if (source.hash !== req.hash) return { ok: false, reason: 'hash_mismatch' };
   // CS-4: a seal this release cannot recompute is a mismatch, refused before any row is created.
-  if (!isKnownHashVersion(source.hashVersion ?? 1)) return { ok: false, reason: 'hash_mismatch' };
+  if (!isKnownHashVersion(source.hashVersion ?? 1)) return { ok: false, reason: 'hash_mismatch', unknownVersion: true };
 
   // 6–7.
   if (req.exclude.length + req.include.length > MAX_DERIVE_TARGETS) return { ok: false, reason: 'invalid_request' };

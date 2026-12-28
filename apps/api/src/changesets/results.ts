@@ -81,7 +81,9 @@ const NEXT_STEP = {
   file_not_found: 'other_arguments',
   file_too_large: 'other_arguments',
   file_type_not_allowed: 'other_arguments',
-  // Preparation and execution; `nextStepOf` adds most other failures of a change-set that exists.
+  // An execution started, so it may have written; what it left is looked at, not written again.
+  execution_failed: 'other_arguments',
+  // Preparation; `nextStepOf` adds most other failures of a change-set that exists.
   incomplete_read: 'prepare_again',
   lookup_failed: 'prepare_again',
   cancelled: 'prepare_again',
@@ -90,7 +92,6 @@ const NEXT_STEP = {
   preparation_interrupted: 'prepare_again',
   executor_error: 'prepare_again',
   workflow_closed: 'prepare_again',
-  execution_failed: 'prepare_again',
   // What only the installation's configuration can change.
   operation_unavailable: 'ask_administrator',
   risk_not_supported: 'ask_administrator',

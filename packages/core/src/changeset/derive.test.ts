@@ -432,7 +432,7 @@ describe('CS-5 derived change-sets', () => {
       // A row from a newer release: the type does not admit 4 (a later version), the database column does.
       const newer = { ...s.source, hashVersion: 4 as never };
       s.repo.sets.set(SOURCE_ID, newer);
-      expect(await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).toEqual({ ok: false, reason: 'hash_mismatch' });
+      expect(await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).toEqual({ ok: false, reason: 'hash_mismatch', unknownVersion: true });
       expect([...s.repo.sets.keys()]).toEqual([SOURCE_ID]);
     });
   });

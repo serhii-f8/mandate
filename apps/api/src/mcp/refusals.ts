@@ -7,7 +7,7 @@
  * content enters one (SEC-3, SEC-5).
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import type { ChangeSetStatus } from '@mandate/core';
+import { executionStarted, type ChangeSetRecord, type ChangeSetStatus } from '@mandate/core';
 import { TASK_POLL_INTERVAL_MS } from './tasks/task-result.js';
 
 export type NextStep = 'other_arguments' | 'prepare_again' | 'wait' | 'ask_administrator' | 'tell_operator';
@@ -46,13 +46,27 @@ export function refusal(code: string, text: string, next: NextStep, extra: Refus
   return { isError: true, content: [{ type: 'text', text: `${text} ${sentence}` }], structuredContent: { ...extra.structured, code } };
 }
 
-/** A change-set that is being prepared is looked at again as often as a task is. */
-const PREPARING_WAIT_SECONDS = TASK_POLL_INTERVAL_MS / 1000;
+/** The wait for something that is about to change, such as a change-set that is being prepared: as often as a task is looked at. */
+export const SHORT_WAIT_SECONDS = TASK_POLL_INTERVAL_MS / 1000;
+
+/** What decides whether a change-set may be prepared again. */
+type Repeatable = Pick<ChangeSetRecord, 'executionRequest' | 'plan' | 'processRun'>;
+
+/**
+ * The next step for a change-set that can no longer be used: "prepare it again" only when its
+ * execution never started, or its writes could happen twice, and it is a step of no plan and no
+ * process run, or the write would leave their order and guards (EXE-13, PRC-7, PRC-8). A
+ * change-set that is not there is nothing to prepare again.
+ */
+export function prepareAgain(record: Repeatable | undefined): 'prepare_again' | 'other_arguments' {
+  return record === undefined || executionStarted(record) || record.plan !== undefined || record.processRun !== undefined ? 'other_arguments' : 'prepare_again';
+}
 
 /**
  * What to do about a change-set whose status refuses the call: it is prepared again only when it is
- * dead. One that waits, runs or is done must not be prepared a second time, or its writes happen
- * twice; a rejected one was decided by a person, so it is not simply prepared again either.
+ * dead, and then by `prepareAgain`. One that waits, runs or is done must not be prepared a second
+ * time, or its writes happen twice; a rejected one was decided by a person, so it is not simply
+ * prepared again either.
  */
 const STATUS_NEXT_STEP: Readonly<Record<ChangeSetStatus, 'prepare_again' | 'wait' | 'other_arguments'>> = {
   preparing: 'wait',
@@ -70,10 +84,11 @@ const STATUS_NEXT_STEP: Readonly<Record<ChangeSetStatus, 'prepare_again' | 'wait
   cancelled: 'prepare_again',
 };
 
-/** A refusal because of the status a change-set has; an unknown status names no change-set to prepare again. */
-export function refusalInStatus(code: string, text: string, status: ChangeSetStatus | undefined, structured: Structured): CallToolResult {
+/** A refusal because of the `status` a change-set has; `record` is that change-set as it is stored. */
+export function refusalInStatus(code: string, text: string, status: ChangeSetStatus | undefined, record: Repeatable | undefined, structured: Structured): CallToolResult {
   const next = status === undefined ? 'other_arguments' : STATUS_NEXT_STEP[status];
-  return next === 'wait' ? refusal(code, text, next, { seconds: PREPARING_WAIT_SECONDS, structured }) : refusal(code, text, next, { structured });
+  if (next === 'wait') return refusal(code, text, next, { seconds: SHORT_WAIT_SECONDS, structured });
+  return refusal(code, text, next === 'prepare_again' ? prepareAgain(record) : next, { structured });
 }
 
 const SENTENCE = new RegExp(

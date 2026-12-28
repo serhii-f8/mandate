@@ -7,12 +7,12 @@
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { createSchemaCompiler } from '@mandate/config';
-import { CHANGESET_TEXT, READ_RESULT_TEXT, type DeriveRefusal } from '@mandate/core';
+import { CHANGESET_TEXT, READ_RESULT_TEXT, type ChangeSetRecord, type DeriveRefusal } from '@mandate/core';
 import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { excludableIn, excludeItems, type ExclusionDeps } from '../changesets/exclusions.js';
 import { preparedAnswer, toCallToolResult } from '../changesets/results.js';
 import { notFound } from './changeset-tools.js';
-import { refusal, refusalInStatus, type FixedStep } from './refusals.js';
+import { prepareAgain, refusal, refusalInStatus, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
@@ -32,8 +32,8 @@ const EXCLUDE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** The fixed answer and audit code of a refusal; an already expired source reads as expired (as `decide`). */
-function refused(id: string, r: DeriveRefusal): { code: string; result: CallToolResult } {
+/** The fixed answer and audit code of a refusal; an already expired source reads as expired (as `decide`). `source` is the change-set as it is stored now. */
+function refused(id: string, r: DeriveRefusal, source: ChangeSetRecord | undefined): { code: string; result: CallToolResult } {
   if (r.reason === 'not_found') return { code: r.reason, result: notFound(id) };
   const code = r.reason === 'not_prepared' && r.status === 'expired' ? 'expired' : r.reason;
   // Every refusal but not_found comes after the requester check, so it names the caller's own
@@ -43,12 +43,13 @@ function refused(id: string, r: DeriveRefusal): { code: string; result: CallTool
     case 'not_prepared':
       return {
         code,
-        result: refusalInStatus(code, r.status === 'expired' ? `Change-set ${id} has expired.` : `Change-set ${id} cannot be edited in status ${r.status}.`, r.status, { changesetId: id }),
+        result: refusalInStatus(code, r.status === 'expired' ? `Change-set ${id} has expired.` : `Change-set ${id} cannot be edited in status ${r.status}.`, r.status, source, { changesetId: id }),
       };
     case 'expired':
-      return answer(`Change-set ${id} has expired.`, 'prepare_again');
+      return answer(`Change-set ${id} has expired.`, prepareAgain(source));
     case 'hash_mismatch':
-      return answer('The change-set changed; review it again.', 'prepare_again');
+      // A wrong hash is a wrong argument; a seal this release cannot read is no fault of the call (CS-4).
+      return answer('The change-set changed; review it again.', r.unknownVersion === true ? prepareAgain(source) : 'other_arguments');
     case 'invalid_request':
       return answer('At most 1000 target IDs per call, each 1 to 512 characters without control characters.', 'other_arguments');
     case 'empty_request':
@@ -58,7 +59,7 @@ function refused(id: string, r: DeriveRefusal): { code: string; result: CallTool
     case 'not_excludable':
       return answer(`Change-set ${id} is a single upstream call; it has no items to exclude.`, 'other_arguments');
     case 'process_ended':
-      return answer(PROCESS_ENDED_TEXT, 'prepare_again');
+      return answer(PROCESS_ENDED_TEXT, 'other_arguments');
     case 'nothing_left':
       return answer('Excluding these items would leave nothing to change.', 'other_arguments');
   }
@@ -89,7 +90,7 @@ export function excludeChangesetItemsTool(deps: ExclusionDeps): BuiltinTool {
         excludable: excludableIn(snapshot),
       });
       if (!outcome.ok) {
-        const { code, result } = refused(sourceId, outcome);
+        const { code, result } = refused(sourceId, outcome, await deps.repository.get(sourceId));
         report({ errorCode: code });
         return result;
       }

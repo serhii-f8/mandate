@@ -129,7 +129,6 @@ describe('change-set answers', () => {
       [preparationErrorAnswer(record('failed', { errorCode: 'timeout' })), 'timeout'],
       [preparationErrorAnswer(record('cancelled')), 'cancelled'],
       [expiredDuringPreparationAnswer(record('expired')), 'expired'],
-      [executionAnswer(record('failed'), {}), 'execution_failed'],
       // A code nobody listed is not served as one; the change-set block carries it as before.
       [preparationErrorAnswer(record('failed', { errorCode: 'new_code' })), 'internal'],
     ] as const) {
@@ -139,6 +138,15 @@ describe('change-set answers', () => {
     }
     const down = preparationErrorAnswer(record('failed', { errorCode: 'executor_unavailable' }));
     expect(correlated(down)).toMatchObject({ content: [{ text: `${down.text} Give the correlation ID corr-1 to the operator.` }, {}], structuredContent: { code: 'executor_unavailable' } });
+  });
+
+  it('SEC-11 a failed execution is not prepared again: it started, so it may have written', () => {
+    const answer = executionAnswer(record('failed'), {});
+    expect(toCallToolResult(answer, 'corr-1')).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: `${answer.text} Call it again with other arguments.` }],
+      structuredContent: { ...answer.structured, code: 'execution_failed' },
+    });
   });
 
   it('SEC-11 a failed preparation that the same call cannot put right says what can', () => {

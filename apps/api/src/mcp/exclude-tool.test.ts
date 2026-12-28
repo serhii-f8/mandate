@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
-import { CHANGESET_TEXT, READ_RESULT_TEXT, type Caller, type ChangeSetStatus } from '@mandate/core';
+import { CHANGESET_TEXT, READ_RESULT_TEXT, RunStepNotTakenError, type Caller, type ChangeSetStatus } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository } from '@mandate/testing';
 import { preparedAnswer } from '../changesets/results.js';
 import type { AuditDetails } from './audited-tool.js';
@@ -156,7 +156,7 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
       { name: 'due to expire', code: 'expired', setup: { expiresAt: NOW }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
       { name: 'already expired', code: 'expired', setup: { stage: 'expired' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
       { name: 'not prepared', code: 'not_prepared', setup: { stage: 'executing' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} cannot be edited in status executing.`, next: 'Call it again with other arguments.' },
-      { name: 'stale hash', code: 'hash_mismatch', args: { changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, text: 'The change-set changed; review it again.', next: 'Prepare the change-set again.' },
+      { name: 'stale hash', code: 'hash_mismatch', args: { changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, text: 'The change-set changed; review it again.', next: 'Call it again with other arguments.' },
       {
         name: 'control character',
         code: 'invalid_request',
@@ -191,6 +191,39 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
       expect(reportedAll()).toEqual({ errorCode: c.code });
       expect(started).toEqual([]);
     });
+  });
+
+  it.each([
+    ['is a step of nothing', {}, 'Prepare the change-set again.'],
+    ['is a step of a run', { processRun: { id: 'run-1', position: 0 } }, 'Call it again with other arguments.'],
+    ['is a step of a plan', { plan: { id: 'plan-1', step: 1 } }, 'Call it again with other arguments.'],
+  ] as const)('SEC-11 CS-4 a change-set whose hash version is unknown, or that is dead, is prepared again only when it %s', async (_case, membership, next) => {
+    const { tool, ctx, repository } = await setup();
+    const get = repository.get.bind(repository);
+    const run = async (extra: object): Promise<string> => {
+      repository.get = async (id) => {
+        const record = await get(id);
+        return record === undefined ? undefined : ({ ...record, ...membership, ...extra });
+      };
+      return texts(plain(await tool.handler({ changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, ctx(alice)))).join('');
+    };
+    // A row from a newer release: the seal is what cannot be used, not the argument.
+    expect(await run({ hashVersion: 4 })).toBe(`The change-set changed; review it again. ${next}`);
+    expect(await run({ status: 'expired' })).toBe(`Change-set ${SOURCE} has expired. ${next}`);
+    expect(await run({ status: 'cancelled' })).toBe(`Change-set ${SOURCE} cannot be edited in status cancelled. ${next}`);
+    expect(await run({ status: 'cancelled', executionRequest: {} })).toBe(`Change-set ${SOURCE} cannot be edited in status cancelled. Call it again with other arguments.`);
+    expect(await run({ expiresAt: NOW })).toBe(`Change-set ${SOURCE} has expired. ${next}`);
+  });
+
+  it('PRC-7 SEC-11 a step of an ended run is not prepared again on its own', async () => {
+    const { tool, ctx, repository } = await setup();
+    repository.completePreparation = () => {
+      repository.completePreparation = () => Promise.resolve(undefined);
+      return Promise.reject(new RunStepNotTakenError('process_ended'));
+    };
+    const result = plain(await tool.handler({ changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, ctx(alice)));
+    expect(texts(result)).toEqual(['The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again. Call it again with other arguments.']);
+    expect(result.structuredContent).toEqual({ changesetId: SOURCE, code: 'process_ended' });
   });
 
   it('CS-5 exclude_changeset_items refuses an opaque change-set', async () => {

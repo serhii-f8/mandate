@@ -2,7 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
-import type { AuditEventInput, Caller, ChangeSetRepository, CreatePlanRefusal } from '@mandate/core';
+import type { AuditEventInput, Caller, ChangeSetRecord, ChangeSetRepository, CreatePlanRefusal } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository } from '@mandate/testing';
 import type { AuditDetails } from './audited-tool.js';
 import { createPlanTool, PLAN_TOOL } from './plan-tool.js';
@@ -184,6 +184,24 @@ describe('MCP-10 create_plan', () => {
       expect(result.content, status).toEqual([{ type: 'text', text: `Change-set ${B} is not prepared, or has expired; only prepared change-sets can be put in a plan. ${next}` }]);
       expect(result.structuredContent, status).toEqual({ reason: 'not_prepared', changesetId: B, code: 'not_prepared' });
     }
+  });
+
+  it.each([
+    ['its execution started', { executionRequest: {} }],
+    ['it is a step of a run', { processRun: { id: 'run-1', position: 0 } }],
+    ['it is a step of a plan', { plan: { id: 'plan-1', step: 1 } }],
+  ] as const)('SEC-11 not_prepared does not say to prepare a dead change-set again when %s', async (_case, membership) => {
+    const { store } = await setup();
+    const get = store.get.bind(store);
+    // Only that the member is there matters.
+    store.get = async (id) => {
+      const record = await get(id);
+      return record === undefined || id !== B ? record : ({ ...record, status: 'failed', ...membership } as ChangeSetRecord);
+    };
+    store.createPlan = () => Promise.resolve({ ok: false, reason: 'not_prepared', changesetId: B });
+    const tool = createPlanTool({ repository: store, newId: () => PLAN_ID, now: () => NOW });
+    const result = plain(await tool.handler({ title: 'x', changesets: [A, B] }, { caller: alice, snapshot: undefined as never, correlationId: 'c', tasks: false, report: () => undefined }));
+    expect(result.content).toEqual([{ type: 'text', text: `Change-set ${B} is not prepared, or has expired; only prepared change-sets can be put in a plan. Call it again with other arguments.` }]);
   });
 
   it('MCP-10 SEC-1 another user\'s change-set reads as not found and never yields its operation or status', async () => {

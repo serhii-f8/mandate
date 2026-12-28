@@ -2,7 +2,9 @@
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
+import type { ChangeSetRecord } from '@mandate/core';
 import { completeRefusal, NEXT_STEP_TEXT, refusal, refusalInStatus, splitNextStep, type NextStep } from './refusals.js';
+import { TASK_POLL_INTERVAL_MS } from './tasks/task-result.js';
 
 const CORRELATION = '7d0a4c52-3f0e-4e0f-9a53-1f0a7a0f0c11';
 
@@ -79,6 +81,7 @@ describe('SEC-11 completeRefusal', () => {
   });
 
   it('SEC-11 the next step follows the status of the change-set: prepared again only when it is dead', () => {
+    const alone = {};
     const sentences = {
       preparing: 'Wait 2 seconds and call it again.',
       prepared: STEPS.other_arguments,
@@ -95,12 +98,31 @@ describe('SEC-11 completeRefusal', () => {
       cancelled: STEPS.prepare_again,
     } as const;
     for (const [status, sentence] of Object.entries(sentences) as [keyof typeof sentences, string][]) {
-      expect(refusalInStatus('wrong_status', 'No.', status, { changesetId: 'cs-1' }), status).toEqual({
+      expect(refusalInStatus('wrong_status', 'No.', status, alone, { changesetId: 'cs-1' }), status).toEqual({
         isError: true,
         content: [{ type: 'text', text: `No. ${sentence}` }],
         structuredContent: { changesetId: 'cs-1', code: 'wrong_status' },
       });
     }
+  });
+
+  it('SEC-11 EXE-13 PRC-7 a dead change-set is not prepared again once its execution started, or when it is a step of a plan or a run', () => {
+    // Only that it is there matters.
+    const started = { executionRequest: {} } as Pick<ChangeSetRecord, 'executionRequest'>;
+    const members = [started, { plan: { id: 'plan-1', step: 1 } }, { processRun: { id: 'run-1', position: 0 } }, undefined];
+    for (const status of ['failed', 'expired', 'cancelled'] as const) {
+      for (const record of members) {
+        expect(refusalInStatus('wrong_status', 'No.', status, record, {}).content, `${status} ${JSON.stringify(record)}`).toEqual([{ type: 'text', text: `No. ${STEPS.other_arguments}` }]);
+      }
+    }
+  });
+
+  it('SEC-11 the wait for a preparation is a whole number of seconds, or its sentence would not be found again', () => {
+    expect(TASK_POLL_INTERVAL_MS % 1000).toBe(0);
+    const [first] = refusalInStatus('wrong_status', 'No.', 'preparing', {}, {}).content;
+    const text = first?.type === 'text' ? first.text : '';
+    expect(text).toMatch(/ Wait \d+ seconds and call it again\.$/);
+    expect(splitNextStep(text)?.lead).toBe('No.');
   });
 
   it('SEC-11 leaves a refusal with a code and a successful answer as they are', () => {

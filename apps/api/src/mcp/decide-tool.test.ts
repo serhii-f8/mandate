@@ -131,7 +131,7 @@ class SpyExecutor implements ChangeSetExecutor {
   }
 }
 
-async function setup(options: { steps?: readonly string[]; widget?: boolean } = {}) {
+async function setup(options: { steps?: readonly string[]; widget?: boolean; now?: Date } = {}) {
   const audit = new InMemoryAuditLog();
   const repository = new InMemoryChangeSetRepository(audit);
   const event = { id: 'e0', actor: 'alice', action: 'changeset.transition' as const, outcome: 'ok' as const, correlationId: 'c0', details: {} };
@@ -160,7 +160,7 @@ async function setup(options: { steps?: readonly string[]; widget?: boolean } = 
   const executor = new SpyExecutor(new InMemoryExecutor({ repository, writer: new ScriptedWriter(), batchSizeOf: () => 100 }));
   let n = 0;
   const newId = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-  const approvals = new ApprovalService({ repository, executor, audit, newId, now: () => NOW });
+  const approvals = new ApprovalService({ repository, executor, audit, newId, now: () => options.now ?? NOW });
   const tool = decideChangesetTool({
     repository,
     newId,
@@ -268,6 +268,13 @@ describe('APR-8 decide_changeset widget tool', () => {
     const answer = await s.call(bob, { hash: `sha256:${'b'.repeat(64)}` });
     expect(text(answer)).toMatch(/ Call it again with other arguments\.$/);
     expect(answer).toMatchObject({ isError: true, structuredContent: { code: 'hash_mismatch' } });
+  });
+
+  it('SEC-11 an approver of an expired change-set is not told to prepare it: somebody else did', async () => {
+    const s = await setup({ now: FAR });
+    const answer = await s.call(bob);
+    expect(text(answer)).toMatch(/ Call it again with other arguments\.$/);
+    expect(answer).toMatchObject({ isError: true, structuredContent: { code: 'expired' } });
   });
 
   it('APR-8 a refusal answers the fixed refusal text and reports its code', async () => {

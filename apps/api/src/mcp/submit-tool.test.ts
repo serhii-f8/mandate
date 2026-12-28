@@ -7,6 +7,7 @@ import {
   ExecutorUnavailable,
   type Caller,
   type ChangeSetExecutor,
+  type ChangeSetRecord,
   type ExecutionProgress,
   type StartOutcome,
   type StartRequest,
@@ -350,6 +351,26 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     expect(tasks.created).toEqual([]);
   });
 
+  it.each([
+    ['its execution started', { executionRequest: {} }],
+    ['it is a step of a run', { processRun: { id: '77777777-7777-4777-8777-777777777777', position: 0 } }],
+    ['it is a step of a plan', { plan: { id: '88888888-8888-4888-8888-888888888888', step: 1 } }],
+  ] as const)('SEC-11 a dead change-set is not prepared again when %s', async (_case, membership) => {
+    const { tool, ctx, executor, repository } = await setup();
+    const get = repository.get.bind(repository);
+    // Only that the member is there matters.
+    repository.get = async (id) => {
+      const record = await get(id);
+      return record === undefined ? undefined : ({ ...record, ...membership } as ChangeSetRecord);
+    };
+    for (const reason of ['expired', 'hash_mismatch'] as const) {
+      executor.answer = { ok: false, reason };
+      expect(text(plain(await tool.handler(args(), ctx(alice)))), reason).toMatch(/ Call it again with other arguments\.$/);
+    }
+    await repository.transition(ID, ['prepared'], 'cancelled', { id: 'x0', actor: 'alice', action: 'changeset.transition', outcome: 'ok', correlationId: 'c0', details: {} });
+    expect(text(plain(await tool.handler(args(), ctx(alice))))).toBe(`Change-set ${ID} cannot be submitted in status cancelled. Call it again with other arguments.`);
+  });
+
   it('MCP-8 wrong status names it', async () => {
     const { tool, ctx, executor } = await setup({ stage: 'preparing' });
     const result = plain(await tool.handler(args(), ctx(alice)));
@@ -448,7 +469,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
       { ok: false, reason: 'process_ended' },
       'The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.',
       'process_ended',
-      'Prepare the change-set again.',
+      'Call it again with other arguments.',
     ],
   ];
   for (const [outcome, expected, code, next] of refusals) {
@@ -483,7 +504,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     executor.answer = { ok: false, reason: 'plan_blocked' };
     const result = plain(await tool.handler(args(), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} is blocked: step 1 of its plan ended cancelled, so this step cannot start. Prepare the change-set again.`);
+    expect(text(result)).toBe(`Change-set ${ID} is blocked: step 1 of its plan ended cancelled, so this step cannot start. Call it again with other arguments.`);
   });
 
   it.each(['cancelled', 'executing'] as const)('SEC-11 not_executable follows the status the change-set has now (%s)', async (status) => {
@@ -503,8 +524,10 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
   it.each([
     ['prepared', 'Wait 60 seconds and call it again.'],
     ['executing', 'Wait 60 seconds and call it again.'],
-    ['cancelled', 'Prepare the change-set again.'],
-    ['completed_with_errors', 'Prepare the change-set again.'],
+    ['cancelled', 'Call it again with other arguments.'],
+    ['completed_with_errors', 'Call it again with other arguments.'],
+    // It completed between the refusal and this look: the same call passes now.
+    ['completed', 'Wait 2 seconds and call it again.'],
   ] as const)('SEC-11 PRC-8 process_blocked waits only while the earlier step can still complete (%s)', async (status, next) => {
     const run = '77777777-7777-4777-8777-777777777777';
     const { tool, ctx, executor, repository } = await setup({ processRun: { id: run, position: 1 } });
@@ -518,6 +541,12 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
       `Change-set ${ID} is a step of a process run in which an earlier step did not complete or was rolled back; it cannot be executed. ${next}`,
     );
     expect(result.structuredContent).toEqual({ changesetId: ID, code: 'process_blocked' });
+  });
+
+  it('SEC-11 PRC-8 process_blocked for a change-set that left its run is a call with other arguments', async () => {
+    const { tool, ctx, executor } = await setup();
+    executor.answer = { ok: false, reason: 'process_blocked' };
+    expect(text(plain(await tool.handler(args(), ctx(alice))))).toMatch(/it cannot be executed\. Call it again with other arguments\.$/);
   });
 
   it('POL-4 POL-8 a limit refusal is not recorded a second time by the tool', async () => {
@@ -571,7 +600,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
       const { tool, ctx, executor, repository, audit, reportedAll } = await setup({ stage });
       const result = plain(await tool.handler(args(ID, `sha256:${'b'.repeat(64)}`), ctx(alice, { tasks: true })));
       expect(result.isError).toBe(true);
-      expect(text(result)).toBe('The change-set changed; review it again. Prepare the change-set again.');
+      expect(text(result)).toBe('The change-set changed; review it again. Call it again with other arguments.');
       expect(reportedAll().errorCode).toBe('hash_mismatch');
       expect((await repository.get(ID))?.status).toBe(stage);
       expect(policyRows(audit)).toEqual([]);

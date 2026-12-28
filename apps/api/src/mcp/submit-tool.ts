@@ -19,7 +19,7 @@ import { auditUnavailable } from './audited-tool.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import { notFound } from './changeset-tools.js';
 import { deniedResult } from './policy-answers.js';
-import { DEFAULT_WAIT_SECONDS, refusal, refusalInStatus, type FixedStep } from './refusals.js';
+import { DEFAULT_WAIT_SECONDS, prepareAgain, refusal, refusalInStatus, SHORT_WAIT_SECONDS, type FixedStep } from './refusals.js';
 import { createTaskResult, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext, BuiltinTool } from './tool-catalog.js';
 import { RELEASES_CHANGES } from './tool-hints.js';
@@ -43,8 +43,6 @@ const HASH_MISMATCH_TEXT = 'The change-set changed; review it again.';
  * link (MCP-6). `not_found` and policy denials do not use it.
  */
 const refusedFor = (id: string, code: string, text: string, next: FixedStep): CallToolResult => refusal(code, text, next, { structured: { changesetId: id } });
-const wrongStatus = (id: string, code: 'wrong_status' | 'not_prepared', status: ChangeSetStatus): CallToolResult =>
-  refusalInStatus(code, `Change-set ${id} cannot be submitted in status ${status}.`, status, { changesetId: id });
 const unavailable = (id: string, correlationId: string): CallToolResult =>
   refusal('executor_unavailable', `Change-set ${id} could not be started: the execution service is unavailable.`, 'tell_operator', { correlationId, structured: { changesetId: id } });
 
@@ -55,14 +53,16 @@ const MAY_COMPLETE: readonly ChangeSetStatus[] = ['preparing', 'prepared', 'pend
 
 /**
  * What to do next after a refused start (SEC-11). `not_found`, `not_executable` and the two orders,
- * of a plan and of a process run, are answered by what is stored now.
+ * of a plan and of a process run, are answered by what is stored now; so is `prepare_again`, which
+ * `prepareAgain` has to allow. `hash_mismatch` here is not the caller's: the hash passed the check
+ * of the submission, and what is stored no longer matches it (SEC-9).
  */
 const START_NEXT_STEP: Readonly<Record<Exclude<StartRefusal['reason'], 'not_found' | 'not_executable' | 'plan_blocked' | 'process_blocked'>, FixedStep>> = {
   hash_mismatch: 'prepare_again',
   expired: 'prepare_again',
   not_approved: 'ask_administrator',
   limit_exceeded: 'ask_administrator',
-  process_ended: 'prepare_again',
+  process_ended: 'other_arguments',
 };
 
 /** Fixed texts for the executor's refusals; the error code is the refusal reason. */
@@ -141,27 +141,42 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
     };
   }
 
+  /** `status` is the one the submission was refused in. */
+  async function wrongStatus(id: string, code: 'wrong_status' | 'not_prepared', status: ChangeSetStatus): Promise<ToolAnswer> {
+    return refusalInStatus(code, `Change-set ${id} cannot be submitted in status ${status}.`, status, await deps.repository.get(id), { changesetId: id });
+  }
+
+  /** A change-set that cannot be started any more, for a reason that is not in the call. */
+  async function unusable(id: string, code: string, text: string): Promise<ToolAnswer> {
+    return refusedFor(id, code, text, prepareAgain(await deps.repository.get(id)));
+  }
+
   async function planBlocked(id: string): Promise<ToolAnswer> {
     const gate = await planGateOf(deps.repository, id);
     const text = planBlockedText(id, gate);
-    if (gate.kind === 'blocked') return refusedFor(id, 'plan_blocked', text, 'prepare_again');
+    if (gate.kind === 'blocked') return refusedFor(id, 'plan_blocked', text, 'other_arguments');
     // The step before it has not completed yet.
     return refusal('plan_blocked', text, 'wait', { seconds: DEFAULT_WAIT_SECONDS, structured: { changesetId: id } });
   }
 
   /** The text does not name the status, which the caller reads with `get_changeset`; only the next step follows it. */
   async function notExecutable(id: string, text: string): Promise<ToolAnswer> {
-    return refusalInStatus('not_executable', text, (await deps.repository.get(id))?.status, { changesetId: id });
+    const record = await deps.repository.get(id);
+    return refusalInStatus('not_executable', text, record?.status, record, { changesetId: id });
   }
 
-  /** PRC-8: worth waiting for unless an earlier step ended otherwise than completed. */
+  /**
+   * PRC-8: worth waiting for unless an earlier step ended otherwise than completed. Never prepared
+   * again: outside its run the write would have none of the run's guards.
+   */
   async function processBlocked(id: string, text: string): Promise<ToolAnswer> {
     const run = (await deps.repository.get(id))?.processRun;
-    const earlier = run === undefined ? [] : (await deps.repository.processRunSteps(run.id)).filter((s) => s.position < run.position && s.status !== 'completed');
-    if (earlier.length > 0 && earlier.every((s) => MAY_COMPLETE.includes(s.status))) {
-      return refusal('process_blocked', text, 'wait', { seconds: DEFAULT_WAIT_SECONDS, structured: { changesetId: id } });
-    }
-    return refusedFor(id, 'process_blocked', text, 'prepare_again');
+    if (run === undefined) return refusedFor(id, 'process_blocked', text, 'other_arguments');
+    const earlier = (await deps.repository.processRunSteps(run.id)).filter((s) => s.position < run.position && s.status !== 'completed');
+    if (!earlier.every((s) => MAY_COMPLETE.includes(s.status))) return refusedFor(id, 'process_blocked', text, 'other_arguments');
+    // With nothing left before it, the earlier step completed since the refusal.
+    const seconds = earlier.length === 0 ? SHORT_WAIT_SECONDS : DEFAULT_WAIT_SECONDS;
+    return refusal('process_blocked', text, 'wait', { seconds, structured: { changesetId: id } });
   }
 
   /** Today's text and `errorCode` for every outcome; no code for an unknown ID, a wrong status or a failed audit write. */
@@ -188,10 +203,11 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
         return deniedResult(outcome.decision, deps.now());
       case 'hash_mismatch':
         call.report({ errorCode: 'hash_mismatch' });
-        return refusedFor(id, outcome.reason, HASH_MISMATCH_TEXT, 'prepare_again');
+        // The change-set is intact and can be submitted; the hash is what is wrong.
+        return refusedFor(id, outcome.reason, HASH_MISMATCH_TEXT, 'other_arguments');
       case 'expired':
         call.report({ errorCode: 'expired' });
-        return refusedFor(id, outcome.reason, `Change-set ${id} has expired.`, 'prepare_again');
+        return unusable(id, outcome.reason, `Change-set ${id} has expired.`);
       case 'not_prepared':
         call.report({ errorCode: 'not_prepared' });
         return wrongStatus(id, outcome.reason, outcome.status);
@@ -200,7 +216,7 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
         return refusedFor(id, outcome.reason, `Change-set ${id} needs approval, but its role has no approval steps configured.`, 'ask_administrator');
       case 'process_ended':
         call.report({ errorCode: 'process_ended' });
-        return refusedFor(id, outcome.reason, PROCESS_ENDED_TEXT, 'prepare_again');
+        return refusedFor(id, outcome.reason, PROCESS_ENDED_TEXT, 'other_arguments');
       case 'executor_unavailable':
         call.report({ errorCode: 'executor_unavailable' });
         return unavailable(id, call.correlationId);
@@ -213,7 +229,8 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
         const text = startRefusalText(id, outcome.role, outcome.refusal);
         if (reason === 'not_executable') return notExecutable(id, text);
         if (reason === 'process_blocked') return processBlocked(id, text);
-        return refusedFor(id, reason, text, START_NEXT_STEP[reason]);
+        const next = START_NEXT_STEP[reason];
+        return next === 'prepare_again' ? unusable(id, reason, text) : refusedFor(id, reason, text, next);
       }
     }
   }

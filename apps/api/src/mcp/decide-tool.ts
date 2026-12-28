@@ -37,7 +37,8 @@ const DECIDE_SCHEMA = {
 /** What to do next (SEC-11). Who may decide, and where, is a rule of the installation. */
 const NEXT_STEP: Readonly<Record<DecisionRefusal, FixedStep>> = {
   not_found: 'other_arguments',
-  expired: 'prepare_again',
+  // The approver did not prepare it.
+  expired: 'other_arguments',
   not_pending: 'other_arguments',
   not_approver: 'ask_administrator',
   separation_of_duties: 'ask_administrator',

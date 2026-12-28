@@ -178,7 +178,7 @@ describe('MCP-6 every result that refers to a change-set links the page', () => 
     // A refusal for alice's own change-set links it too (ruling F5).
     const stale = await call(alice, 'exclude_changeset_items', { changeset_id: id, hash: `sha256:${'0'.repeat(64)}`, exclude: ['acme-1'] });
     expect(stale.isError).toBe(true);
-    expect(text(stale)).toBe(`The change-set changed; review it again. Open: ${pageOf(id)} Prepare the change-set again.`);
+    expect(text(stale)).toBe(`The change-set changed; review it again. Open: ${pageOf(id)} Call it again with other arguments.`);
     expect(stale.structuredContent).toEqual({ changesetId: id, code: 'hash_mismatch', pageUrl: pageOf(id) });
   });
 
