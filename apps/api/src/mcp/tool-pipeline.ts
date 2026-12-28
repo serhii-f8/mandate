@@ -29,10 +29,11 @@ import { withPageLink } from '../changesets/links.js';
 import { pinRefusal, usablePin } from '../upstream/pin-refusal.js';
 import { toCallToolResult } from '../changesets/results.js';
 import { createTaskResult, isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
-import { AUDIT_UNAVAILABLE, auditedRun } from './audited-tool.js';
+import { auditedRun, auditUnavailable } from './audited-tool.js';
 import { NO_TELEMETRY, UNKNOWN_TOOL, type PipelineTelemetry, type ToolCallOutcome } from './pipeline-telemetry.js';
 import { deniedResult, recordDecision } from './policy-answers.js';
 import { listedProcesses, processTool, runAnswer, startFailedAnswer } from './process-tools.js';
+import { completeRefusal, refusal } from './refusals.js';
 import { listedReports, reportAnswer, reportFailedAnswer, reportTool } from './report-tools.js';
 import type { ProcessRuns } from '../processes/process-runs.js';
 import type { BuiltinTool } from './tool-catalog.js';
@@ -71,10 +72,8 @@ export interface PipelineDeps {
 
 export { minuteWindow, snapshotOf, type Snapshot };
 
-const RATE_LIMIT_UNAVAILABLE: CallToolResult = {
-  isError: true,
-  content: [{ type: 'text', text: 'Rate limit check unavailable; the call was not completed.' }],
-};
+const rateLimitUnavailable = (correlationId: string): CallToolResult =>
+  refusal('rate_limit_unavailable', 'Rate limit check unavailable; the call was not completed.', 'tell_operator', { correlationId });
 
 export interface PipelineRequest {
   readonly caller: Caller;
@@ -190,7 +189,7 @@ export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promi
       details: { count: tools.length },
     });
   } catch {
-    throw new ProtocolError(ProtocolErrorCode.InternalError, 'Audit unavailable; the request was not completed.');
+    throw new ProtocolError(ProtocolErrorCode.InternalError, 'Audit unavailable; the request was not completed.', { code: 'audit_unavailable' });
   }
   return tools;
 }
@@ -211,7 +210,7 @@ type CallEnd =
   | { readonly thrown: ProtocolError; readonly denial: DenyReason };
 
 function answered(answer: ToolAnswer): CallEnd {
-  // A task handle is a successful answer (MCP-7); AUDIT_UNAVAILABLE and failures carry isError.
+  // A task handle is a successful answer (MCP-7); a refused or failed call carries isError.
   return { answer, outcome: !isTaskAnswer(answer) && answer.isError === true ? 'error' : 'ok' };
 }
 
@@ -232,12 +231,13 @@ export async function callTool(deps: PipelineDeps, req: PipelineRequest, name: s
       throw end.thrown;
     }
     telemetry.countToolCall(tool, end.outcome);
-    return end.answer;
+    // SEC-11: no error leaves without its code and a next step, whoever built it.
+    return isTaskAnswer(end.answer) ? end.answer : completeRefusal(end.answer, req.correlationId);
   });
 }
 
 function invalidArguments(name: string, message: string): CallToolResult {
-  return { isError: true, content: [{ type: 'text', text: `Input validation error: Invalid arguments for tool ${name}: ${message}` }] };
+  return refusal('invalid_arguments', `Input validation error: Invalid arguments for tool ${name}: ${message}`, 'other_arguments');
 }
 
 async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, rawArgs: unknown): Promise<CallEnd> {
@@ -260,7 +260,8 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
       reason,
       roles: rolesOf(req.caller, configuration.policy),
     });
-    return { thrown: new ProtocolError(ProtocolErrorCode.InvalidParams, `Tool ${name} not found`), denial: reason };
+    // The code is the same for both reasons too; which one it was is in the audit only.
+    return { thrown: new ProtocolError(ProtocolErrorCode.InvalidParams, `Tool ${name} not found`, { code: 'unknown_tool' }), denial: reason };
   }
 
   const runDeps = {
@@ -290,12 +291,12 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
       case 'invalid_arguments':
         return { answer: invalidArguments(name, authorization.message), outcome: 'error' };
       case 'rate_limit_unavailable':
-        return { answer: RATE_LIMIT_UNAVAILABLE, outcome: 'denied', denial: 'limit_exceeded' };
+        return { answer: rateLimitUnavailable(req.correlationId), outcome: 'denied', denial: 'limit_exceeded' };
       case 'denied':
         // deniedResult answers a deny without a reason as no_grant; the counter does the same.
-        return { answer: deniedResult(authorization.decision), outcome: 'denied', denial: authorization.decision.reason ?? 'no_grant' };
+        return { answer: deniedResult(authorization.decision, deps.wallClock()), outcome: 'denied', denial: authorization.decision.reason ?? 'no_grant' };
       case 'audit_unavailable':
-        return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
+        return { answer: auditUnavailable(req.correlationId), outcome: 'error' };
       case 'allowed':
         validArgs = authorization.args;
         derivedFrom = authorization.derivedFrom;
@@ -345,8 +346,8 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
       else decision = { effect: 'deny', rule: check.reason === 'operation_not_granted' ? `role:${check.role}/report:${viewed.id}` : 'default-deny', reason: 'no_grant', roles };
     }
     const recorded = await recordDecision(deps, req, name, decision);
-    if (decision.effect === 'deny') return { answer: deniedResult(decision), outcome: 'denied', denial: 'no_grant' };
-    if (!recorded) return { answer: AUDIT_UNAVAILABLE, outcome: 'error' };
+    if (decision.effect === 'deny') return { answer: deniedResult(decision, deps.wallClock()), outcome: 'denied', denial: 'no_grant' };
+    if (!recorded) return { answer: auditUnavailable(req.correlationId), outcome: 'error' };
   }
 
   // 4. Run (SEC-1: only after an allow decision of this request is on record).
@@ -368,7 +369,7 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         // The input is an object: the schema root of a process is `type: object`.
         const started = await deps.processes.start({ definition: process, caller: req.caller, correlationId: req.correlationId, input: validArgs, configHash: configuration.hash });
         report({ runId: started.ok ? started.view.runId : started.runId });
-        return started.ok ? runAnswer(started.view, deps.publicUrl) : startFailedAnswer(started.runId, deps.publicUrl);
+        return started.ok ? runAnswer(started.view, deps.publicUrl) : startFailedAnswer(started.runId, deps.publicUrl, req.correlationId);
       }
       if (viewed !== undefined) {
         // Step 1 found the report only with the report service.
@@ -376,7 +377,7 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         report({ report: viewed.id });
         // The input is an object: the schema root of a report is `type: object`.
         const outcome = await deps.reports.run({ definition: viewed, caller: req.caller, correlationId: req.correlationId, input: validArgs, configuration });
-        return outcome.ok ? reportAnswer(outcome.result, deps.publicUrl) : reportFailedAnswer(outcome);
+        return outcome.ok ? reportAnswer(outcome.result, deps.publicUrl) : reportFailedAnswer(outcome, req.correlationId);
       }
       // Step 1 returned unless a built-in, a granted operation, a listed process or a listed report was found.
       if (operation === undefined) throw new Error('no operation after lookup');
@@ -393,7 +394,7 @@ async function runCall(deps: PipelineDeps, req: PipelineRequest, name: string, r
         report({ taskId: result.task.taskId });
         return createTaskResult(result.task);
       }
-      return toCallToolResult(result);
+      return toCallToolResult(result, req.correlationId);
     },
     runDeps,
   );

@@ -12,6 +12,7 @@ import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { excludableIn, excludeItems, type ExclusionDeps } from '../changesets/exclusions.js';
 import { preparedAnswer, toCallToolResult } from '../changesets/results.js';
 import { notFound } from './changeset-tools.js';
+import { refusal, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
@@ -32,35 +33,31 @@ const EXCLUDE_SCHEMA = {
 } as const;
 
 /** The fixed answer and audit code of a refusal; an already expired source reads as expired (as `decide`). */
-function refusal(id: string, r: DeriveRefusal): { code: string; result: CallToolResult } {
+function refused(id: string, r: DeriveRefusal): { code: string; result: CallToolResult } {
+  if (r.reason === 'not_found') return { code: r.reason, result: notFound(id) };
+  const code = r.reason === 'not_prepared' && r.status === 'expired' ? 'expired' : r.reason;
   // Every refusal but not_found comes after the requester check, so it names the caller's own
   // change-set and gets its page link (MCP-6).
-  const error = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }], structuredContent: { changesetId: id } });
+  const answer = (text: string, next: FixedStep): { code: string; result: CallToolResult } => ({ code, result: refusal(code, text, next, { structured: { changesetId: id } }) });
   switch (r.reason) {
-    case 'not_found':
-      return { code: r.reason, result: notFound(id) };
     case 'not_prepared':
-      if (r.status === 'expired') return { code: 'expired', result: error(`Change-set ${id} has expired.`) };
-      return { code: r.reason, result: error(`Change-set ${id} cannot be edited in status ${r.status}.`) };
+      return answer(r.status === 'expired' ? `Change-set ${id} has expired.` : `Change-set ${id} cannot be edited in status ${r.status}.`, 'prepare_again');
     case 'expired':
-      return { code: r.reason, result: error(`Change-set ${id} has expired.`) };
+      return answer(`Change-set ${id} has expired.`, 'prepare_again');
     case 'hash_mismatch':
-      return { code: r.reason, result: error('The change-set changed; review it again.') };
+      return answer('The change-set changed; review it again.', 'prepare_again');
     case 'invalid_request':
-      return { code: r.reason, result: error('At most 1000 target IDs per call, each 1 to 512 characters without control characters.') };
+      return answer('At most 1000 target IDs per call, each 1 to 512 characters without control characters.', 'other_arguments');
     case 'empty_request':
-      return { code: r.reason, result: error('Name at least one item to exclude or include.') };
+      return answer('Name at least one item to exclude or include.', 'other_arguments');
     case 'unknown_items':
-      return {
-        code: r.reason,
-        result: error(`${String(r.count)} of the named items cannot be changed: exclude only included items, include only items you excluded.`),
-      };
+      return answer(`${String(r.count)} of the named items cannot be changed: exclude only included items, include only items you excluded.`, 'other_arguments');
     case 'not_excludable':
-      return { code: r.reason, result: error(`Change-set ${id} is a single upstream call; it has no items to exclude.`) };
+      return answer(`Change-set ${id} is a single upstream call; it has no items to exclude.`, 'other_arguments');
     case 'process_ended':
-      return { code: r.reason, result: error(PROCESS_ENDED_TEXT) };
+      return answer(PROCESS_ENDED_TEXT, 'prepare_again');
     case 'nothing_left':
-      return { code: r.reason, result: error('Excluding these items would leave nothing to change.') };
+      return answer('Excluding these items would leave nothing to change.', 'other_arguments');
   }
 }
 
@@ -89,7 +86,7 @@ export function excludeChangesetItemsTool(deps: ExclusionDeps): BuiltinTool {
         excludable: excludableIn(snapshot),
       });
       if (!outcome.ok) {
-        const { code, result } = refusal(sourceId, outcome);
+        const { code, result } = refused(sourceId, outcome);
         report({ errorCode: code });
         return result;
       }
@@ -102,7 +99,7 @@ export function excludeChangesetItemsTool(deps: ExclusionDeps): BuiltinTool {
         `${String(excludedTotal)} excluded (${String(excludedByRequester)} by you). New hash ${changeset.hash ?? ''}; ` +
         `expires ${changeset.expiresAt.toISOString()}. ${CHANGESET_TEXT.nothingWritten} ${CHANGESET_TEXT.seeAll} ${READ_RESULT_TEXT.dataNote}`;
       // MCP-4: summary first, then the final structured data as JSON (ruling F15).
-      return toCallToolResult({ text, structured, dataText: JSON.stringify(structured) });
+      return toCallToolResult({ text, structured, dataText: JSON.stringify(structured) }, correlationId);
     },
   };
 }

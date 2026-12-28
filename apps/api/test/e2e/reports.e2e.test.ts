@@ -154,7 +154,7 @@ describe('RPT-6 a report as a tool', () => {
     searches.length = 0;
     const { result, correlationId } = await call(alice, REPORT, { brand: 'initech' });
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toEqual({ reason: 'policy_denied', source: 'products', detail: 'out_of_scope' });
+    expect(result.structuredContent).toEqual({ reason: 'policy_denied', source: 'products', detail: 'out_of_scope', code: 'policy_denied' });
     expect(searches).toEqual([]);
     const rows = await auditRows(databaseUrl, 'correlation_id = $1', [correlationId]);
     expect(rows.map((r) => [r.action, r.subject, r.outcome])).toEqual([
@@ -170,7 +170,7 @@ describe('RPT-6 a report as a tool', () => {
     searches.length = 0;
     const { result } = await call(olga, REPORT, { brand: 'acme' });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe(`Denied by policy: the operation is not granted to you (rule role:onlooker/report:${REPORT})`);
+    expect(result.content[0]?.text).toBe(`Denied by policy: the operation is not granted to you (rule role:onlooker/report:${REPORT}) Ask whoever administers this installation.`);
     expect(searches).toEqual([]);
   });
 

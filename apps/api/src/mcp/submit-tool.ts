@@ -15,10 +15,11 @@ import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { planGateOf } from '../changesets/plan-view.js';
 import { pageLink } from '../changesets/links.js';
 import { SUBMIT_TOOL, SubmitService, type SubmitOutcome } from '../changesets/submit-service.js';
-import { AUDIT_UNAVAILABLE } from './audited-tool.js';
+import { auditUnavailable } from './audited-tool.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import { notFound } from './changeset-tools.js';
 import { deniedResult } from './policy-answers.js';
+import { DEFAULT_WAIT_SECONDS, refusal, type FixedStep } from './refusals.js';
 import { createTaskResult, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext, BuiltinTool } from './tool-catalog.js';
 import { RELEASES_CHANGES } from './tool-hints.js';
@@ -41,13 +42,28 @@ const HASH_MISMATCH_TEXT = 'The change-set changed; review it again.';
  * A refusal for the caller's own change-set: it names the change-set, so the pipeline adds its page
  * link (MCP-6). `not_found` and policy denials do not use it.
  */
-const refusedFor = (id: string, text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }], structuredContent: { changesetId: id } });
-const wrongStatus = (id: string, status: string): CallToolResult => refusedFor(id, `Change-set ${id} cannot be submitted in status ${status}.`);
-const unavailable = (id: string): CallToolResult => refusedFor(id, `Change-set ${id} could not be started: the execution service is unavailable.`);
+const refusedFor = (id: string, code: string, text: string, next: FixedStep): CallToolResult => refusal(code, text, next, { structured: { changesetId: id } });
+const wrongStatus = (id: string, code: 'wrong_status' | 'not_prepared', status: string): CallToolResult =>
+  refusedFor(id, code, `Change-set ${id} cannot be submitted in status ${status}.`, 'prepare_again');
+const unavailable = (id: string, correlationId: string): CallToolResult =>
+  refusal('executor_unavailable', `Change-set ${id} could not be started: the execution service is unavailable.`, 'tell_operator', { correlationId, structured: { changesetId: id } });
+
+type StartRefusal = Exclude<StartOutcome, { ok: true }>;
+
+/** What to do next after a refused start (SEC-11); `planBlocked` answers for the order of a plan, `notFound` for an unknown ID. */
+const START_NEXT_STEP: Readonly<Record<Exclude<StartRefusal['reason'], 'plan_blocked' | 'not_found'>, FixedStep>> = {
+  hash_mismatch: 'prepare_again',
+  expired: 'prepare_again',
+  not_executable: 'prepare_again',
+  not_approved: 'ask_administrator',
+  limit_exceeded: 'ask_administrator',
+  process_ended: 'prepare_again',
+  process_blocked: 'prepare_again',
+};
 
 /** Fixed texts for the executor's refusals; the error code is the refusal reason. */
-function refusalText(id: string, role: string, refusal: Exclude<StartOutcome, { ok: true }>): string {
-  switch (refusal.reason) {
+function startRefusalText(id: string, role: string, refused: StartRefusal): string {
+  switch (refused.reason) {
     case 'not_found':
       return `Change-set ${id} was not found.`;
     case 'hash_mismatch':
@@ -59,7 +75,7 @@ function refusalText(id: string, role: string, refusal: Exclude<StartOutcome, { 
     case 'not_approved':
       return `Change-set ${id} lacks the approvals its execution needs.`;
     case 'limit_exceeded':
-      return `Execution refused: limit ${refusal.limit} of role ${role} reached.`;
+      return `Execution refused: limit ${refused.limit} of role ${role} reached.`;
     case 'plan_blocked':
       return planBlockedText(id, { kind: 'none' });
     case 'process_ended':
@@ -122,7 +138,11 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
   }
 
   async function planBlocked(id: string): Promise<ToolAnswer> {
-    return refusedFor(id, planBlockedText(id, await planGateOf(deps.repository, id)));
+    const gate = await planGateOf(deps.repository, id);
+    const text = planBlockedText(id, gate);
+    if (gate.kind === 'blocked') return refusedFor(id, 'plan_blocked', text, 'prepare_again');
+    // The step before it has not completed yet.
+    return refusal('plan_blocked', text, 'wait', { seconds: DEFAULT_WAIT_SECONDS, structured: { changesetId: id } });
   }
 
   /** Today's text and `errorCode` for every outcome; no code for an unknown ID, a wrong status or a failed audit write. */
@@ -141,36 +161,36 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
         if ('raced' in outcome) call.report({ errorCode: 'not_found' });
         return notFound(id);
       case 'wrong_status':
-        return wrongStatus(id, outcome.status);
+        return wrongStatus(id, outcome.reason, outcome.status);
       case 'audit_unavailable':
-        return AUDIT_UNAVAILABLE;
+        return auditUnavailable(call.correlationId);
       case 'policy_denied':
         call.report({ errorCode: 'policy_denied' });
-        return deniedResult(outcome.decision);
+        return deniedResult(outcome.decision, deps.now());
       case 'hash_mismatch':
         call.report({ errorCode: 'hash_mismatch' });
-        return refusedFor(id, HASH_MISMATCH_TEXT);
+        return refusedFor(id, outcome.reason, HASH_MISMATCH_TEXT, 'prepare_again');
       case 'expired':
         call.report({ errorCode: 'expired' });
-        return refusedFor(id, `Change-set ${id} has expired.`);
+        return refusedFor(id, outcome.reason, `Change-set ${id} has expired.`, 'prepare_again');
       case 'not_prepared':
         call.report({ errorCode: 'not_prepared' });
-        return wrongStatus(id, outcome.status);
+        return wrongStatus(id, outcome.reason, outcome.status);
       case 'approval_unroutable':
         call.report({ errorCode: 'approval_unroutable' });
-        return refusedFor(id, `Change-set ${id} needs approval, but its role has no approval steps configured.`);
+        return refusedFor(id, outcome.reason, `Change-set ${id} needs approval, but its role has no approval steps configured.`, 'ask_administrator');
       case 'process_ended':
         call.report({ errorCode: 'process_ended' });
-        return refusedFor(id, PROCESS_ENDED_TEXT);
+        return refusedFor(id, outcome.reason, PROCESS_ENDED_TEXT, 'prepare_again');
       case 'executor_unavailable':
         call.report({ errorCode: 'executor_unavailable' });
-        return unavailable(id);
+        return unavailable(id, call.correlationId);
       case 'start_refused':
         call.report({ errorCode: outcome.refusal.reason });
         // The executor's not_found names nothing, like any not_found answer.
-        if (outcome.refusal.reason === 'not_found') return { isError: true, content: [{ type: 'text', text: refusalText(id, outcome.role, outcome.refusal) }] };
+        if (outcome.refusal.reason === 'not_found') return notFound(id);
         if (outcome.refusal.reason === 'plan_blocked') return planBlocked(id);
-        return refusedFor(id, refusalText(id, outcome.role, outcome.refusal));
+        return refusedFor(id, outcome.refusal.reason, startRefusalText(id, outcome.role, outcome.refusal), START_NEXT_STEP[outcome.refusal.reason]);
     }
   }
 

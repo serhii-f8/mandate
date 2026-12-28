@@ -15,6 +15,7 @@ import { rolesOf, servedTitle, type Caller, type OperationDefinition, type Proce
 import { runPageLink } from '../changesets/links.js';
 import type { ProcessRuns, RunView } from '../processes/process-runs.js';
 import { decodeRunCursor, parseRunListQuery } from '../processes/run-list.js';
+import { refusal } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD, processHints, READS_OWN_RECORD } from './tool-hints.js';
 
@@ -93,16 +94,17 @@ export function runAnswer(view: RunView, publicUrl: URL): CallToolResult {
 }
 
 /** The workflow of a new run could not be started; the run was ended. */
-export function startFailedAnswer(runId: string, publicUrl: URL): CallToolResult {
+export function startFailedAnswer(runId: string, publicUrl: URL, correlationId: string): CallToolResult {
   const pageUrl = runPageLink(publicUrl, runId);
-  return {
-    isError: true,
-    content: [{ type: 'text', text: `The process could not be started: the executor is unavailable. Run ${runId} was stopped; try again later. Open: ${pageUrl}` }],
-    structuredContent: { reason: 'executor_unavailable', run_id: runId, pageUrl },
-  };
+  return refusal(
+    'executor_unavailable',
+    `The process could not be started: the executor is unavailable. Run ${runId} was stopped; try again later. Open: ${pageUrl}`,
+    'tell_operator',
+    { correlationId, structured: { reason: 'executor_unavailable', run_id: runId, pageUrl } },
+  );
 }
 
-const NOT_FOUND: CallToolResult = { isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } };
+const NOT_FOUND: CallToolResult = refusal('not_found', 'Process run not found.', 'other_arguments', { structured: { reason: 'not_found' } });
 
 /** Any string up to the length of an identifier: a malformed ID is answered as an unknown run, not as a schema error. */
 const RUN_ARGS = z.strictObject({ run_id: z.string().min(1).max(64) });
@@ -171,7 +173,7 @@ export function listProcessRunsTool(runs: Pick<ProcessRuns, 'list'>, publicUrl: 
     },
     async handler(args, ctx) {
       const parsed = parseRunListQuery(LIST_ARGS.parse(args), LIST_LIMITS);
-      if (!parsed.ok) return { isError: true, content: [{ type: 'text', text: 'The arguments are not valid.' }], structuredContent: { reason: 'invalid_arguments' } };
+      if (!parsed.ok) return refusal('invalid_arguments', 'The arguments are not valid.', 'other_arguments', { structured: { reason: 'invalid_arguments' } });
       const page = await runs.list(parsed.query, ctx.caller);
       const count = page.runs.length;
       const head = count === 0 ? 'No process run' : `${String(count)} process run${count === 1 ? '' : 's'}`;
@@ -212,7 +214,7 @@ export function cancelProcessRunTool(runs: Pick<ProcessRuns, 'cancel' | 'view'>)
       if (outcome === 'not_found') return NOT_FOUND;
       ctx.report({ runId });
       if (outcome === 'not_running') {
-        return { isError: true, content: [{ type: 'text', text: `Process run ${runId} has already ended.` }], structuredContent: { reason: 'not_running' } };
+        return refusal('not_running', `Process run ${runId} has already ended.`, 'other_arguments', { structured: { reason: 'not_running' } });
       }
       return {
         content: [

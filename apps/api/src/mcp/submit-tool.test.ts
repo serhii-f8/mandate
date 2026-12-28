@@ -14,7 +14,7 @@ import {
 } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryFileStore, InMemoryTaskRepository } from '@mandate/testing';
 import { ApprovalService } from '../approvals/approval-service.js';
-import { AUDIT_UNAVAILABLE, type AuditDetails } from './audited-tool.js';
+import { auditUnavailable, type AuditDetails } from './audited-tool.js';
 import { submitForApprovalTool } from './submit-tool.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 import { snapshotOf, type Snapshot } from './tool-pipeline.js';
@@ -319,7 +319,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor } = await setup();
     const result = plain(await tool.handler(args(UNKNOWN), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${UNKNOWN} was not found.`);
+    expect(text(result)).toBe(`Change-set ${UNKNOWN} was not found. Call it again with other arguments.`);
     expect(executor.starts).toEqual([]);
   });
 
@@ -327,7 +327,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor } = await setup();
     const result = plain(await tool.handler(args(), ctx(bob)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} was not found.`);
+    expect(text(result)).toBe(`Change-set ${ID} was not found. Call it again with other arguments.`);
     expect(executor.starts).toEqual([]);
   });
 
@@ -335,7 +335,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor, audit } = await setup();
     audit.append = () => Promise.reject(new Error('audit down'));
     const result = plain(await tool.handler(args(), ctx(alice)));
-    expect(result).toEqual(AUDIT_UNAVAILABLE);
+    expect(result).toEqual(auditUnavailable('corr-8'));
     expect(executor.starts).toEqual([]);
   });
 
@@ -343,7 +343,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor, tasks } = await setup({ expiresAt: new Date('2026-11-17T09:00:00.000Z') });
     const result = plain(await tool.handler(args(), ctx(alice, { tasks: true })));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status expired.`);
+    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status expired. Prepare the change-set again.`);
     expect(executor.starts).toEqual([]);
     expect(tasks.created).toEqual([]);
   });
@@ -352,7 +352,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor } = await setup({ stage: 'preparing' });
     const result = plain(await tool.handler(args(), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status preparing.`);
+    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status preparing. Prepare the change-set again.`);
     expect(executor.starts).toEqual([]);
   });
 
@@ -360,7 +360,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     const { tool, ctx, executor, tasks } = await setup({ stage: 'executing' });
     const result = plain(await tool.handler(args(), ctx(alice, { tasks: true })));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status executing.`);
+    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status executing. Prepare the change-set again.`);
     expect(executor.starts).toEqual([]);
     expect(tasks.created).toEqual([]);
   });
@@ -425,34 +425,38 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     ]);
   });
 
-  const refusals: [StartOutcome, string, string][] = [
-    [{ ok: false, reason: 'hash_mismatch' }, 'The change-set changed; review it again.', 'hash_mismatch'],
-    [{ ok: false, reason: 'expired' }, `Change-set ${ID} has expired.`, 'expired'],
-    [{ ok: false, reason: 'not_executable' }, `Change-set ${ID} cannot be executed in its current state.`, 'not_executable'],
-    [{ ok: false, reason: 'not_found' }, `Change-set ${ID} was not found.`, 'not_found'],
+  const refusals: [StartOutcome, string, string, string][] = [
+    [{ ok: false, reason: 'hash_mismatch' }, 'The change-set changed; review it again.', 'hash_mismatch', 'Prepare the change-set again.'],
+    [{ ok: false, reason: 'expired' }, `Change-set ${ID} has expired.`, 'expired', 'Prepare the change-set again.'],
+    [{ ok: false, reason: 'not_executable' }, `Change-set ${ID} cannot be executed in its current state.`, 'not_executable', 'Prepare the change-set again.'],
+    [{ ok: false, reason: 'not_found' }, `Change-set ${ID} was not found.`, 'not_found', 'Call it again with other arguments.'],
     [
       { ok: false, reason: 'limit_exceeded', limit: 'records_per_day' },
       'Execution refused: limit records_per_day of role content_manager reached.',
       'limit_exceeded',
+      'Ask whoever administers this installation.',
     ],
     [
       { ok: false, reason: 'plan_blocked' },
       `Change-set ${ID} cannot start yet: the step before it in its plan has not completed.`,
       'plan_blocked',
+      'Wait 60 seconds and call it again.',
     ],
     [
       { ok: false, reason: 'process_ended' },
       'The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.',
       'process_ended',
+      'Prepare the change-set again.',
     ],
   ];
-  for (const [outcome, expected, code] of refusals) {
+  for (const [outcome, expected, code, next] of refusals) {
     it(`MCP-8 POL-4 the refusal ${code} maps to a fixed text`, async () => {
       const { tool, ctx, executor, tasks, reportedAll } = await setup();
       executor.answer = outcome;
       const result = plain(await tool.handler(args(), ctx(alice, { tasks: true })));
       expect(result.isError).toBe(true);
-      expect(text(result)).toBe(expected);
+      expect(text(result)).toBe(`${expected} ${next}`);
+      expect(result.structuredContent).toMatchObject({ code });
       expect(reportedAll().errorCode).toBe(code);
       expect(tasks.created).toEqual([]);
     });
@@ -477,7 +481,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     executor.answer = { ok: false, reason: 'plan_blocked' };
     const result = plain(await tool.handler(args(), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} is blocked: step 1 of its plan ended cancelled, so this step cannot start.`);
+    expect(text(result)).toBe(`Change-set ${ID} is blocked: step 1 of its plan ended cancelled, so this step cannot start. Prepare the change-set again.`);
   });
 
   it('POL-4 POL-8 a limit refusal is not recorded a second time by the tool', async () => {
@@ -493,7 +497,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     executor.answer = 'unavailable';
     const result = plain(await tool.handler(args(), ctx(alice, { tasks: true })));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} could not be started: the execution service is unavailable.`);
+    expect(text(result)).toBe(`Change-set ${ID} could not be started: the execution service is unavailable. Give the correlation ID corr-8 to the operator.`);
     expect(reportedAll().errorCode).toBe('executor_unavailable');
     expect(tasks.created).toEqual([]);
   });
@@ -531,7 +535,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
       const { tool, ctx, executor, repository, audit, reportedAll } = await setup({ stage });
       const result = plain(await tool.handler(args(ID, `sha256:${'b'.repeat(64)}`), ctx(alice, { tasks: true })));
       expect(result.isError).toBe(true);
-      expect(text(result)).toBe('The change-set changed; review it again.');
+      expect(text(result)).toBe('The change-set changed; review it again. Prepare the change-set again.');
       expect(reportedAll().errorCode).toBe('hash_mismatch');
       expect((await repository.get(ID))?.status).toBe(stage);
       expect(policyRows(audit)).toEqual([]);
@@ -543,7 +547,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     const { tool, ctx, executor, audit } = await setup({ stage });
     const result = plain(await tool.handler(args(), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status ${stage}.`);
+    expect(text(result)).toBe(`Change-set ${ID} cannot be submitted in status ${stage}. Prepare the change-set again.`);
     expect(policyRows(audit)).toEqual([]);
     expect(executor.starts).toEqual([]);
   });
@@ -620,7 +624,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     const { tool, ctx, executor, repository, reportedAll } = await setup({ requester: 'always' });
     const result = plain(await tool.handler(args(), ctx({ subject: 'always', groups: ['always'] }, { snapshot: unroutable })));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} needs approval, but its role has no approval steps configured.`);
+    expect(text(result)).toBe(`Change-set ${ID} needs approval, but its role has no approval steps configured. Ask whoever administers this installation.`);
     expect(reportedAll().errorCode).toBe('approval_unroutable');
     expect((await repository.get(ID))?.status).toBe('prepared');
     expect(executor.starts).toEqual([]);
@@ -657,7 +661,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     executor.answer = { ok: false, reason: 'not_approved' };
     const result = plain(await tool.handler(args(), ctx(alice, { tasks: true })));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} lacks the approvals its execution needs.`);
+    expect(text(result)).toBe(`Change-set ${ID} lacks the approvals its execution needs. Ask whoever administers this installation.`);
     expect(reportedAll().errorCode).toBe('not_approved');
     expect(tasks.created).toEqual([]);
     expect((await repository.get(ID))?.status).toBe('approved');
@@ -671,7 +675,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     executor.answer = 'unavailable';
     const result = plain(await tool.handler(args(), ctx(alice)));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${ID} could not be started: the execution service is unavailable.`);
+    expect(text(result)).toBe(`Change-set ${ID} could not be started: the execution service is unavailable. Give the correlation ID corr-8 to the operator.`);
     expect(reportedAll().errorCode).toBe('executor_unavailable');
   });
 
@@ -756,7 +760,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     for (const [name, options, run] of named) {
       const result = plain(await run(await setup(options)));
       expect(result.isError, name).toBe(true);
-      expect(result.structuredContent, name).toEqual({ changesetId: ID });
+      expect(result.structuredContent, name).toEqual({ changesetId: ID, code: expect.any(String) as unknown });
     }
     const unnamed: [string, Parameters<typeof setup>[0], Run][] = [
       ['unknown', {}, (s) => s.tool.handler(args(UNKNOWN), s.ctx(alice))],
@@ -774,7 +778,7 @@ describe('MCP-8 POL-5 POL-6 submit_for_approval', () => {
     for (const [name, options, run] of unnamed) {
       const result = plain(await run(await setup(options)));
       expect(result.isError, name).toBe(true);
-      expect(result, name).not.toHaveProperty('structuredContent');
+      expect(result.structuredContent, name).toEqual({ code: expect.any(String) as unknown });
     }
   });
 

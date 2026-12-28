@@ -13,6 +13,7 @@ import { rollbackEligibility, type ChangeSetRepository, type RollbackReason, typ
 import { pageLink } from '../changesets/links.js';
 import { eligibilityDeps } from '../changesets/rollback.js';
 import { notFound } from './changeset-tools.js';
+import { refusal, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { READS_OWN_RECORD } from './tool-hints.js';
 
@@ -43,6 +44,20 @@ const REASON_TEXT: Readonly<Record<RollbackReason, (id: string, status: string) 
   nothing_written: (id) => `Change-set ${id} wrote no item that can be rolled back.`,
   plan_order: (id) => `A later step of the plan of change-set ${id} has run; roll that step back first.`,
   process_order: (id) => `A later step of the process run of change-set ${id} is running or holds writes; roll that step back first.`,
+};
+
+/** What to do next (SEC-11): an order is kept by rolling back the later step, another change-set. */
+const NEXT_STEP: Readonly<Record<RollbackReason | Exclude<RollbackRefusal['refusal'], 'not_rollbackable'>, FixedStep>> = {
+  not_found: 'other_arguments',
+  hash_mismatch: 'prepare_again',
+  policy_denied: 'ask_administrator',
+  already_rolled_back: 'other_arguments',
+  not_finished: 'other_arguments',
+  strategy_none: 'ask_administrator',
+  window_closed: 'ask_administrator',
+  nothing_written: 'other_arguments',
+  plan_order: 'other_arguments',
+  process_order: 'other_arguments',
 };
 
 /** The fixed answer of a refusal; `status` is the change-set's current one. */
@@ -86,11 +101,7 @@ export function rollbackChangesetTool(deps: RollbackToolDeps): BuiltinTool {
         report({ errorCode: e.refusal });
         const reason = e.refusal === 'not_rollbackable' ? e.reason : e.refusal;
         // A refusal names the change-set, so the pipeline adds its page link (MCP-6).
-        return {
-          isError: true,
-          content: [{ type: 'text', text: refusalText(id, e, status) }],
-          structuredContent: { changesetId: id, rollback: { available: false, reason } },
-        };
+        return refusal(reason, refusalText(id, e, status), NEXT_STEP[reason], { structured: { changesetId: id, rollback: { available: false, reason } } });
       }
       report({ changesetId: id, count: e.count });
       const until = e.until.toISOString();

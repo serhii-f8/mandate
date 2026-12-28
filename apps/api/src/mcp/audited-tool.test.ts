@@ -39,14 +39,15 @@ describe('AUD-1 every tool call is audited before its result is returned', () =>
     audit.failNext = new Error('database down');
     expect(await auditedRun('ok_tool', ok, deps(audit))).toEqual({
       isError: true,
-      content: [{ type: 'text', text: 'Audit unavailable; the call was not completed.' }],
+      content: [{ type: 'text', text: 'Audit unavailable; the call was not completed. Give the correlation ID corr-1 to the operator.' }],
+      structuredContent: { code: 'audit_unavailable' },
     });
   });
 
   it('records a failing run as an error without echoing its message', async () => {
     const audit = new InMemoryAuditLog();
     const result = await auditedRun('ok_tool', () => Promise.reject(new Error('secret detail')), deps(audit));
-    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'Tool failed.' }] });
+    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'Tool failed. Give the correlation ID corr-1 to the operator.' }], structuredContent: { code: 'handler_failed' } });
     expect(audit.events[0]).toMatchObject({ outcome: 'error', details: { errorCode: 'handler_failed' } });
     expect(JSON.stringify(result)).not.toContain('secret detail');
   });
@@ -62,5 +63,26 @@ describe('AUD-1 every tool call is audited before its result is returned', () =>
       deps(audit),
     );
     expect(audit.events[0]?.details).toEqual({ operation: 'catalog.search_products', upstreamStatus: 200, durationMs: 5 });
+  });
+});
+
+describe('SEC-11 what a failed call says to do', () => {
+  it('SEC-11 "Tool failed." and the audit refusal carry the correlation ID and say to give it to the operator', async () => {
+    const correlationId = '7d0a4c52-3f0e-4e0f-9a53-1f0a7a0f0c11';
+    const audit = new InMemoryAuditLog();
+    const failed = await auditedRun('ok_tool', () => Promise.reject(new Error('secret detail')), { ...deps(audit), correlationId });
+    expect(failed).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: `Tool failed. Give the correlation ID ${correlationId} to the operator.` }],
+      structuredContent: { code: 'handler_failed' },
+    });
+    // The same ID as the audit row, so the operator finds it.
+    expect(audit.events[0]?.correlationId).toBe(correlationId);
+    audit.failNext = new Error('database down');
+    expect(await auditedRun('ok_tool', ok, { ...deps(audit), correlationId })).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: `Audit unavailable; the call was not completed. Give the correlation ID ${correlationId} to the operator.` }],
+      structuredContent: { code: 'audit_unavailable' },
+    });
   });
 });

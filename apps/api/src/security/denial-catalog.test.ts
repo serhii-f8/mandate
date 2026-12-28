@@ -7,6 +7,7 @@ import type { ProcessStartCheck, ReportViewCheck } from '@mandate/config';
 import type { DenyReason, LimitName, StartRefusal, StopCode } from '@mandate/core';
 import type { FireOutcome, RunReportOutcome } from '@mandate/upstream';
 import { describe, expect, it } from 'vitest';
+import { NEXT_STEP_TEXT } from '../mcp/refusals.js';
 import { DENIAL_PATHS } from '../../test/security/denial-catalog.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -153,6 +154,19 @@ describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16
   it('SEC-11 PRC-13 UI-11 the refusals of the list of runs, as a tool and on the page, have an entry', () => {
     expect(missing(['PRC-13'], ['unknown_tool', 'invalid_arguments'])).toEqual([]);
     expect(missing(['UI-11'], ['bad_query', 'not_found'])).toEqual([]);
+  });
+
+  it('SEC-11 every entry of the MCP tool surface names how it is answered, its code and, for a tool result, one of the five next steps', () => {
+    expect(Object.keys(NEXT_STEP_TEXT)).toHaveLength(5);
+    const incomplete = DENIAL_PATHS.flatMap((p) => {
+      if (p.surface !== 'mcp') return 'answer' in p ? [p.id] : [];
+      const { answer } = p;
+      const next = answer.as === 'result' ? Object.hasOwn(NEXT_STEP_TEXT, answer.next) : !('next' in answer);
+      return /^[a-z][a-z_]*$/.test(answer.code) && next ? [] : [p.id];
+    });
+    expect(incomplete).toEqual([]);
+    // MCP-2: whatever the lookup refused for, the caller is answered alike.
+    expect(new Set(DENIAL_PATHS.flatMap((p) => (p.surface === 'mcp' && p.answer.as === 'error' ? [p.answer.code] : [])))).toEqual(new Set(['unknown_tool']));
   });
 
   it('SEC-11 entry ids are unique', () => {

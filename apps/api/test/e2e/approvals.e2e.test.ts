@@ -175,7 +175,7 @@ describe('MCP-8 APR-1 APR-8 approvals end to end', () => {
     expect(text(await submit(erin, prepared))).toBe(awaitsText(prepared.id, 2));
     const result = await call(erin, 'decide_changeset', { changeset_id: prepared.id, decision: 'approve', hash: prepared.hash, count: 2 });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('You cannot decide this step: you requested the change-set or decided an earlier step.');
+    expect(text(result)).toBe('You cannot decide this step: you requested the change-set or decided an earlier step. Ask whoever administers this installation.');
     expect(await statusOf(erin, prepared.id)).toBe('pending_approval');
     const rows = await auditRows(databaseUrl, "action = 'approval.decision' and subject = $1", [prepared.id]);
     expect(rows.map((r) => ({ actor: r.actor, outcome: r.outcome, reason: r.details.reason }))).toEqual([
@@ -207,7 +207,7 @@ describe('MCP-8 APR-1 APR-8 approvals end to end', () => {
     expect(text(await submit(alice, prepared))).toBe(awaitsText(prepared.id, 1));
     const result = await call(dave, 'decide_changeset', { changeset_id: prepared.id, decision: 'approve', hash: prepared.hash, count: 1 });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('This change-set must be decided on the approval page.');
+    expect(text(result)).toBe('This change-set must be decided on the approval page. Ask whoever administers this installation.');
     expect(await statusOf(alice, prepared.id)).toBe('pending_approval');
     const rows = await auditRows(databaseUrl, "action = 'approval.decision' and subject = $1", [prepared.id]);
     expect(rows.map((r) => ({ actor: r.actor, outcome: r.outcome, reason: r.details.reason }))).toEqual([
@@ -218,7 +218,7 @@ describe('MCP-8 APR-1 APR-8 approvals end to end', () => {
   it('SEC-1 an unknown change-set ID answers not_found to dave', async () => {
     const result = await call(dave, 'decide_changeset', { changeset_id: UNKNOWN_ID, decision: 'approve', hash: UNKNOWN_HASH, count: 1 });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(`Change-set ${UNKNOWN_ID} was not found.`);
+    expect(text(result)).toBe(`Change-set ${UNKNOWN_ID} was not found. Call it again with other arguments.`);
     const rows = await auditRows(databaseUrl, "action = 'approval.decision' and subject = $1", [UNKNOWN_ID]);
     expect(rows.map((r) => ({ actor: r.actor, outcome: r.outcome, reason: r.details.reason }))).toEqual([
       { actor: 'dave-id', outcome: 'denied', reason: 'not_found' },

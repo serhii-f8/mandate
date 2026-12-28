@@ -243,7 +243,8 @@ describe('APR-8 review_changeset approver tool', () => {
     for (const cursor of ['not*base64', 'AA', Buffer.from('a\u001fb', 'utf8').toString('base64url')]) {
       expect(await s.call(dave, { cursor }), cursor).toEqual({
         isError: true,
-        content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool review_changeset: cursor is not valid' }],
+        content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool review_changeset: cursor is not valid Call it again with other arguments.' }],
+        structuredContent: { code: 'invalid_arguments' },
       });
     }
   });
@@ -278,8 +279,8 @@ describe('APR-8 review_changeset approver tool', () => {
     // ivy holds a step role, but not one of this change-set's plan.
     const foreign = await s.call(ivy);
     const unknown = await s.call(dave, { changeset_id: UNKNOWN });
-    expect(foreign).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} was not found.` }] });
-    expect(unknown).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${UNKNOWN} was not found.` }] });
+    expect(foreign).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} was not found. Call it again with other arguments.` }], structuredContent: { code: 'not_found' } });
+    expect(unknown).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${UNKNOWN} was not found. Call it again with other arguments.` }], structuredContent: { code: 'not_found' } });
     expect(s.reports).toEqual([]);
   });
 

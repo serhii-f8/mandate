@@ -133,7 +133,7 @@ describe('MCP-2 PRC-3 processes in the tool list', () => {
 describe('PRC-4 starting a process', () => {
   it('PRC-4 a caller without the grant gets tool not found, as for a name that does not exist', async () => {
     const t = setup();
-    await expect(callTool(t.deps, t.req(bob), PROCESS, { brand: 'acme' })).rejects.toThrow(new ProtocolError(-32602, `Tool ${PROCESS} not found`));
+    await expect(callTool(t.deps, t.req(bob), PROCESS, { brand: 'acme' })).rejects.toThrow(new ProtocolError(-32602, `Tool ${PROCESS} not found`, { code: 'unknown_tool' }));
     expect(t.rows('policy.decision')[0]).toMatchObject({ decision: 'deny', subject: PROCESS, details: { rule: 'default-deny', reason: 'no_grant' } });
     expect(t.starts).toHaveLength(0);
   });
@@ -155,7 +155,7 @@ describe('PRC-4 starting a process', () => {
     const t = setup();
     const result = plain(await callTool(t.deps, t.req(carol), PROCESS, { brand: 'acme' }));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('Denied by policy: the operation is not granted to you (rule role:lister/process:catalog.audit_brand)');
+    expect(text(result)).toBe('Denied by policy: the operation is not granted to you (rule role:lister/process:catalog.audit_brand) Ask whoever administers this installation.');
     expect(t.rows('policy.decision')).toHaveLength(1);
     expect(t.rows('policy.decision')[0]).toMatchObject({ actor: 'carol-id', decision: 'deny', subject: PROCESS, details: { rule: 'role:lister/process:catalog.audit_brand', reason: 'no_grant' } });
     expect(t.starts).toHaveLength(0);
@@ -195,7 +195,7 @@ describe('PRC-4 starting a process', () => {
     const t = setup({ result: { ok: false, reason: 'executor_unavailable', runId: RUN } });
     const result = plain(await callTool(t.deps, t.req(alice), PROCESS, { brand: 'acme' }));
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: `https://mandate.example.test/app/processes/${RUN}` });
+    expect(result.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: `https://mandate.example.test/app/processes/${RUN}`, code: 'executor_unavailable' });
     expect(t.rows('tool.call')[0]).toMatchObject({ outcome: 'error', details: { process: PROCESS, runId: RUN } });
   });
 });

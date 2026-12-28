@@ -29,6 +29,7 @@ import { executionSummaryText } from '../changesets/results.js';
 import { planBlock } from '../changesets/plan-view.js';
 import { runBlock } from '../processes/run-view.js';
 import { rollbackBlock } from '../changesets/rollback.js';
+import { refusal } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD, READS_OWN_RECORD } from './tool-hints.js';
 
@@ -68,9 +69,8 @@ const CANCEL_SCHEMA = {
 
 const compile = createSchemaCompiler();
 
-const error = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 /** The one answer for unknown and foreign change-sets alike (SEC-1). */
-export const notFound = (id: string): CallToolResult => error(`Change-set ${id} was not found.`);
+export const notFound = (id: string): CallToolResult => refusal('not_found', `Change-set ${id} was not found.`, 'other_arguments');
 
 const PROGRESS_STATUSES: readonly ChangeSetStatus[] = ['executing', 'completed', 'completed_with_errors', 'rolling_back', 'rolled_back'];
 
@@ -154,7 +154,7 @@ function getChangeset(deps: ChangesetToolDeps): BuiltinTool {
       let after: string | undefined;
       if (typeof args.cursor === 'string') {
         after = decodeCursor(args.cursor);
-        if (after === undefined) return error('Input validation error: Invalid arguments for tool get_changeset: cursor is not valid');
+        if (after === undefined) return refusal('invalid_arguments', 'Input validation error: Invalid arguments for tool get_changeset: cursor is not valid', 'other_arguments');
       }
       const record = await load(deps, caller, correlationId, id);
       if (record === undefined) return notFound(id);
@@ -240,7 +240,7 @@ function cancelChangeset(deps: ChangesetToolDeps): BuiltinTool {
         outcome = await deps.executor.cancel({ changesetId: id, actor: caller.subject, correlationId });
       } catch (e) {
         if (!(e instanceof ExecutorUnavailable)) throw e;
-        return error(`Change-set ${id} could not be cancelled: the execution service is unavailable.`);
+        return refusal('executor_unavailable', `Change-set ${id} could not be cancelled: the execution service is unavailable.`, 'tell_operator', { correlationId });
       }
       if (outcome.ok) {
         if (outcome.status === 'executing') {
@@ -254,7 +254,7 @@ function cancelChangeset(deps: ChangesetToolDeps): BuiltinTool {
       if (outcome.reason === 'not_found') return notFound(id);
       // Not cancellable: say what it is now.
       const current = (await deps.repository.get(id)) ?? record;
-      return error(`Change-set ${id} cannot be cancelled in status ${current.status}.`);
+      return refusal('not_cancellable', `Change-set ${id} cannot be cancelled in status ${current.status}.`, 'other_arguments');
     },
   };
 }

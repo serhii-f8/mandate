@@ -185,7 +185,7 @@ describe('APR-8 review_changeset end to end', () => {
     expect(fresh.sample.seed).toMatch(/^[0-9a-f]{32}$/);
     const tampered = await call(dave, 'review_changeset', { changeset_id: prepared.id, cursor: 'not*base64' });
     expect(tampered.isError).toBe(true);
-    expect(first(tampered)).toBe('Input validation error: Invalid arguments for tool review_changeset: cursor is not valid');
+    expect(first(tampered)).toBe('Input validation error: Invalid arguments for tool review_changeset: cursor is not valid Call it again with other arguments.');
   });
 
   it('MCP-6 the review text ends with the page link and structuredContent.pageUrl is set', async () => {

@@ -17,6 +17,8 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, PostgresChangeSetRepository, type Database } from '@mandate/db';
 import { InMemoryExecutor, pageLogin, ScriptedWriter, startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer } from '@mandate/testing';
+import { NEXT_STEP_TEXT, splitNextStep } from '../../src/mcp/refusals.js';
+import { DENIAL_PATHS } from '../security/denial-catalog.js';
 import { auditRows, modernRequest, rawPost, reloadConfiguration, startApi, startDatabase, tokenFor, vaultOf, type AuditRow, type RunningApi } from './helpers.js';
 
 const SECURITY_CONFIG = fileURLToPath(new URL('./fixtures/security-config', import.meta.url));
@@ -65,7 +67,7 @@ afterAll(async () => {
 });
 
 interface Answer {
-  readonly error?: { readonly code: number; readonly message: string };
+  readonly error?: { readonly code: number; readonly message: string; readonly data?: { readonly code?: string } };
   readonly result?: { readonly isError?: boolean; readonly content?: { text?: string }[]; readonly structuredContent?: Record<string, unknown> };
   readonly rows: AuditRow[];
 }
@@ -216,25 +218,47 @@ function expectLimitRefused(answer: Answer, sub: string, limit: string): void {
   expect(answer.rows.find((r) => r.action === 'tool.call')?.details).toMatchObject({ errorCode: 'limit_exceeded' });
 }
 
+/** Submits a second change-set of `sub` while the writer holds the execution of the first. */
+async function submitWhileExecuting(sub: string): Promise<{ readonly answer: Answer; readonly second: Prepared }> {
+  const first = await prepare(sub, 'limited', [`${sub}-1`]);
+  const second = await prepare(sub, 'limited', [`${sub}-2`]);
+  // Holds the next batch the writer sees.
+  const hold = writer.pauseAt(writer.calls);
+  const started = await submit(sub, 'limited', first);
+  expect(started.result?.isError).toBeUndefined();
+  await hold.reached;
+  expect((await changeSetRow(first.id)).status).toBe('executing');
+  const answer = await withoutUpstream(() => submit(sub, 'limited', second));
+  hold.release();
+  await executor.settled(first.id);
+  expect((await changeSetRow(first.id)).status).toBe('completed');
+  return { answer, second };
+}
+
+/** Submits a fourth to sixth record of the day, over the limit of `limited`. */
+async function submitOverTheDay(sub: string): Promise<{ readonly answer: Answer; readonly second: Prepared }> {
+  const first = await prepare(sub, 'limited', [1, 2, 3].map((n) => `${sub}-${String(n)}`));
+  const second = await prepare(sub, 'limited', [4, 5, 6].map((n) => `${sub}-${String(n)}`));
+  expect((await submit(sub, 'limited', first)).result?.isError).toBeUndefined();
+  await executor.settled(first.id);
+  return { answer: await withoutUpstream(() => submit(sub, 'limited', second)), second };
+}
+
+/** The third search of a minute, one more than `ratelimited` may make. */
+async function searchOverTheMinute(sub: string): Promise<Answer> {
+  const args = { brand: 'acme', fields: ['name'] };
+  for (let i = 0; i < 2; i++) {
+    expect((await callAs(sub, 'ratelimited', TOOL, args)).result?.isError).toBeUndefined();
+  }
+  return withoutUpstream(() => callAs(sub, 'ratelimited', TOOL, args));
+}
+
 describe('SEC-11 POL-4 limits', () => {
-  // The first execution of the file is held by the writer, so this test runs before every other one that executes.
   it('SEC-11 POL-4 limit_exceeded/concurrent_executions', async () => {
     const sub = 'pol4-concurrent';
-    // pauseAt(0) holds the first batch the writer ever sees: nothing may have executed before this test.
-    expect(writer.calls).toBe(0);
-    const first = await prepare(sub, 'limited', ['conc-1']);
-    const second = await prepare(sub, 'limited', ['conc-2']);
-    const hold = writer.pauseAt(0);
-    const started = await submit(sub, 'limited', first);
-    expect(started.result?.isError).toBeUndefined();
-    await hold.reached;
-    expect((await changeSetRow(first.id)).status).toBe('executing');
-    const answer = await withoutUpstream(() => submit(sub, 'limited', second));
+    const { answer, second } = await submitWhileExecuting(sub);
     expectLimitRefused(answer, sub, 'concurrent_executions');
     expect((await changeSetRow(second.id)).status).toBe('prepared');
-    hold.release();
-    await executor.settled(first.id);
-    expect((await changeSetRow(first.id)).status).toBe('completed');
   });
 
   it('SEC-11 POL-4 limit_exceeded/records_per_operation', async () => {
@@ -247,22 +271,13 @@ describe('SEC-11 POL-4 limits', () => {
 
   it('SEC-11 POL-4 limit_exceeded/records_per_day', async () => {
     const sub = 'pol4-day';
-    const first = await prepare(sub, 'limited', ['day-1', 'day-2', 'day-3']);
-    const second = await prepare(sub, 'limited', ['day-4', 'day-5', 'day-6']);
-    expect((await submit(sub, 'limited', first)).result?.isError).toBeUndefined();
-    await executor.settled(first.id);
-    const answer = await withoutUpstream(() => submit(sub, 'limited', second));
+    const { answer, second } = await submitOverTheDay(sub);
     expectLimitRefused(answer, sub, 'records_per_day');
     expect((await changeSetRow(second.id)).status).toBe('prepared');
   });
 
   it('SEC-11 POL-4 limit_exceeded/calls_per_minute', async () => {
-    const sub = 'pol4-calls';
-    const args = { brand: 'acme', fields: ['name'] };
-    for (let i = 0; i < 2; i++) {
-      expect((await callAs(sub, 'ratelimited', TOOL, args)).result?.isError).toBeUndefined();
-    }
-    const answer = await withoutUpstream(() => callAs(sub, 'ratelimited', TOOL, args));
+    const answer = await searchOverTheMinute('pol4-calls');
     expect(answer.result?.isError).toBe(true);
     expect(answer.result?.content?.[0]?.text).toContain('rule role:ratelimited/limit:calls_per_minute');
     expectOneDeny(answer, TOOL, 'role:ratelimited/limit:calls_per_minute', 'limit_exceeded');
@@ -318,29 +333,73 @@ describe('SEC-11 POL-5 approval', () => {
   // grant without steps), so only the snapshot-level unit test `src/mcp/submit-tool.test.ts` can prove it.
 });
 
+/** Submits a change-set of `sub` after the grant it was prepared under was removed, then puts the grant back. */
+async function submitAfterRevocation(sub: string): Promise<{ readonly answer: Answer; readonly prepared: Prepared }> {
+  const prepared = await prepare(sub, 'revocable', [`${sub}-1`]);
+  const roles = join(configDir, 'roles.yaml');
+  const original = await readFile(roles, 'utf8');
+  const grant = '{ operation: catalog.update_content, id: revocable-writes }';
+  expect(original).toContain(grant);
+  await writeFile(roles, original.replace(`grants:\n      - ${grant}`, 'grants: []'));
+  try {
+    expect(await reloadConfiguration(api)).toEqual({ ok: true });
+    return { answer: await withoutUpstream(() => submit(sub, 'revocable', prepared)), prepared };
+  } finally {
+    await writeFile(roles, original);
+    expect(await reloadConfiguration(api)).toEqual({ ok: true });
+  }
+}
+
 describe('SEC-11 POL-6 re-evaluation', () => {
   it('SEC-11 POL-6 a role removed after preparation is refused at submit', async () => {
-    const sub = 'pol6-revoked';
-    const prepared = await prepare(sub, 'revocable', ['rev-1']);
-    const roles = join(configDir, 'roles.yaml');
-    const original = await readFile(roles, 'utf8');
-    const grant = '{ operation: catalog.update_content, id: revocable-writes }';
-    expect(original).toContain(grant);
-    await writeFile(roles, original.replace(`grants:\n      - ${grant}`, 'grants: []'));
-    try {
-      expect(await reloadConfiguration(api)).toEqual({ ok: true });
-      const answer = await withoutUpstream(() => submit(sub, 'revocable', prepared));
+    const { answer, prepared } = await submitAfterRevocation('pol6-revoked');
+    expect(answer.result?.isError).toBe(true);
+    // The pipeline's own allow row for the built-in tool precedes the submit's deny row (POL-8).
+    expect(answer.rows.filter((r) => r.action === 'policy.decision').map((r) => r.decision)).toEqual(['allow', 'deny']);
+    const deny = answer.rows.filter((r) => r.decision === 'deny');
+    expect(deny).toHaveLength(1);
+    expect(deny[0]).toMatchObject({ decision: 'deny', outcome: 'denied', subject: 'submit_for_approval', details: { rule: 'default-deny', reason: 'no_grant' } });
+    expect(answer.rows.find((r) => r.action === 'tool.call')?.details).toMatchObject({ errorCode: 'policy_denied' });
+    expect(await changeSetRow(prepared.id)).toEqual({ status: 'prepared', execution_actor: null });
+  });
+});
+
+describe('SEC-11 the answer of each denial', () => {
+  /** The calls of the tests above, by catalogue entry. */
+  const calls: Readonly<Record<string, (sub: string) => Promise<Answer>>> = {
+    'MCP-3/invalid_arguments': (sub) => callAs(sub, 'scoped', TOOL, { brand: ['acme'], fields: [] }),
+    'POL-1/unknown_tool': (sub) => callAs(sub, 'nogrant', 'catalog.nothing', {}),
+    'POL-1/no_grant': (sub) => callAs(sub, 'nogrant', TOOL, { brand: 'acme' }),
+    'POL-2/out_of_scope': (sub) => callAs(sub, 'scoped', TOOL, { brand: 'initech', fields: ['name'] }),
+    'POL-2/scope_argument_missing': (sub) => callAs(sub, 'scoped', TOOL, { fields: ['name'] }),
+    'POL-3/denied_field': (sub) => callAs(sub, 'scoped', TOOL, { brand: 'acme', fields: ['name', 'cost'] }),
+    'POL-3/field_not_allowed': (sub) => callAs(sub, 'allowlisted', TOOL, { brand: 'acme', fields: ['name', 'price'] }),
+    'POL-4/limit_exceeded/calls_per_minute': searchOverTheMinute,
+    'POL-4/limit_exceeded/records_per_operation': async (sub) => submit(sub, 'limited', await prepare(sub, 'limited', [1, 2, 3, 4].map((n) => `${sub}-${String(n)}`))),
+    'POL-4/limit_exceeded/records_per_day': async (sub) => (await submitOverTheDay(sub)).answer,
+    'POL-4/limit_exceeded/concurrent_executions': async (sub) => (await submitWhileExecuting(sub)).answer,
+    'POL-5/pending_approval': async (sub) => submit(sub, 'gated', await prepare(sub, 'gated', [`${sub}-1`, `${sub}-2`])),
+    'POL-6/policy_denied/submit': async (sub) => (await submitAfterRevocation(sub)).answer,
+    'POL-8/audit': (sub) => callAs(sub, 'nogrant', 'catalog.nothing', {}),
+  };
+  const entries = DENIAL_PATHS.flatMap((p) => (p.surface === 'mcp' && p.test.file.endsWith('/security-denials.e2e.test.ts') ? [p] : []));
+
+  it.each(entries)('SEC-11 each MCP denial ($id) is answered with its catalogue code and next step', async ({ id, answer: expected }) => {
+    const call = calls[id];
+    if (call === undefined) throw new Error(`no call for ${id}`);
+    const answer = await call(`answer-${id.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`);
+    if (expected.as === 'result') {
       expect(answer.result?.isError).toBe(true);
-      // The pipeline's own allow row for the built-in tool precedes the submit's deny row (POL-8).
-      expect(answer.rows.filter((r) => r.action === 'policy.decision').map((r) => r.decision)).toEqual(['allow', 'deny']);
-      const deny = answer.rows.filter((r) => r.decision === 'deny');
-      expect(deny).toHaveLength(1);
-      expect(deny[0]).toMatchObject({ decision: 'deny', outcome: 'denied', subject: 'submit_for_approval', details: { rule: 'default-deny', reason: 'no_grant' } });
-      expect(answer.rows.find((r) => r.action === 'tool.call')?.details).toMatchObject({ errorCode: 'policy_denied' });
-      expect(await changeSetRow(prepared.id)).toEqual({ status: 'prepared', execution_actor: null });
-    } finally {
-      await writeFile(roles, original);
-      expect(await reloadConfiguration(api)).toEqual({ ok: true });
+      expect(answer.result?.structuredContent).toMatchObject({ code: expected.code });
+      // The rate limit runs on the fixed clock at second 30; the correlation ID is that of the audit rows.
+      const value = expected.next === 'wait' ? 30 : (answer.rows[0]?.correlation_id ?? 'no audit row');
+      expect(splitNextStep(answer.result?.content?.[0]?.text ?? '')?.sentence).toBe(NEXT_STEP_TEXT[expected.next](value));
+    } else if (expected.as === 'status') {
+      expect(answer.result?.isError).toBeUndefined();
+      expect(answer.result?.structuredContent).toMatchObject({ status: expected.code });
+    } else {
+      expect(expected.as).toBe('error');
+      expect(answer.error?.data).toEqual({ code: expected.code });
     }
   });
 });

@@ -315,7 +315,7 @@ async function query<T extends Record<string, unknown>>(sql: string, params: unk
 }
 
 const changesetCount = async (): Promise<number> => Number((await query<{ n: string }>('select count(*) as n from change_set'))[0]?.n);
-const NOT_FOUND = (pointer: string, base: string): string => `The file at ${pointer} was not found. Upload it at ${base}/app/files and pass its ID.`;
+const NOT_FOUND = (pointer: string, base: string): string => `The file at ${pointer} was not found. Upload it at ${base}/app/files and pass its ID. Call it again with other arguments.`;
 
 describe('MCP-11 CS-10 a tool call with a file', () => {
   it('MCP-11 tools/list of an editor contains list_staged_files, of a viewer does not, and a viewer call is an unknown tool', async () => {

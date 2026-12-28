@@ -147,16 +147,17 @@ describe('MCP-8 rollback_changeset', () => {
   });
 
   it('MCP-8 each refusal has its fixed text and code', async () => {
-    const cases: { name: string; setup: Setup; args?: Record<string, unknown>; snapshot?: Snapshot; code: string; reason?: string; text: string }[] = [
-      { name: 'hash', setup: {}, args: { hash: OTHER_HASH }, code: 'hash_mismatch', text: 'The change-set changed; review it again.' },
+    const cases: { name: string; setup: Setup; args?: Record<string, unknown>; snapshot?: Snapshot; code: string; reason?: string; text: string; next: string }[] = [
+      { name: 'hash', setup: {}, args: { hash: OTHER_HASH }, code: 'hash_mismatch', text: 'The change-set changed; review it again.', next: 'Prepare the change-set again.' },
       {
         name: 'requested',
         setup: { rollbackRequest: true },
         code: 'not_rollbackable',
         reason: 'already_rolled_back',
         text: `Change-set ${ID} was already rolled back, or a rollback was requested.`,
+        next: 'Call it again with other arguments.',
       },
-      { name: 'executing', setup: { status: 'executing', window: false }, code: 'not_rollbackable', reason: 'not_finished', text: `Change-set ${ID} cannot be rolled back in status executing.` },
+      { name: 'executing', setup: { status: 'executing', window: false }, code: 'not_rollbackable', reason: 'not_finished', text: `Change-set ${ID} cannot be rolled back in status executing.`, next: 'Call it again with other arguments.' },
       {
         name: 'none',
         setup: {},
@@ -164,25 +165,27 @@ describe('MCP-8 rollback_changeset', () => {
         code: 'not_rollbackable',
         reason: 'strategy_none',
         text: `The operation of change-set ${ID} does not allow rollback.`,
+        next: 'Ask whoever administers this installation.',
       },
-      { name: 'window', setup: { window: false }, code: 'not_rollbackable', reason: 'window_closed', text: `The rollback window of change-set ${ID} has closed.` },
-      { name: 'nothing', setup: { written: 0 }, code: 'not_rollbackable', reason: 'nothing_written', text: `Change-set ${ID} wrote no item that can be rolled back.` },
-      { name: 'process', setup: { laterRunStep: true }, code: 'not_rollbackable', reason: 'process_order', text: `A later step of the process run of change-set ${ID} is running or holds writes; roll that step back first.` },
+      { name: 'window', setup: { window: false }, code: 'not_rollbackable', reason: 'window_closed', text: `The rollback window of change-set ${ID} has closed.`, next: 'Ask whoever administers this installation.' },
+      { name: 'nothing', setup: { written: 0 }, code: 'not_rollbackable', reason: 'nothing_written', text: `Change-set ${ID} wrote no item that can be rolled back.`, next: 'Call it again with other arguments.' },
+      { name: 'process', setup: { laterRunStep: true }, code: 'not_rollbackable', reason: 'process_order', text: `A later step of the process run of change-set ${ID} is running or holds writes; roll that step back first.`, next: 'Call it again with other arguments.' },
       {
         name: 'policy',
         setup: {},
         snapshot: stubSnapshot({ effect: 'deny' }),
         code: 'policy_denied',
         text: 'You may no longer run this operation, so you cannot roll it back.',
+        next: 'Ask whoever administers this installation.',
       },
     ];
     for (const c of cases) {
       const { call, reports } = await setup(c.setup);
       const result = await call(alice, c.args, c.snapshot);
       expect(result.isError, c.name).toBe(true);
-      expect(first(result), c.name).toBe(c.text);
+      expect(first(result), c.name).toBe(`${c.text} ${c.next}`);
       // A refusal after the requester check names the change-set, so the pipeline adds its page link (MCP-6).
-      expect(result.structuredContent, c.name).toStrictEqual({ changesetId: ID, rollback: { available: false, reason: c.reason ?? c.code } });
+      expect(result.structuredContent, c.name).toStrictEqual({ changesetId: ID, rollback: { available: false, reason: c.reason ?? c.code }, code: c.reason ?? c.code });
       expect(reports, c.name).toStrictEqual([{ errorCode: c.code }]);
     }
   });
@@ -201,7 +204,7 @@ describe('MCP-8 rollback_changeset', () => {
       [alice, UNKNOWN],
     ] as const) {
       const result = await call(caller, { changeset_id: id });
-      expect(result).toStrictEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${id} was not found.` }] });
+      expect(result).toStrictEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${id} was not found. Call it again with other arguments.` }], structuredContent: { code: 'not_found' } });
     }
     expect(reports).toStrictEqual([{ errorCode: 'not_found' }, { errorCode: 'not_found' }]);
   });

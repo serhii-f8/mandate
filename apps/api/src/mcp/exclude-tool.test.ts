@@ -148,41 +148,46 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
       caller?: Caller;
       args: Record<string, unknown>;
       text: string;
+      /** SEC-11: the sentence the refusal ends with. */
+      next: string;
     }[] = [
-      { name: 'unknown change-set', code: 'not_found', args: { changeset_id: UNKNOWN, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${UNKNOWN} was not found.` },
-      { name: 'foreign change-set', code: 'not_found', caller: bob, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} was not found.` },
-      { name: 'due to expire', code: 'expired', setup: { expiresAt: NOW }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.` },
-      { name: 'already expired', code: 'expired', setup: { stage: 'expired' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.` },
-      { name: 'not prepared', code: 'not_prepared', setup: { stage: 'executing' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} cannot be edited in status executing.` },
-      { name: 'stale hash', code: 'hash_mismatch', args: { changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, text: 'The change-set changed; review it again.' },
+      { name: 'unknown change-set', code: 'not_found', args: { changeset_id: UNKNOWN, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${UNKNOWN} was not found.`, next: 'Call it again with other arguments.' },
+      { name: 'foreign change-set', code: 'not_found', caller: bob, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} was not found.`, next: 'Call it again with other arguments.' },
+      { name: 'due to expire', code: 'expired', setup: { expiresAt: NOW }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
+      { name: 'already expired', code: 'expired', setup: { stage: 'expired' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} has expired.`, next: 'Prepare the change-set again.' },
+      { name: 'not prepared', code: 'not_prepared', setup: { stage: 'executing' }, args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, text: `Change-set ${SOURCE} cannot be edited in status executing.`, next: 'Prepare the change-set again.' },
+      { name: 'stale hash', code: 'hash_mismatch', args: { changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, text: 'The change-set changed; review it again.', next: 'Prepare the change-set again.' },
       {
         name: 'control character',
         code: 'invalid_request',
         args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET\u0000T1'] },
         text: 'At most 1000 target IDs per call, each 1 to 512 characters without control characters.',
+        next: 'Call it again with other arguments.',
       },
       {
         name: 'more than 1000 together',
         code: 'invalid_request',
         args: { changeset_id: SOURCE, hash: HASH, exclude: Array.from({ length: 600 }, () => 'x'), include: Array.from({ length: 401 }, () => 'y') },
         text: 'At most 1000 target IDs per call, each 1 to 512 characters without control characters.',
+        next: 'Call it again with other arguments.',
       },
-      { name: 'nothing named', code: 'empty_request', args: { changeset_id: SOURCE, hash: HASH }, text: 'Name at least one item to exclude or include.' },
+      { name: 'nothing named', code: 'empty_request', args: { changeset_id: SOURCE, hash: HASH }, text: 'Name at least one item to exclude or include.', next: 'Call it again with other arguments.' },
       {
         name: 'unknown items',
         code: 'unknown_items',
         args: { changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T4', 'SECRET-T9'] },
         text: '2 of the named items cannot be changed: exclude only included items, include only items you excluded.',
+        next: 'Call it again with other arguments.',
       },
-      { name: 'nothing left', code: 'nothing_left', args: { changeset_id: SOURCE, hash: HASH, exclude: TARGETS }, text: 'Excluding these items would leave nothing to change.' },
+      { name: 'nothing left', code: 'nothing_left', args: { changeset_id: SOURCE, hash: HASH, exclude: TARGETS }, text: 'Excluding these items would leave nothing to change.', next: 'Call it again with other arguments.' },
     ];
     it.each(cases)('CS-5 $name answers $code', async (c) => {
       const { tool, ctx, reportedAll, started } = await setup(c.setup);
       expect(tool.validate(c.args)).toEqual({ ok: true });
       const result = plain(await tool.handler(c.args, ctx(c.caller ?? alice)));
       // MCP-6: a refusal for the caller's own change-set names it, so the pipeline links its page.
-      const named = c.code === 'not_found' ? {} : { structuredContent: { changesetId: SOURCE } };
-      expect(result).toEqual({ isError: true, content: [{ type: 'text', text: c.text }], ...named });
+      const named = c.code === 'not_found' ? {} : { changesetId: SOURCE };
+      expect(result).toEqual({ isError: true, content: [{ type: 'text', text: `${c.text} ${c.next}` }], structuredContent: { ...named, code: c.code } });
       expect(reportedAll()).toEqual({ errorCode: c.code });
       expect(started).toEqual([]);
     });
@@ -193,8 +198,8 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
     const result = plain(await tool.handler({ changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, ctx(alice)));
     expect(result).toEqual({
       isError: true,
-      content: [{ type: 'text', text: `Change-set ${SOURCE} is a single upstream call; it has no items to exclude.` }],
-      structuredContent: { changesetId: SOURCE },
+      content: [{ type: 'text', text: `Change-set ${SOURCE} is a single upstream call; it has no items to exclude. Call it again with other arguments.` }],
+      structuredContent: { changesetId: SOURCE, code: 'not_excludable' },
     });
     expect(reportedAll()).toEqual({ errorCode: 'not_excludable' });
     expect(started).toEqual([]);
@@ -203,9 +208,9 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
   it('MCP-6 a refusal after the requester check names the source change-set; not_found names none', async () => {
     const { tool, ctx } = await setup();
     const stale = plain(await tool.handler({ changeset_id: SOURCE, hash: `sha256:${'b'.repeat(64)}`, exclude: ['SECRET-T1'] }, ctx(alice)));
-    expect(stale.structuredContent).toEqual({ changesetId: SOURCE });
+    expect(stale.structuredContent).toEqual({ changesetId: SOURCE, code: 'hash_mismatch' });
     const foreign = plain(await tool.handler({ changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, ctx(bob)));
-    expect(foreign).not.toHaveProperty('structuredContent');
+    expect(foreign.structuredContent).toEqual({ code: 'not_found' });
   });
 
   it('AUD-1 SEC-3 the reported details carry counts and ids, never target ids', async () => {

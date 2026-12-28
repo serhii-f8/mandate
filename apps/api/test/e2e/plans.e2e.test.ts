@@ -173,7 +173,7 @@ describe('CS-9 EXE-13 a plan over the real MCP transport', () => {
     const blocked = await call(alice, 'submit_for_approval', { changeset_id: second.id, hash: second.hash });
     expect(blocked.result.isError).toBe(true);
     expect(text(blocked.result)).toBe(
-      `Change-set ${second.id} cannot start yet: the step before it in its plan has not completed (now: pending_approval). Open: ${api.url}/app/changesets/${second.id}`,
+      `Change-set ${second.id} cannot start yet: the step before it in its plan has not completed (now: pending_approval). Open: ${api.url}/app/changesets/${second.id} Wait 60 seconds and call it again.`,
     );
     const blockedRow = (await auditRows(databaseUrl, "action = 'tool.call' and correlation_id = $1", [blocked.correlationId]))[0];
     expect(blockedRow?.details).toMatchObject({ errorCode: 'plan_blocked' });
@@ -213,7 +213,7 @@ describe('CS-9 EXE-13 a plan over the real MCP transport', () => {
     const refused = await call(bob, 'create_plan', { title: 'Mine', changesets: [own.id, alices.id] });
     expect(refused.result).toMatchObject({
       isError: true,
-      content: [{ type: 'text', text: `Change-set ${alices.id} was not found.` }],
+      content: [{ type: 'text', text: `Change-set ${alices.id} was not found. Call it again with other arguments.` }],
       structuredContent: { reason: 'not_found', changesetId: alices.id },
     });
     expect(JSON.stringify(refused.result)).not.toContain('shop.update_content');

@@ -131,7 +131,7 @@ export function createTaskHandlers(deps: TaskHandlerDeps): TaskHandlers {
         pollIntervalMs: TASK_POLL_INTERVAL_MS,
         // The SDK stamps `resultType` on the top-level result only; the nested one is ours.
         // MCP-6: the final result links the change-set page, like the tool answer it stands for.
-        ...(answer === undefined ? {} : { result: { ...withPageLink(toCallToolResult(answer), deps.publicUrl), resultType: 'complete' as const } }),
+        ...(answer === undefined ? {} : { result: { ...withPageLink(toCallToolResult(answer, ctx.correlationId), deps.publicUrl), resultType: 'complete' as const } }),
       };
     },
 

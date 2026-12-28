@@ -180,7 +180,7 @@ describe('POL-8 every decision is audited with its rule', () => {
     const { deps, req, audit, invoker } = setup();
     const result = plain(await callTool(deps, req(alice), 'catalog.search_products', { brand: 'initech', fields: [] }));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe("Denied by policy: argument 'brand' is outside your scope (rule role:content_manager/grant:own-brands/scope:brand)");
+    expect(text(result)).toBe("Denied by policy: argument 'brand' is outside your scope (rule role:content_manager/grant:own-brands/scope:brand) Ask whoever administers this installation.");
     expect(audit.events).toEqual([
       expect.objectContaining({ action: 'policy.decision', decision: 'deny', outcome: 'denied', details: expect.objectContaining({ rule: 'role:content_manager/grant:own-brands/scope:brand', reason: 'out_of_scope' }) as unknown }),
     ]);
@@ -191,7 +191,7 @@ describe('POL-8 every decision is audited with its rule', () => {
   it('denies a denied field', async () => {
     const { deps, req } = setup();
     expect(text(plain(await callTool(deps, req(alice), 'catalog.search_products', { brand: 'acme', fields: ['cost'] })))).toBe(
-      "Denied by policy: field 'cost' is denied (rule role:content_manager/grant:own-brands/deny_fields)",
+      "Denied by policy: field 'cost' is denied (rule role:content_manager/grant:own-brands/deny_fields) Ask whoever administers this installation.",
     );
   });
 
@@ -208,7 +208,7 @@ describe('SEC-1 nothing runs without an allow decision on record', () => {
     const { deps, req, audit, invoker } = setup();
     audit.failNext = new Error('database down');
     const result = plain(await callTool(deps, req(alice), 'catalog.search_products', { brand: 'acme', fields: [] }));
-    expect(text(result)).toBe('Audit unavailable; the call was not completed.');
+    expect(text(result)).toBe('Audit unavailable; the call was not completed. Give the correlation ID corr-1 to the operator.');
     expect(invoker.calls).toEqual([]);
   });
 
@@ -216,7 +216,7 @@ describe('SEC-1 nothing runs without an allow decision on record', () => {
     const { deps, req, invoker, audit } = setup();
     invoker.failWith = new Error('upstream said: secret detail');
     const result = plain(await callTool(deps, req(alice), 'catalog.search_products', { brand: 'acme', fields: [] }));
-    expect(text(result)).toBe('Tool failed.');
+    expect(text(result)).toBe('Tool failed. Give the correlation ID corr-1 to the operator.');
     expect(audit.events[1]).toMatchObject({ action: 'tool.call', outcome: 'error', details: { errorCode: 'handler_failed' } });
   });
 });
@@ -405,7 +405,7 @@ describe('MCP-7 AUD-1 task answers', () => {
     };
     const { deps, req, audit } = setupWith(LOADED, failing);
     const answer = await callTool(deps, { ...req(alice), tasks: true }, 'catalog.search_products', call);
-    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed.' }] });
+    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed. Give the correlation ID corr-1 to the operator.' }] });
     const row = audit.events.find((e) => e.action === 'tool.call');
     expect(row?.outcome).toBe('error');
     expect(row?.details).toMatchObject({ changesetId: 'cs-1', operation: 'catalog.search_products', errorCode: 'handler_failed' });
@@ -423,7 +423,7 @@ describe('MCP-7 AUD-1 task answers', () => {
     };
     const { deps, req, audit } = setupWith(LOADED, new FakeInvoker());
     const answer = await callTool({ ...deps, builtins: [rogue] }, req(alice), 'rogue', {});
-    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed.' }] });
+    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed. Give the correlation ID corr-1 to the operator.' }] });
     expect(audit.events.find((e) => e.action === 'tool.call')?.details).toMatchObject({ errorCode: 'handler_failed' });
   });
 
@@ -431,7 +431,7 @@ describe('MCP-7 AUD-1 task answers', () => {
     const invoker = taskInvoker();
     const { deps, req, audit } = setupWith(LOADED, invoker);
     const answer = await callTool(deps, req(alice), 'catalog.search_products', call);
-    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed.' }] });
+    expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Tool failed. Give the correlation ID corr-1 to the operator.' }] });
     expect(audit.events.find((e) => e.action === 'tool.call')?.details).toMatchObject({ errorCode: 'handler_failed' });
     expect(invoker.seen[0]?.asTask).toBe(false);
   });
@@ -486,7 +486,7 @@ describe('POL-4 calls_per_minute', () => {
     const third = plain(await callTool(deps, req(alice), 'catalog.search_products', SEARCH));
     expect(invoker.calls).toHaveLength(2);
     expect(third.isError).toBe(true);
-    expect(text(third)).toBe('Denied by policy: limit calls_per_minute reached (rule role:content_manager/limit:calls_per_minute)');
+    expect(text(third)).toBe('Denied by policy: limit calls_per_minute reached (rule role:content_manager/limit:calls_per_minute) Wait 30 seconds and call it again.');
     const decisions = audit.events.filter((e) => e.action === 'policy.decision');
     expect(decisions).toHaveLength(3);
     expect(decisions[2]).toMatchObject({ decision: 'deny', details: { rule: 'role:content_manager/limit:calls_per_minute', reason: 'limit_exceeded' } });
@@ -541,7 +541,7 @@ describe('POL-4 calls_per_minute', () => {
     const { deps, req, invoker, audit } = limitedSetup({ hit: () => Promise.reject(new Error('db down')) });
     const answer = plain(await callTool(deps, req(alice), 'catalog.search_products', SEARCH));
     expect(answer.isError).toBe(true);
-    expect(text(answer)).toBe('Rate limit check unavailable; the call was not completed.');
+    expect(text(answer)).toBe('Rate limit check unavailable; the call was not completed. Give the correlation ID corr-1 to the operator.');
     expect(invoker.calls).toEqual([]);
     const decisions = audit.events.filter((e) => e.action === 'policy.decision');
     expect(decisions).toHaveLength(1);
@@ -1103,7 +1103,7 @@ describe('CONN-4 MCP-backed operations in the pipeline', () => {
     // Valid against the object-only check, invalid against the derived schema.
     const result = plain(await callTool(routed, req(bob), 'tools.echo', { message: 5 }));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe(READ_RESULT_TEXT.errors.upstream_changed('tools.echo'));
+    expect(text(result)).toBe(`${READ_RESULT_TEXT.errors.upstream_changed('tools.echo')} Give the correlation ID corr-1 to the operator.`);
     expect(read.calls).toEqual([]);
     expect(changeset.calls).toEqual([]);
     expect(actions(audit.events)).toEqual(['policy.decision:allow', 'tool.call:error']);

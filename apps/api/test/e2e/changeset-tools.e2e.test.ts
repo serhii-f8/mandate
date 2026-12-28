@@ -184,7 +184,7 @@ describe('MCP-8 built-in change-set tools', () => {
     const id = await prepare();
     const { result } = await call(alice, 'get_changeset', { changeset_id: id, cursor: 'not*a*cursor' });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('Input validation error: Invalid arguments for tool get_changeset: cursor is not valid');
+    expect(text(result)).toBe('Input validation error: Invalid arguments for tool get_changeset: cursor is not valid Call it again with other arguments.');
   });
 
   it('MCP-4 get_changeset cursor with NUL is an input error, not a database failure', async () => {
@@ -192,7 +192,7 @@ describe('MCP-8 built-in change-set tools', () => {
     const cursor = Buffer.from('\u0000', 'utf8').toString('base64url');
     const { result } = await call(alice, 'get_changeset', { changeset_id: id, cursor });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('Input validation error: Invalid arguments for tool get_changeset: cursor is not valid');
+    expect(text(result)).toBe('Input validation error: Invalid arguments for tool get_changeset: cursor is not valid Call it again with other arguments.');
   });
 
   it('MCP-8 SEC-1 another user and an unknown ID get the same not-found answer', async () => {
@@ -201,7 +201,7 @@ describe('MCP-8 built-in change-set tools', () => {
       for (const tool of ['get_changeset', 'cancel_changeset']) {
         const { result } = await call(token, tool, { changeset_id: target });
         expect(result.isError).toBe(true);
-        expect(text(result)).toBe(`Change-set ${target} was not found.`);
+        expect(text(result)).toBe(`Change-set ${target} was not found. Call it again with other arguments.`);
       }
     }
     const { result } = await call(alice, 'get_changeset', { changeset_id: id });
@@ -224,7 +224,7 @@ describe('MCP-8 built-in change-set tools', () => {
     expect(rows[0]).toMatchObject({ actor: 'system', details: { from: 'prepared', to: 'expired' } });
     const cancel = await call(alice, 'cancel_changeset', { changeset_id: id });
     expect(cancel.result.isError).toBe(true);
-    expect(text(cancel.result)).toBe(`Change-set ${id} cannot be cancelled in status expired.`);
+    expect(text(cancel.result)).toBe(`Change-set ${id} cannot be cancelled in status expired. Call it again with other arguments.`);
   });
 
   it('MCP-8 CS-6 cancel_changeset cancels once, audited with the caller as actor', async () => {
@@ -238,7 +238,7 @@ describe('MCP-8 built-in change-set tools', () => {
     expect(rows[2]?.details).toMatchObject({ changesetId: id });
     const again = await call(alice, 'cancel_changeset', { changeset_id: id });
     expect(again.result.isError).toBe(true);
-    expect(text(again.result)).toBe(`Change-set ${id} cannot be cancelled in status cancelled.`);
+    expect(text(again.result)).toBe(`Change-set ${id} cannot be cancelled in status cancelled. Call it again with other arguments.`);
   });
 
   it('MCP-8 SEC-1 CS-6 a foreign caller cannot expire or cancel an overdue change-set: same answer as an unknown ID, no transition written', async () => {
@@ -255,8 +255,8 @@ describe('MCP-8 built-in change-set tools', () => {
       expect(foreign.isError).toBe(true);
       expect(foreign.isError).toBe(unknown.isError);
       expect(foreign.structuredContent).toEqual(unknown.structuredContent);
-      expect(text(foreign)).toBe(`Change-set ${id} was not found.`);
-      expect(text(unknown)).toBe(`Change-set ${UNKNOWN_ID} was not found.`);
+      expect(text(foreign)).toBe(`Change-set ${id} was not found. Call it again with other arguments.`);
+      expect(text(unknown)).toBe(`Change-set ${UNKNOWN_ID} was not found. Call it again with other arguments.`);
     }
     // Only the preparation transitions exist; neither bob nor the system touched it.
     const transitions = await auditRows(databaseUrl, "action = 'changeset.transition' and changeset_id = $1", [id]);

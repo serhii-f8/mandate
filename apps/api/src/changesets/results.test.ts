@@ -105,14 +105,56 @@ describe('change-set answers', () => {
   });
 
   it('MCP-7 toCallToolResult maps text, data text, structured and error flag', () => {
-    expect(toCallToolResult({ text: 'a', dataText: 'b', structured: { x: 1 }, isError: true })).toEqual({
+    expect(toCallToolResult({ text: 'a', dataText: 'b', structured: { x: 1 } }, 'corr-1')).toEqual({
       content: [
         { type: 'text', text: 'a' },
         { type: 'text', text: 'b' },
       ],
       structuredContent: { x: 1 },
+    });
+    expect(toCallToolResult({ text: 'a', dataText: '{"x":1}', structured: { x: 1 }, isError: true, auditDetails: { errorCode: 'timeout' } }, 'corr-1')).toEqual({
+      content: [
+        { type: 'text', text: 'a Give the correlation ID corr-1 to the operator.' },
+        { type: 'text', text: '{"x":1,"code":"timeout"}' },
+      ],
+      structuredContent: { x: 1, code: 'timeout' },
       isError: true,
     });
-    expect(toCallToolResult({ text: 'a' })).toEqual({ content: [{ type: 'text', text: 'a' }] });
+    expect(toCallToolResult({ text: 'a' }, 'corr-1')).toEqual({ content: [{ type: 'text', text: 'a' }] });
+  });
+
+  it('SEC-11 a failed preparation is prepared again; without the execution service the operator is told', () => {
+    const correlated = (r: Parameters<typeof toCallToolResult>[0]) => toCallToolResult(r, 'corr-1');
+    for (const [answer, code] of [
+      [preparationErrorAnswer(record('failed', { errorCode: 'timeout' })), 'timeout'],
+      [preparationErrorAnswer(record('cancelled')), 'cancelled'],
+      [expiredDuringPreparationAnswer(record('expired')), 'expired'],
+      [executionAnswer(record('failed'), {}), 'execution_failed'],
+      // A code nobody listed is not served as one; the change-set block carries it as before.
+      [preparationErrorAnswer(record('failed', { errorCode: 'new_code' })), 'internal'],
+    ] as const) {
+      const result = correlated(answer);
+      expect(result.structuredContent, code).toEqual({ ...answer.structured, code });
+      expect(result.content[0], code).toEqual({ type: 'text', text: `${answer.text} Prepare the change-set again.` });
+    }
+    const down = preparationErrorAnswer(record('failed', { errorCode: 'executor_unavailable' }));
+    expect(correlated(down)).toMatchObject({ content: [{ text: `${down.text} Give the correlation ID corr-1 to the operator.` }, {}], structuredContent: { code: 'executor_unavailable' } });
+  });
+
+  it('SEC-11 a failed read says who can help, by its code; a code that is not listed is internal', () => {
+    for (const [errorCode, code, sentence] of [
+      ['busy', 'busy', 'Wait 60 seconds and call it again.'],
+      ['credential_missing', 'credential_missing', 'Ask whoever administers this installation.'],
+      ['http_status', 'http_status', 'Give the correlation ID corr-1 to the operator.'],
+      ['not_bound', 'internal', 'Give the correlation ID corr-1 to the operator.'],
+      ['constructor', 'internal', 'Give the correlation ID corr-1 to the operator.'],
+    ] as const) {
+      expect(toCallToolResult({ text: 'It failed.', isError: true, auditDetails: { errorCode } }, 'corr-1'), errorCode).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: `It failed. ${sentence}` }],
+        structuredContent: { code },
+      });
+    }
+    expect(toCallToolResult({ text: 'It failed.', isError: true }, 'corr-1').structuredContent).toEqual({ code: 'internal' });
   });
 });

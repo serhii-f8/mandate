@@ -174,7 +174,7 @@ describe('SEC-3 the credential never leaves the adapter', () => {
     upstream.route('GET', '/rest/V1/products', (req) => ({ status: 500, body: { error: `bad token ${req.headers.authorization ?? ''}` } }));
     const failed = await call(alice, 'catalog.search_products', { brand: 'acme', fields: ['sku'] });
     expect(failed.result.isError).toBe(true);
-    expect(failed.result.content[0]?.text).toBe(READ_RESULT_TEXT.httpStatus('catalog.search_products', 500));
+    expect(failed.result.content[0]?.text).toBe(`${READ_RESULT_TEXT.httpStatus('catalog.search_products', 500)} Give the correlation ID ${failed.correlationId} to the operator.`);
 
     const forbidden = [UPSTREAM_TOKEN, Buffer.from(UPSTREAM_TOKEN).toString('base64'), Buffer.from(`Bearer ${UPSTREAM_TOKEN}`).toString('base64')];
     const haystacks = { results: JSON.stringify([ok.result, failed.result]), audit: await allAuditText(), logs: logLines.join('') };

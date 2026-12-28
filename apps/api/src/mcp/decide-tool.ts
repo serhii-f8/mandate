@@ -9,11 +9,12 @@
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { allApprovalRules, createSchemaCompiler, type LoadedConfiguration } from '@mandate/config';
-import { callerKind, planBlockedText, rolesOf, type Approver, type Caller, type ChangeSetRepository, type DecisionRequest } from '@mandate/core';
+import { callerKind, planBlockedText, rolesOf, type Approver, type Caller, type ChangeSetRepository, type DecisionRefusal, type DecisionRequest } from '@mandate/core';
 import type { DecideResult } from '../approvals/approval-service.js';
 import { DECISION_REFUSAL_TEXT, PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { planGateOf } from '../changesets/plan-view.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
+import { refusal, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { RELEASES_CHANGES } from './tool-hints.js';
 
@@ -32,6 +33,21 @@ const DECIDE_SCHEMA = {
   required: ['changeset_id', 'decision', 'hash', 'count'],
   additionalProperties: false,
 } as const;
+
+/** What to do next (SEC-11). Who may decide, and where, is a rule of the installation. */
+const NEXT_STEP: Readonly<Record<DecisionRefusal, FixedStep>> = {
+  not_found: 'other_arguments',
+  expired: 'prepare_again',
+  not_pending: 'other_arguments',
+  not_approver: 'ask_administrator',
+  separation_of_duties: 'ask_administrator',
+  widget_not_allowed: 'ask_administrator',
+  step_up_required: 'ask_administrator',
+  hash_mismatch: 'prepare_again',
+  count_mismatch: 'other_arguments',
+  comment_required: 'other_arguments',
+  comment_invalid: 'other_arguments',
+};
 
 /** The step roles of every role whose approval allows widget decisions (APR-8). */
 export function widgetApproverRoles(configuration: LoadedConfiguration): ReadonlySet<string> {
@@ -102,7 +118,7 @@ export function decideChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
       });
       if (!result.ok) {
         report({ errorCode: result.reason });
-        return { isError: true, content: [{ type: 'text', text: DECISION_REFUSAL_TEXT[result.reason](id) }] };
+        return refusal(result.reason, DECISION_REFUSAL_TEXT[result.reason](id), NEXT_STEP[result.reason]);
       }
       const { status, start } = result;
       return {

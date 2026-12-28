@@ -225,7 +225,7 @@ describe('MCP-8 CS-6 built-in change-set tools', () => {
   it('MCP-8 an invalid cursor is refused without echoing it', async () => {
     const { get, ctx } = await setup();
     const result = plain(await get.handler({ changeset_id: ID, cursor: '!!bad!!' }, ctx(alice)));
-    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool get_changeset: cursor is not valid' }] });
+    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool get_changeset: cursor is not valid Call it again with other arguments.' }], structuredContent: { code: 'invalid_arguments' } });
   });
 
   it('MCP-4 get_changeset cursor with NUL is an input error', async () => {
@@ -234,7 +234,7 @@ describe('MCP-8 CS-6 built-in change-set tools', () => {
     for (const raw of ['\u0000', 'a\u001fb', '\u007f']) {
       const cursor = Buffer.from(raw, 'utf8').toString('base64url');
       const result = plain(await get.handler({ changeset_id: ID, cursor }, ctx(alice)));
-      expect(result, JSON.stringify(raw)).toEqual({ isError: true, content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool get_changeset: cursor is not valid' }] });
+      expect(result, JSON.stringify(raw)).toEqual({ isError: true, content: [{ type: 'text', text: 'Input validation error: Invalid arguments for tool get_changeset: cursor is not valid Call it again with other arguments.' }], structuredContent: { code: 'invalid_arguments' } });
     }
   });
 
@@ -242,7 +242,7 @@ describe('MCP-8 CS-6 built-in change-set tools', () => {
     const { get, cancel, ctx } = await setup();
     for (const tool of [get, cancel]) {
       const result = plain(await tool.handler({ changeset_id: ID }, ctx(bob)));
-      expect(result.content).toEqual([{ type: 'text', text: `Change-set ${ID} was not found.` }]);
+      expect(result.content).toEqual([{ type: 'text', text: `Change-set ${ID} was not found. Call it again with other arguments.` }]);
       expect(result.isError).toBe(true);
     }
   });
@@ -458,13 +458,13 @@ describe('MCP-8 CS-6 built-in change-set tools', () => {
     const { cancel, ctx, executor } = await setup();
     executor.cancelAnswer = 'unavailable';
     const result = plain(await cancel.handler({ changeset_id: ID }, ctx(alice)));
-    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} could not be cancelled: the execution service is unavailable.` }] });
+    expect(result).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} could not be cancelled: the execution service is unavailable. Give the correlation ID c1 to the operator.` }], structuredContent: { code: 'executor_unavailable' } });
   });
 
   it('SEC-1 cancel_changeset of a foreign change-set never reaches the executor', async () => {
     const { cancel, ctx, executor, repository } = await setup();
     const result = plain(await cancel.handler({ changeset_id: ID }, ctx(bob)));
-    expect(result.content).toEqual([{ type: 'text', text: `Change-set ${ID} was not found.` }]);
+    expect(result.content).toEqual([{ type: 'text', text: `Change-set ${ID} was not found. Call it again with other arguments.` }]);
     expect(executor.cancels).toEqual([]);
     expect((await repository.get(ID))?.status).toBe('prepared');
   });
@@ -475,6 +475,6 @@ describe('MCP-8 CS-6 built-in change-set tools', () => {
     expect(done.content).toEqual([{ type: 'text', text: `Change-set ${ID} was cancelled.` }]);
     expect(repository.audit.events.at(-1)).toMatchObject({ actor: 'alice', details: { from: 'prepared', to: 'cancelled' } });
     const again = plain(await cancel.handler({ changeset_id: ID }, ctx(alice)));
-    expect(again).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} cannot be cancelled in status cancelled.` }] });
+    expect(again).toEqual({ isError: true, content: [{ type: 'text', text: `Change-set ${ID} cannot be cancelled in status cancelled. Call it again with other arguments.` }], structuredContent: { code: 'not_cancellable' } });
   });
 });

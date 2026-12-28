@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { refusal } from '../mcp/refusals.js';
 import { describe, expect, it } from 'vitest';
 import { createTaskResult } from '../mcp/tasks/task-result.js';
 import { changesetIdOf, pageLink, withPageLink } from './links.js';
@@ -35,6 +36,14 @@ describe('MCP-6 page links', () => {
     });
     // A new object: the input is not changed.
     expect(answer).toEqual({ content: [{ type: 'text', text: 'Started.' }], structuredContent: { changesetId: ID, status: 'executing' }, isError: true });
+  });
+
+  it('SEC-11 MCP-6 the link stands before the next step of a refusal, so the text still ends with it', () => {
+    const refused = refusal('expired', 'It has expired.', 'prepare_again', { structured: { changesetId: ID } });
+    const linked = withPageLink(refused, PUBLIC);
+    expect(linked.content).toEqual([{ type: 'text', text: `It has expired. Open: ${URL_OF_ID} Prepare the change-set again.` }]);
+    expect(linked.structuredContent).toEqual({ changesetId: ID, code: 'expired', pageUrl: URL_OF_ID });
+    expect(withPageLink(linked, PUBLIC)).toEqual(linked);
   });
 
   it('MCP-6 withPageLink rewrites the JSON block that repeats structuredContent, and leaves any other second block alone', () => {

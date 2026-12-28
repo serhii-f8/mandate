@@ -472,7 +472,7 @@ describe('PRC-7 cancelling and looking at a run', () => {
         answers.push((await call(token, tool, { run_id: id })).result);
       }
     }
-    for (const answer of answers) expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } });
+    for (const answer of answers) expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Process run not found. Call it again with other arguments.' }], structuredContent: { reason: 'not_found' } });
   });
 });
 
@@ -489,7 +489,7 @@ describe('SEC-11 PRC-4 denials of a start', () => {
     const before = (await auditRows(databaseUrl, "action = 'process.started'")).length;
     const { result, correlationId } = await call(erin, PROCESS, { brand: 'acme', name: 'x' });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe('Denied by policy: the operation is not granted to you (rule role:catalog_viewer/process:catalog.name_drafts)');
+    expect(result.content[0]?.text).toBe('Denied by policy: the operation is not granted to you (rule role:catalog_viewer/process:catalog.name_drafts) Ask whoever administers this installation.');
     const rows = await auditRows(databaseUrl, "correlation_id = $1 and action = 'policy.decision'", [correlationId]);
     expect(rows.map((r) => [r.decision, r.details.rule, r.details.reason])).toEqual([['deny', 'role:catalog_viewer/process:catalog.name_drafts', 'no_grant']]);
     expect((await auditRows(databaseUrl, "action = 'process.started'")).length).toBe(before);

@@ -10,6 +10,7 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 import type { LoadedConfiguration } from '@mandate/config';
 import { rolesOf, servedTitle, usesActivity, type Caller, type ReportBlockResult, type ReportDefinition, type ReportResult } from '@mandate/core';
 import type { RunReportOutcome } from '@mandate/upstream';
+import { refusal } from './refusals.js';
 import { reportHints } from './tool-hints.js';
 
 /**
@@ -81,25 +82,29 @@ export function reportAnswer(result: ReportResult, publicUrl: URL): CallToolResu
 }
 
 /** A report that was not computed: a code and, where one is to blame, the source. Never part of a report. */
-export function reportFailedAnswer(outcome: Extract<RunReportOutcome, { readonly ok: false }>): CallToolResult {
-  const answer = (why: string, structuredContent: Record<string, unknown>): CallToolResult => ({
-    isError: true,
-    content: [{ type: 'text', text: `The report was not computed: ${why}. Nothing is shown.` }],
-    structuredContent,
-  });
+export function reportFailedAnswer(outcome: Extract<RunReportOutcome, { readonly ok: false }>, correlationId: string): CallToolResult {
+  const text = (why: string): string => `The report was not computed: ${why}. Nothing is shown.`;
   switch (outcome.code) {
     case 'policy_denied':
-      return answer(`reading source ${outcome.source} is denied by policy (${outcome.reason})`, { reason: outcome.code, source: outcome.source, detail: outcome.reason });
+      return refusal(outcome.code, text(`reading source ${outcome.source} is denied by policy (${outcome.reason})`), 'ask_administrator', {
+        structured: { reason: outcome.code, source: outcome.source, detail: outcome.reason },
+      });
     case 'read_failed':
-      return answer(`reading source ${outcome.source} failed (${outcome.reason})`, { reason: outcome.code, source: outcome.source, detail: outcome.reason });
+      return refusal(outcome.code, text(`reading source ${outcome.source} failed (${outcome.reason})`), 'tell_operator', {
+        correlationId,
+        structured: { reason: outcome.code, source: outcome.source, detail: outcome.reason },
+      });
     case 'invalid_arguments':
-      if (outcome.source === undefined) return answer('an input that a part of the report filters by was not given', { reason: outcome.code });
-      return answer(`the input makes invalid arguments for source ${outcome.source}`, { reason: outcome.code, source: outcome.source });
+      if (outcome.source === undefined) return refusal(outcome.code, text('an input that a part of the report filters by was not given'), 'other_arguments', { structured: { reason: outcome.code } });
+      return refusal(outcome.code, text(`the input makes invalid arguments for source ${outcome.source}`), 'other_arguments', { structured: { reason: outcome.code, source: outcome.source } });
     case 'rate_limited': {
       const seconds = Math.max(1, Math.ceil(outcome.retryAfterMs / 1000));
-      return answer(`${outcome.source === undefined ? 'the report rate limit' : 'the call rate limit'} was reached. Try again in ${String(seconds)} seconds`, { reason: outcome.code, retry_after_seconds: seconds });
+      return refusal(outcome.code, text(`${outcome.source === undefined ? 'the report rate limit' : 'the call rate limit'} was reached. Try again in ${String(seconds)} seconds`), 'wait', {
+        seconds,
+        structured: { reason: outcome.code, retry_after_seconds: seconds },
+      });
     }
     case 'unavailable':
-      return answer('the service is unavailable. Try again later', { reason: outcome.code });
+      return refusal(outcome.code, text('the service is unavailable. Try again later'), 'tell_operator', { correlationId, structured: { reason: outcome.code } });
   }
 }

@@ -20,6 +20,7 @@ import {
   type CreatePlanRefusal,
   type PlanRecord,
 } from '@mandate/core';
+import { refusal, type FixedStep } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
@@ -59,13 +60,14 @@ const REFUSAL_TEXT: Readonly<Record<AnsweredRefusal, (id: string) => string>> = 
   too_many_steps: () => `A plan holds at most ${String(PLAN_MAX_STEPS)} change-sets.`,
 };
 
+/** Only a change-set that is not prepared can be put right by preparing it again; the rest is about the list. */
+const nextStep = (reason: AnsweredRefusal): FixedStep => (reason === 'not_prepared' ? 'prepare_again' : 'other_arguments');
+
 function refused(reason: CreatePlanRefusal, changesetId?: string): CallToolResult {
   const answered: AnsweredRefusal = reason === 'not_requester' ? 'not_found' : reason;
-  return {
-    isError: true,
-    content: [{ type: 'text', text: REFUSAL_TEXT[answered](changesetId ?? '') }],
-    structuredContent: { reason: answered, ...(changesetId === undefined ? {} : { changesetId }) },
-  };
+  return refusal(answered, REFUSAL_TEXT[answered](changesetId ?? ''), nextStep(answered), {
+    structured: { reason: answered, ...(changesetId === undefined ? {} : { changesetId }) },
+  });
 }
 
 function validate(args: unknown): ArgumentCheck {
@@ -96,7 +98,7 @@ export function createPlanTool(deps: PlanToolDeps): BuiltinTool {
     async handler(args, { caller, correlationId, report }): Promise<CallToolResult> {
       // Parsed again so the handler's types come from the schema; `validate` already admitted the shape.
       const parsed = PLAN_ARGS.safeParse(args);
-      if (!parsed.success) return { isError: true, content: [{ type: 'text', text: `Input validation error: Invalid arguments for tool ${PLAN_TOOL}` }] };
+      if (!parsed.success) return refusal('invalid_arguments', `Input validation error: Invalid arguments for tool ${PLAN_TOOL}`, 'other_arguments');
       const input: PlanArgs = parsed.data;
       // The in-memory store matches IDs exactly; PostgreSQL ignores case. One spelling for both.
       const ids = input.changesets.map((id) => id.toLowerCase());

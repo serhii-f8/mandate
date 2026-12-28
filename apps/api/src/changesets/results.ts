@@ -16,6 +16,7 @@ import {
   type ChangeSetStatus,
   type InvocationResult,
 } from '@mandate/core';
+import { DEFAULT_WAIT_SECONDS, refusal, type NextStep } from '../mcp/refusals.js';
 
 const FIRST_ITEMS = 20;
 
@@ -64,16 +65,80 @@ export function executionAnswer(record: ChangeSetRecord, errorCounts: Readonly<R
   return {
     text: executionSummaryText(record.status, record.stats, drift),
     structured: { changesetId: record.id, status: record.status, stats: { written, failed, skipped, drift, ...(record.stats.verification === undefined ? {} : { verification: record.stats.verification }) } },
-    ...(record.status === 'failed' ? { isError: true } : {}),
+    ...(record.status === 'failed' ? { isError: true, auditDetails: { errorCode: 'execution_failed' } } : {}),
   };
 }
 
-export function toCallToolResult(r: InvocationResult): CallToolResult {
+/**
+ * The next step of each code an operation call fails with (SEC-11); a code that is not here
+ * is answered as `internal`, `not_bound` among them: its text says nothing about the binding either.
+ */
+const NEXT_STEP = {
+  // The call itself: what it names, or the file it passes (CS-10).
+  targets_missing: 'other_arguments',
+  duplicate_targets: 'other_arguments',
+  too_many_targets: 'other_arguments',
+  file_not_found: 'other_arguments',
+  file_too_large: 'other_arguments',
+  file_type_not_allowed: 'other_arguments',
+  // Preparation and execution. `nextStepOf` answers for every failure of a change-set that exists.
+  incomplete_read: 'prepare_again',
+  lookup_failed: 'prepare_again',
+  cancelled: 'prepare_again',
+  expired: 'prepare_again',
+  config_changed: 'prepare_again',
+  preparation_interrupted: 'prepare_again',
+  executor_error: 'prepare_again',
+  workflow_closed: 'prepare_again',
+  execution_failed: 'prepare_again',
+  // What only the installation's configuration can change.
+  operation_unavailable: 'ask_administrator',
+  risk_not_supported: 'ask_administrator',
+  not_readable: 'ask_administrator',
+  credential_missing: 'ask_administrator',
+  credential_unusable: 'ask_administrator',
+  egress_denied: 'ask_administrator',
+  // The upstream has too many requests in flight.
+  busy: 'wait',
+  // Something did not work, here or upstream.
+  executor_unavailable: 'tell_operator',
+  upstream_changed: 'tell_operator',
+  upstream_unavailable: 'tell_operator',
+  timeout: 'tell_operator',
+  network: 'tell_operator',
+  http_status: 'tell_operator',
+  invalid_response: 'tell_operator',
+  mapping: 'tell_operator',
+  upstream_error: 'tell_operator',
+  internal: 'tell_operator',
+} as const satisfies Record<string, NextStep>;
+
+const isKnown = (code: unknown): code is keyof typeof NEXT_STEP => typeof code === 'string' && Object.hasOwn(NEXT_STEP, code);
+
+/** The fixed code of a failed call: the one its audit row carries, else the one its change-set carries (tasks/get). */
+function codeOf(r: InvocationResult): keyof typeof NEXT_STEP {
+  const changeset = r.structured?.changeset as { readonly errorCode?: unknown } | undefined;
+  const code = r.auditDetails?.errorCode ?? changeset?.errorCode;
+  return isKnown(code) ? code : 'internal';
+}
+
+/** A failed preparation is prepared again, whatever failed it, unless the execution service was not there to prepare it. */
+function nextStepOf(r: InvocationResult, code: keyof typeof NEXT_STEP): NextStep {
+  return r.structured?.changeset !== undefined && code !== 'executor_unavailable' ? 'prepare_again' : NEXT_STEP[code];
+}
+
+/** An operation's result on the wire; `correlationId` is that of the request, for a failure to name (SEC-11). */
+export function toCallToolResult(r: InvocationResult, correlationId: string): CallToolResult {
+  if (r.isError === true) {
+    const code = codeOf(r);
+    const refused = refusal(code, r.text, nextStepOf(r, code), { seconds: DEFAULT_WAIT_SECONDS, correlationId, ...(r.structured === undefined ? {} : { structured: r.structured }) });
+    // MCP-4: the text copy of the data stays a copy, with the code.
+    return r.dataText === undefined ? refused : { ...refused, content: [...refused.content, { type: 'text', text: JSON.stringify(refused.structuredContent) }] };
+  }
   return {
     // MCP-4: summary first; the data again as JSON for clients that ignore structuredContent.
     content: [{ type: 'text', text: r.text }, ...(r.dataText === undefined ? [] : [{ type: 'text' as const, text: r.dataText }])],
     ...(r.structured === undefined ? {} : { structuredContent: { ...r.structured } }),
-    ...(r.isError === true ? { isError: true } : {}),
   };
 }
 

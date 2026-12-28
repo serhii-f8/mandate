@@ -243,7 +243,7 @@ describe('APR-8 decide_changeset widget tool', () => {
   it('APR-8 SEC-8 a plan without widget answers widget_not_allowed text', async () => {
     const s = await setup({ widget: false });
     const answer = await s.call(bob);
-    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: 'This change-set must be decided on the approval page.' }] });
+    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: 'This change-set must be decided on the approval page. Ask whoever administers this installation.' }], structuredContent: { code: 'widget_not_allowed' } });
     expect(s.reports).toContainEqual({ errorCode: 'widget_not_allowed' });
     expect(await s.repository.approvals(ID)).toEqual([]);
     expect(s.audit.events.at(-1)).toMatchObject({ action: 'approval.decision', outcome: 'denied', details: { reason: 'widget_not_allowed', channel: 'widget' } });
@@ -259,14 +259,15 @@ describe('APR-8 decide_changeset widget tool', () => {
     const s = await setup({ widget: plan.widget });
     const answer = await s.call(bob);
     expect(answer.isError).toBe(true);
-    expect(text(answer)).toBe('This change-set must be decided on the approval page.');
+    expect(text(answer)).toBe('This change-set must be decided on the approval page. Ask whoever administers this installation.');
     expect(await s.repository.approvals(ID)).toEqual([]);
   });
 
   it('APR-8 a refusal answers the fixed refusal text and reports its code', async () => {
     const s = await setup();
     const answer = await s.call(bob, { count: 3 });
-    expect(text(answer)).toBe('The number of changes does not match; review the change-set again.');
+    expect(text(answer)).toBe('The number of changes does not match; review the change-set again. Call it again with other arguments.');
+    expect(answer.structuredContent).toEqual({ code: 'count_mismatch' });
     expect(answer.isError).toBe(true);
     expect(s.reports).toContainEqual({ errorCode: 'count_mismatch' });
   });

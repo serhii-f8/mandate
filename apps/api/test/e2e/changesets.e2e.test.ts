@@ -236,7 +236,7 @@ describe('CS-1 CS-2 CS-4 write calls prepare change-sets', () => {
     const before = await query<{ n: string }>('select count(*)::text as n from change_set');
     const { result } = await call('shop.update_content', { brand: 'initech', skus: ['acme-1'], changes: { name: 'X' } });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe("Denied by policy: argument 'brand' is outside your scope (rule role:content_manager/grant:own-brands/scope:brand)");
+    expect(result.content[0]?.text).toBe("Denied by policy: argument 'brand' is outside your scope (rule role:content_manager/grant:own-brands/scope:brand) Ask whoever administers this installation.");
     expect(await query<{ n: string }>('select count(*)::text as n from change_set')).toEqual(before);
     expect(upstream.requests).toEqual([]);
   });
@@ -263,8 +263,8 @@ describe('CS-1 CS-2 CS-4 write calls prepare change-sets', () => {
     expect(result.isError).toBe(true);
     const text = result.content[0]?.text ?? '';
     const id = UUID.exec(text)?.[0] ?? '';
-    expect(text).toBe(`shop.update_content failed: the upstream system answered HTTP 404 (change-set ${id}). Open: ${api.url}/app/changesets/${id}`);
-    expect(result.structuredContent).toEqual({ changeset: { id, status: 'failed', errorCode: 'http_status' }, pageUrl: `${api.url}/app/changesets/${id}` });
+    expect(text).toBe(`shop.update_content failed: the upstream system answered HTTP 404 (change-set ${id}). Open: ${api.url}/app/changesets/${id} Prepare the change-set again.`);
+    expect(result.structuredContent).toEqual({ changeset: { id, status: 'failed', errorCode: 'http_status' }, code: 'http_status', pageUrl: `${api.url}/app/changesets/${id}` });
     expect(JSON.stringify(result)).not.toContain('exploded');
     const row = await changeSet(id);
     expect(row?.status).toBe('failed');

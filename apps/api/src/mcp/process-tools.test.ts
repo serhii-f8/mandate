@@ -147,9 +147,9 @@ describe('PRC-7 UI-8 a run can be found from a tool answer', () => {
   });
 
   it('PRC-7 UI-8 a start that could not reach the executor names the page of the run it stopped', () => {
-    const answer = startFailedAnswer(RUN, PUBLIC);
-    expect(answer.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: PAGE });
-    expect(text(answer).endsWith(` Open: ${PAGE}`)).toBe(true);
+    const answer = startFailedAnswer(RUN, PUBLIC, 'corr-1');
+    expect(answer.structuredContent).toEqual({ reason: 'executor_unavailable', run_id: RUN, pageUrl: PAGE, code: 'executor_unavailable' });
+    expect(text(answer).endsWith(` Open: ${PAGE} Give the correlation ID corr-1 to the operator.`)).toBe(true);
   });
 
   it('TRG-2 the run tools say who may see a run: its starter, or for a triggered run a role that lists the process', () => {
@@ -193,7 +193,7 @@ describe('PRC-7 get_process_run', () => {
     const { ctx, reported } = context();
     const unknown = plain(await tool.handler({ run_id: '99999999-9999-4999-8999-999999999999' }, ctx));
     const malformed = plain(await tool.handler({ run_id: 'not-a-uuid' }, ctx));
-    expect(unknown).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } });
+    expect(unknown).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found. Call it again with other arguments.' }], structuredContent: { reason: 'not_found', code: 'not_found' } });
     expect(malformed).toEqual(unknown);
     expect(reported).toEqual([]);
   });
@@ -218,13 +218,13 @@ describe('PRC-7 cancel_process_run', () => {
   it('PRC-7 cancel on an ended run says so', async () => {
     const { ctx } = context();
     const answer = plain(await tool('not_running').handler({ run_id: RUN }, ctx));
-    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: `Process run ${RUN} has already ended.` }], structuredContent: { reason: 'not_running' } });
+    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: `Process run ${RUN} has already ended. Call it again with other arguments.` }], structuredContent: { reason: 'not_running', code: 'not_running' } });
   });
 
   it('SEC-1 PRC-7 a run the caller did not start is not found', async () => {
     const { ctx, reported } = context();
     const answer = plain(await tool('not_found').handler({ run_id: RUN }, ctx));
-    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found.' }], structuredContent: { reason: 'not_found' } });
+    expect(answer).toEqual({ isError: true, content: [{ type: 'text', text: 'Process run not found. Call it again with other arguments.' }], structuredContent: { reason: 'not_found', code: 'not_found' } });
     expect(reported).toEqual([]);
   });
 });

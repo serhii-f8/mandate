@@ -122,24 +122,24 @@ describe('CS-5 MCP-8 exclude_changeset_items end to end', () => {
     // MCP-6: refusals for alice's own change-set name it and link its page.
     const page = `${api.url}/app/changesets/${source.id}`;
     const named = { changesetId: source.id, pageUrl: page };
-    expect(stale.result).toMatchObject({ isError: true, content: [{ type: 'text', text: `The change-set changed; review it again. Open: ${page}` }], structuredContent: named });
+    expect(stale.result).toMatchObject({ isError: true, content: [{ type: 'text', text: `The change-set changed; review it again. Open: ${page} Prepare the change-set again.` }], structuredContent: named });
     const nothing = await exclude(alice, source, { exclude: ['SKU-0001', 'SKU-0002', 'SKU-0003'] });
     expect(nothing.result).toMatchObject({
       isError: true,
-      content: [{ type: 'text', text: `Excluding these items would leave nothing to change. Open: ${page}` }],
+      content: [{ type: 'text', text: `Excluding these items would leave nothing to change. Open: ${page} Call it again with other arguments.` }],
       structuredContent: named,
     });
     const unknown = await exclude(alice, source, { exclude: ['SKU-0004', 'SKU-9999'] });
     expect(unknown.result).toMatchObject({
       isError: true,
-      content: [{ type: 'text', text: `2 of the named items cannot be changed: exclude only included items, include only items you excluded. Open: ${page}` }],
+      content: [{ type: 'text', text: `2 of the named items cannot be changed: exclude only included items, include only items you excluded. Open: ${page} Call it again with other arguments.` }],
       structuredContent: named,
     });
     const foreign = await exclude(bob, source, { exclude: ['SKU-0001'] });
     const missing = await exclude(bob, { id: UNKNOWN_ID, hash: source.hash }, { exclude: ['SKU-0001'] });
     expect(foreign.result.isError).toBe(true);
-    expect(foreign.result.content).toEqual([{ type: 'text', text: `Change-set ${source.id} was not found.` }]);
-    expect(missing.result.content).toEqual([{ type: 'text', text: `Change-set ${UNKNOWN_ID} was not found.` }]);
+    expect(foreign.result.content).toEqual([{ type: 'text', text: `Change-set ${source.id} was not found. Call it again with other arguments.` }]);
+    expect(missing.result.content).toEqual([{ type: 'text', text: `Change-set ${UNKNOWN_ID} was not found. Call it again with other arguments.` }]);
     expect(await repo.get(source.id)).toMatchObject({ status: 'prepared', hash: source.hash });
   });
 

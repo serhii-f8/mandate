@@ -129,12 +129,12 @@ describe('MCP-10 create_plan', () => {
     await prepared(store, D, 'alice');
     await store.transition(D, ['prepared'], 'cancelled', event('d-c', 'alice'));
 
-    expect(refusal(await run({ title: 'x', changesets: [B, UNKNOWN] }))).toEqual({ isError: true, structured: { reason: 'not_found', changesetId: UNKNOWN } });
-    expect(refusal(await run({ title: 'x', changesets: [B, D] }))).toEqual({ isError: true, structured: { reason: 'not_prepared', changesetId: D } });
-    expect(refusal(await run({ title: 'x', changesets: [B, C] }))).toEqual({ isError: true, structured: { reason: 'already_in_plan', changesetId: C } });
+    expect(refusal(await run({ title: 'x', changesets: [B, UNKNOWN] }))).toEqual({ isError: true, structured: { reason: 'not_found', changesetId: UNKNOWN, code: 'not_found' } });
+    expect(refusal(await run({ title: 'x', changesets: [B, D] }))).toEqual({ isError: true, structured: { reason: 'not_prepared', changesetId: D, code: 'not_prepared' } });
+    expect(refusal(await run({ title: 'x', changesets: [B, C] }))).toEqual({ isError: true, structured: { reason: 'already_in_plan', changesetId: C, code: 'already_in_plan' } });
     // Upper and lower case name the same change-set.
-    expect(refusal(await run({ title: 'x', changesets: [B, B.toUpperCase()] }))).toEqual({ isError: true, structured: { reason: 'duplicate_step' } });
-    expect((await run({ title: 'x', changesets: [B, UNKNOWN] })).content[0]).toEqual({ type: 'text', text: `Change-set ${UNKNOWN} was not found.` });
+    expect(refusal(await run({ title: 'x', changesets: [B, B.toUpperCase()] }))).toEqual({ isError: true, structured: { reason: 'duplicate_step', code: 'duplicate_step' } });
+    expect((await run({ title: 'x', changesets: [B, UNKNOWN] })).content[0]).toEqual({ type: 'text', text: `Change-set ${UNKNOWN} was not found. Call it again with other arguments.` });
   });
 
   it('MCP-10 every repository refusal maps to its reason and fixed text', async () => {
@@ -157,7 +157,8 @@ describe('MCP-10 create_plan', () => {
       const tool = createPlanTool({ repository: store, newId: () => PLAN_ID, now: () => NOW });
       const result = plain(await tool.handler({ title: 'x', changesets: [A, B] }, { caller: alice, snapshot: undefined as never, correlationId: 'c', tasks: false, report: (d) => reports.push(d) }));
       const answered = reason === 'not_requester' ? 'not_found' : reason;
-      expect(result, reason).toEqual({ isError: true, content: [{ type: 'text', text }], structuredContent: { reason: answered, ...(withId ? { changesetId: B } : {}) } });
+      const next = reason === 'not_prepared' ? 'Prepare the change-set again.' : 'Call it again with other arguments.';
+      expect(result, reason).toEqual({ isError: true, content: [{ type: 'text', text: `${text} ${next}` }], structuredContent: { reason: answered, ...(withId ? { changesetId: B } : {}), code: answered } });
       expect(reports, reason).toEqual([{ errorCode: reason }]);
     }
   });
@@ -167,7 +168,7 @@ describe('MCP-10 create_plan', () => {
     for (const list of [[A, BOBS], [BOBS, A], [BOBS, UNKNOWN], [UNKNOWN, BOBS]]) {
       const result = await run({ title: 'x', changesets: list });
       const first = list.find((id) => id !== A) ?? '';
-      expect(refusal(result), list.join()).toEqual({ isError: true, structured: { reason: 'not_found', changesetId: first } });
+      expect(refusal(result), list.join()).toEqual({ isError: true, structured: { reason: 'not_found', changesetId: first, code: 'not_found' } });
       const text = JSON.stringify(result);
       expect(text).not.toContain('shop.secret_operation');
       expect(text).not.toContain('prepared');

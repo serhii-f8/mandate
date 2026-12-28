@@ -3,6 +3,8 @@
 /** How a policy decision is recorded (POL-8) and how a denial is answered, for the pipeline and the built-ins. */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { DenyReason, PolicyDecision } from '@mandate/core';
+import { retryAfterSeconds } from '../http/rate-limiter.js';
+import { refusal } from './refusals.js';
 
 const REASON_TEXT: Readonly<Record<DenyReason, (detail: string) => string>> = {
   no_grant: () => 'the operation is not granted to you',
@@ -14,9 +16,16 @@ const REASON_TEXT: Readonly<Record<DenyReason, (detail: string) => string>> = {
   limit_exceeded: (d) => `limit ${d} reached`,
 };
 
-export function deniedResult(decision: PolicyDecision): CallToolResult {
-  const reason = REASON_TEXT[decision.reason ?? 'no_grant'](decision.detail ?? '');
-  return { isError: true, content: [{ type: 'text', text: `Denied by policy: ${reason} (rule ${decision.rule})` }] };
+/**
+ * A policy denial names its reason and rule, and only whom to ask (SEC-11). `unknown_tool` reads as
+ * `no_grant` in the text, so the code says no more. `now` gives the wait until the next UTC minute.
+ */
+export function deniedResult(decision: PolicyDecision, now: Date): CallToolResult {
+  const reason = decision.reason ?? 'no_grant';
+  const code = reason === 'unknown_tool' ? 'no_grant' : reason;
+  const text = `Denied by policy: ${REASON_TEXT[reason](decision.detail ?? '')} (rule ${decision.rule})`;
+  if (reason === 'limit_exceeded' && decision.detail === 'calls_per_minute') return refusal(code, text, 'wait', { seconds: retryAfterSeconds(now) });
+  return refusal(code, text, 'ask_administrator');
 }
 
 export { recordDecision, type DecisionIds } from '@mandate/upstream';

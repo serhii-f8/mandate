@@ -7,6 +7,7 @@
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { CHANGESET_ID } from '../approvals/page-query.js';
+import { splitNextStep } from '../mcp/refusals.js';
 import { isTaskAnswer, type ToolAnswer } from '../mcp/tasks/task-result.js';
 
 export function pageLink(publicUrl: URL, id: string): string {
@@ -45,7 +46,11 @@ export function withPageLink<T extends ToolAnswer>(answer: T, publicUrl: URL): T
   const content = result.content.map((block, i) => {
     if (block.type !== 'text') return block;
     if (i === 1 && block.text === oldJson) return { ...block, text: JSON.stringify(structuredContent) };
-    if (i === first && !block.text.includes(url)) return { ...block, text: `${block.text} Open: ${url}` };
+    if (i === first && !block.text.includes(url)) {
+      // SEC-11: a refusal still ends with its next step.
+      const refused = result.isError === true ? splitNextStep(block.text) : undefined;
+      return { ...block, text: refused === undefined ? `${block.text} Open: ${url}` : `${refused.lead} Open: ${url} ${refused.sentence}` };
+    }
     return block;
   });
   // `T` is `CallToolResult` here (task answers returned above); the spread keeps every other field.

@@ -101,7 +101,7 @@ describe('MCP-8 rollback_changeset end to end', () => {
 
     // SEC-1: someone else's change-set is not found, and no link names it.
     const foreign = (await call(bob, 'rollback_changeset', { changeset_id: seeded.id, hash: seeded.hash })).result;
-    expect(foreign).toMatchObject({ isError: true, content: [{ type: 'text', text: `Change-set ${seeded.id} was not found.` }] });
+    expect(foreign).toMatchObject({ isError: true, content: [{ type: 'text', text: `Change-set ${seeded.id} was not found. Call it again with other arguments.` }] });
     expect(JSON.stringify(foreign)).not.toContain('/app/changesets/');
 
     // The tool never changes state.
@@ -113,15 +113,16 @@ describe('MCP-8 rollback_changeset end to end', () => {
     const closed = await seedExecuted(repo, { requester: 'alice-id', items: 2 });
     const refused = await call(alice, 'rollback_changeset', { changeset_id: closed.id, hash: closed.hash });
     expect(refused.result.isError).toBe(true);
-    expect(first(refused.result)).toBe(`The rollback window of change-set ${closed.id} has closed. Open: ${link(closed.id)}`);
+    expect(first(refused.result)).toBe(`The rollback window of change-set ${closed.id} has closed. Open: ${link(closed.id)} Ask whoever administers this installation.`);
     expect(refused.result.structuredContent).toEqual({
       changesetId: closed.id,
       rollback: { available: false, reason: 'window_closed' },
+      code: 'window_closed',
       pageUrl: link(closed.id),
     });
 
     const stale = await call(alice, 'rollback_changeset', { changeset_id: closed.id, hash: `sha256:${'0'.repeat(64)}` });
-    expect(first(stale.result)).toBe(`The change-set changed; review it again. Open: ${link(closed.id)}`);
+    expect(first(stale.result)).toBe(`The change-set changed; review it again. Open: ${link(closed.id)} Prepare the change-set again.`);
 
     for (const [{ correlationId }, code] of [
       [refused, 'not_rollbackable'],

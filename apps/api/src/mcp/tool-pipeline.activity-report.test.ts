@@ -107,9 +107,9 @@ describe('RPT-7 who is shown a report over the installation\'s own record', () =
   it('RPT-6 RPT-7 MCP-2 a call by its name answers as for a name that does not exist, and nothing runs', async () => {
     const t = setup();
     for (const caller of [auditor, viewer]) {
-      await expect(callTool(t.deps, t.req(caller), 'activity', INPUT)).rejects.toThrow(new ProtocolError(-32602, 'Tool activity not found'));
+      await expect(callTool(t.deps, t.req(caller), 'activity', INPUT)).rejects.toThrow(new ProtocolError(-32602, 'Tool activity not found', { code: 'unknown_tool' }));
     }
-    await expect(callTool(t.deps, t.req(auditor), 'no.such.report', INPUT)).rejects.toThrow(new ProtocolError(-32602, 'Tool no.such.report not found'));
+    await expect(callTool(t.deps, t.req(auditor), 'no.such.report', INPUT)).rejects.toThrow(new ProtocolError(-32602, 'Tool no.such.report not found', { code: 'unknown_tool' }));
     expect(t.runs).toEqual([]);
     // The other report of the same roles still runs as a tool.
     await callTool(t.deps, t.req(viewer), 'issues.count', {});

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { refusal } from './refusals.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 import { toolCallAuditEvent, type AuditLog, type AuditOutcome, type Caller } from '@mandate/core';
 
@@ -15,12 +16,10 @@ export interface AuditedRunDeps {
   readonly now: () => number;
 }
 
-export const AUDIT_UNAVAILABLE: CallToolResult = {
-  isError: true,
-  content: [{ type: 'text', text: 'Audit unavailable; the call was not completed.' }],
-};
+export const auditUnavailable = (correlationId: string): CallToolResult =>
+  refusal('audit_unavailable', 'Audit unavailable; the call was not completed.', 'tell_operator', { correlationId });
 
-const TOOL_FAILED: CallToolResult = { isError: true, content: [{ type: 'text', text: 'Tool failed.' }] };
+const toolFailed = (correlationId: string): CallToolResult => refusal('handler_failed', 'Tool failed.', 'tell_operator', { correlationId });
 
 /**
  * Runs an allowed call and stores its `tool.call` event (AUD-1) before the
@@ -46,12 +45,14 @@ export async function auditedRun(
   };
   let result: ToolAnswer;
   let outcome: AuditOutcome;
+  let failed = false;
   try {
     result = await run(report);
     // A task handle is a successful answer: the work it stands for continues elsewhere (MCP-7).
     outcome = !isTaskAnswer(result) && result.isError === true ? 'error' : 'ok';
   } catch {
-    result = TOOL_FAILED;
+    result = toolFailed(deps.correlationId);
+    failed = true;
     outcome = 'error';
   }
   const event = toolCallAuditEvent({
@@ -62,13 +63,13 @@ export async function auditedRun(
     correlationId: deps.correlationId,
     durationMs: deps.now() - started,
     ...(Object.keys(details).length === 0 ? {} : { details }),
-    ...(result === TOOL_FAILED ? { errorCode: 'handler_failed' } : {}),
+    ...(failed ? { errorCode: 'handler_failed' } : {}),
     ...(deps.declaredClientName === undefined ? {} : { declaredClientName: deps.declaredClientName }),
   });
   try {
     await deps.audit.append(event);
   } catch {
-    return AUDIT_UNAVAILABLE;
+    return auditUnavailable(deps.correlationId);
   }
   return result;
 }

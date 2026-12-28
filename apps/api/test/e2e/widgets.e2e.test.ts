@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer } from '@mandate/testing';
+import { splitNextStep } from '../../src/mcp/refusals.js';
 import { connectClient, modernRequest, rawPost, startApi, startDatabase, text, tokenFor, vaultOf, type RunningApi } from './helpers.js';
 import { taskSession, type WireEntry } from './tasks-client.js';
 
@@ -149,7 +150,9 @@ const pageOf = (id: string, on: RunningApi = api): string => `${on.url}/app/chan
 /** The summary ends with ` Open: <page>`, `pageUrl` is that page, and a JSON block repeats the structured content. */
 function expectLinked(result: ToolResult, id: string, on: RunningApi = api): void {
   const url = pageOf(id, on);
-  expect(result.content[0]?.text.endsWith(` Open: ${url}`), result.content[0]?.text).toBe(true);
+  // SEC-11: a refusal ends with its next step, after the link.
+  const shown = result.content[0]?.text ?? '';
+  expect((result.isError === true ? splitNextStep(shown)?.lead : shown)?.endsWith(` Open: ${url}`), shown).toBe(true);
   expect(result.structuredContent?.pageUrl).toBe(url);
   const data = result.content[1]?.text;
   if (data !== undefined) expect(JSON.parse(data)).toEqual(result.structuredContent);
@@ -175,8 +178,8 @@ describe('MCP-6 every result that refers to a change-set links the page', () => 
     // A refusal for alice's own change-set links it too (ruling F5).
     const stale = await call(alice, 'exclude_changeset_items', { changeset_id: id, hash: `sha256:${'0'.repeat(64)}`, exclude: ['acme-1'] });
     expect(stale.isError).toBe(true);
-    expect(text(stale)).toBe(`The change-set changed; review it again. Open: ${pageOf(id)}`);
-    expect(stale.structuredContent).toEqual({ changesetId: id, pageUrl: pageOf(id) });
+    expect(text(stale)).toBe(`The change-set changed; review it again. Open: ${pageOf(id)} Prepare the change-set again.`);
+    expect(stale.structuredContent).toEqual({ changesetId: id, code: 'hash_mismatch', pageUrl: pageOf(id) });
   });
 
   it('MCP-6 preparing', async () => {
@@ -241,7 +244,7 @@ describe('MCP-6 every result that refers to a change-set links the page', () => 
     expect(denied.isError).toBe(true);
     const { id } = await prepare(['acme-1']);
     const foreign = await call(bob, 'get_changeset', { changeset_id: id });
-    expect(text(foreign)).toBe(`Change-set ${id} was not found.`);
+    expect(text(foreign)).toBe(`Change-set ${id} was not found. Call it again with other arguments.`);
     for (const result of [denied, foreign]) {
       expect(text(result)).not.toContain('/app/changesets/');
       expect(result.structuredContent ?? {}).not.toHaveProperty('pageUrl');

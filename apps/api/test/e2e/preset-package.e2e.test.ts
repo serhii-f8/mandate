@@ -30,6 +30,7 @@ import {
 import { configurationLoadOptions } from '@mandate/upstream';
 import { runApiCli } from '../../src/cli.js';
 import { createLogger } from '../../src/logger.js';
+import { splitNextStep } from '../../src/mcp/refusals.js';
 import { auditRows, connectClient, startApi, startDatabase, testAdapters, tokenFor, vaultOf, type RunningApi } from './helpers.js';
 
 const run = promisify(execFile);
@@ -210,7 +211,11 @@ describe('CONN-8 OPS-5 a tarball-installed code preset behind MCP tools', () => 
     const result = await call('fixture.boom', {});
     expect(result.isError).toBe(true);
     // The fixed wording of upstream_error, the code a throwing code module answers (OPS-5).
-    expect(result.content).toEqual([{ type: 'text', text: READ_RESULT_TEXT.errors.upstream_error('fixture.boom') }]);
+    expect(result.content).toHaveLength(1);
+    const refused = splitNextStep(result.content[0]?.text ?? '');
+    expect(refused?.lead).toBe(READ_RESULT_TEXT.errors.upstream_error('fixture.boom'));
+    expect(refused?.sentence).toMatch(/^Give the correlation ID [0-9a-f-]{36} to the operator\.$/);
+    expect(result.structuredContent).toEqual({ code: 'upstream_error' });
     expect(JSON.stringify(result)).not.toContain(SENTINEL);
     expect(await allAuditText()).not.toContain(SENTINEL);
     // The thrown text reaches only the operator log, scrubbed of the credential and cut (SEC-3);

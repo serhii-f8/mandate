@@ -21,6 +21,7 @@ import { rollbackBlock } from '../changesets/rollback.js';
 import { DECISION_REFUSAL_TEXT } from '../approvals/texts.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import { isSummarised, notFound, progressOf } from './changeset-tools.js';
+import { refusal } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
 import { READS_OWN_RECORD } from './tool-hints.js';
 
@@ -69,8 +70,6 @@ function reviewText(cs: ChangeSetRecord, awaiting: string | undefined, viewer: V
   return `Change-set ${cs.id} (${cs.operation}) ${state}: ${String(cs.stats.included)} change(s)${hash}. ${tail}`;
 }
 
-const inputError = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
-
 export function reviewChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
   return {
     name: REVIEW_TOOL,
@@ -87,7 +86,7 @@ export function reviewChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
       let after: string | undefined;
       if (typeof args.cursor === 'string') {
         after = decodeCursor(args.cursor);
-        if (after === undefined) return inputError(`Input validation error: Invalid arguments for tool ${REVIEW_TOOL}: cursor is not valid`);
+        if (after === undefined) return refusal('invalid_arguments', `Input validation error: Invalid arguments for tool ${REVIEW_TOOL}: cursor is not valid`, 'other_arguments');
       }
       const configuration = snapshot.configuration;
       const roles = rolesOf(caller, configuration.policy);

@@ -209,7 +209,7 @@ describe('CONN-1 CONN-4 SEC-5 SEC-6 MCP-backed operations', () => {
     const before = upstreamCalls(fake);
     const { result, correlationId } = await call(bob, 'tools.echo', { message: 'hi' });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe(READ_RESULT_TEXT.errors.upstream_changed('tools.echo'));
+    expect(result.content[0]?.text).toBe(`${READ_RESULT_TEXT.errors.upstream_changed('tools.echo')} Give the correlation ID ${correlationId} to the operator.`);
     expect(upstreamCalls(fake)).toBe(before);
 
     const pinRows = await auditRows(databaseUrl, "action = 'upstream.pin' and subject = 'tools.echo' and details->>'to' = 'changed'");

@@ -146,7 +146,7 @@ describe('MCP-2 RPT-2 reports in the tool list', () => {
 describe('RPT-6 calling a report', () => {
   it('RPT-2 SEC-1 a caller whose role does not list the report gets tool not found, as for a name that does not exist', async () => {
     const t = setup();
-    await expect(callTool(t.deps, t.req(bob), REPORT, { milestone: 'v1' })).rejects.toThrow(new ProtocolError(-32602, `Tool ${REPORT} not found`));
+    await expect(callTool(t.deps, t.req(bob), REPORT, { milestone: 'v1' })).rejects.toThrow(new ProtocolError(-32602, `Tool ${REPORT} not found`, { code: 'unknown_tool' }));
     expect(t.rows('policy.decision')[0]).toMatchObject({ decision: 'deny', subject: REPORT, details: { rule: 'default-deny', reason: 'no_grant' } });
     expect(t.runs).toHaveLength(0);
   });
@@ -164,7 +164,7 @@ describe('RPT-6 calling a report', () => {
     const t = setup();
     const result = plain(await callTool(t.deps, t.req(carol), REPORT, { milestone: 'v1' }));
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe('Denied by policy: the operation is not granted to you (rule role:onlooker/report:release.status)');
+    expect(text(result)).toBe('Denied by policy: the operation is not granted to you (rule role:onlooker/report:release.status) Ask whoever administers this installation.');
     expect(t.rows('policy.decision')[0]).toMatchObject({ actor: 'carol-id', decision: 'deny', subject: REPORT, details: { rule: 'role:onlooker/report:release.status', reason: 'no_grant' } });
     expect(t.runs).toHaveLength(0);
   });
@@ -206,12 +206,12 @@ describe('RPT-6 calling a report', () => {
   });
 
   it.each<[string, RunReportOutcome, string, Record<string, unknown>]>([
-    ['a denied source', { ok: false, code: 'policy_denied', source: 'issues', reason: 'out_of_scope' }, 'The report was not computed: reading source issues is denied by policy (out_of_scope). Nothing is shown.', { reason: 'policy_denied', source: 'issues', detail: 'out_of_scope' }],
-    ['a failed read', { ok: false, code: 'read_failed', source: 'issues', reason: 'upstream_error' }, 'The report was not computed: reading source issues failed (upstream_error). Nothing is shown.', { reason: 'read_failed', source: 'issues', detail: 'upstream_error' }],
-    ['arguments a source refuses', { ok: false, code: 'invalid_arguments', source: 'issues' }, 'The report was not computed: the input makes invalid arguments for source issues. Nothing is shown.', { reason: 'invalid_arguments', source: 'issues' }],
-    ['an input a filter compares with that was not given', { ok: false, code: 'invalid_arguments' }, 'The report was not computed: an input that a part of the report filters by was not given. Nothing is shown.', { reason: 'invalid_arguments' }],
-    ['the rate limit', { ok: false, code: 'rate_limited', source: 'issues', retryAfterMs: 30_000 }, 'The report was not computed: the call rate limit was reached. Try again in 30 seconds. Nothing is shown.', { reason: 'rate_limited', retry_after_seconds: 30 }],
-    ['an unavailable service', { ok: false, code: 'unavailable' }, 'The report was not computed: the service is unavailable. Try again later. Nothing is shown.', { reason: 'unavailable' }],
+    ['a denied source', { ok: false, code: 'policy_denied', source: 'issues', reason: 'out_of_scope' }, 'The report was not computed: reading source issues is denied by policy (out_of_scope). Nothing is shown. Ask whoever administers this installation.', { reason: 'policy_denied', code: 'policy_denied', source: 'issues', detail: 'out_of_scope' }],
+    ['a failed read', { ok: false, code: 'read_failed', source: 'issues', reason: 'upstream_error' }, 'The report was not computed: reading source issues failed (upstream_error). Nothing is shown. Give the correlation ID corr-1 to the operator.', { reason: 'read_failed', code: 'read_failed', source: 'issues', detail: 'upstream_error' }],
+    ['arguments a source refuses', { ok: false, code: 'invalid_arguments', source: 'issues' }, 'The report was not computed: the input makes invalid arguments for source issues. Nothing is shown. Call it again with other arguments.', { reason: 'invalid_arguments', code: 'invalid_arguments', source: 'issues' }],
+    ['an input a filter compares with that was not given', { ok: false, code: 'invalid_arguments' }, 'The report was not computed: an input that a part of the report filters by was not given. Nothing is shown. Call it again with other arguments.', { reason: 'invalid_arguments', code: 'invalid_arguments' }],
+    ['the rate limit', { ok: false, code: 'rate_limited', source: 'issues', retryAfterMs: 30_000 }, 'The report was not computed: the call rate limit was reached. Try again in 30 seconds. Nothing is shown. Wait 30 seconds and call it again.', { reason: 'rate_limited', code: 'rate_limited', retry_after_seconds: 30 }],
+    ['an unavailable service', { ok: false, code: 'unavailable' }, 'The report was not computed: the service is unavailable. Try again later. Nothing is shown. Give the correlation ID corr-1 to the operator.', { reason: 'unavailable', code: 'unavailable' }],
   ])('RPT-5 %s answers the whole report as an error with its code and nothing partial', async (_name, outcome, message, structured) => {
     const t = setup({ outcome });
     const result = plain(await callTool(t.deps, t.req(alice), REPORT, { milestone: 'v1' }));
