@@ -56,7 +56,8 @@ Nothing has been written yet. The user opens the change-set, in the chat widget 
 
 From here the requester can:
 
-- **exclude** records that should not change. The result is a new change-set with a new hash;
+- **exclude** records that should not change. The result is a new change-set with a new hash (for a
+  step of a process run it takes the step, and the change-set before it is cancelled);
 - **export** the items as CSV or XLSX to check them elsewhere;
 - **submit** the change-set. If the role's approval rule does not require a person for a change of
   this size, execution starts at once. Otherwise the change-set waits for approval.

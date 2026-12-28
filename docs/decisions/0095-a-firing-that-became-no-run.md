@@ -45,6 +45,13 @@ Where the notice waits for delivery:
   A second insert is a no-op, so the daily limit holds for several workers and for a retried firing.
 - **The audit row is written first and stays the record.** The notice is queued after it. A queue
   that fails is logged and changes neither the firing nor its row (NTF-3).
+- **A firing knows its own run.** Every attempt of a firing carries the run ID of its Temporal
+  workflow, which is the correlation ID of the firing's rows and of the run it creates. An attempt made
+  again after the first one created the run finds that ID on it and answers `fired`; it used to count
+  the run as a previous one and tell the channels that the firing did not happen.
+- **Who is told and what happens when that fails are one option of the firing**, so a failure to queue,
+  or to work out the channels, cannot go unreported. When the channels cannot be worked out the audit
+  row says `notified: 0`.
 - **`notified` in the audit row is the number of channels such a firing is told to**, as in
   `process.ended`. The row is written before the queue is asked and cannot be changed afterwards, so
   it cannot say how many notices were stored. Every firing of a day says the same number, although
@@ -65,6 +72,8 @@ Where the notice waits for delivery:
   still has to notice a missing message.
 - The day is the UTC day, not that of the trigger's time zone. A condition that lasts over midnight
   UTC is told again.
+- A firing whose answer was lost after its `trigger.fired` row was written leaves that row twice, with
+  one run ID. A firing whose run also ended before it was tried again starts a second run.
 - Rows of `trigger_notification` are not removed, like those of `notification_outbox`. There is at
   most one per trigger, reason, day and channel.
 

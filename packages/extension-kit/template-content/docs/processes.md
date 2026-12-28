@@ -91,16 +91,19 @@ guard is asked a second time, immediately before the change-set's first write:
   of its milestone waited for approval, the close is not sent.
 - It costs the reads twice. Both times they are ordinary calls as the starter: authorized, audited
   and counted against `calls_per_minute`.
-- It happens once, before the first batch, not before every batch. A change made upstream between
+- It happens before the first batch, not before every batch, and not again once the change-set began
+  to write: its own writes may have changed what the guard asks about. A change made upstream between
   this check and the write is not seen; that window is short, but it is not zero.
 
 When a guard no longer holds, nothing is written. The change-set ends `failed` with the error code
 `requirement_failed`, although it was approved. The run ends `stopped`, and its step carries your
 code, as if the guard had failed the first time. Start the process again when the reason is gone. A
 read that is now denied (`policy_denied`) or no longer gives the whole list (`read_truncated`) ends
-both in the same way. A read that fails, or that `calls_per_minute` refuses, is tried five times
-within about 15 seconds. After that the change-set ends `failed` with `executor_error`, and the run
-stops `step_not_completed` when it next looks, up to 15 minutes later.
+both in the same way. A read that fails is tried five times within about 15 seconds; one that
+`calls_per_minute` refuses waits for the next minute before it is tried again, and counts as one of
+the five. After that the change-set ends `failed` with `executor_error`, and the run stops
+`step_not_completed` when it next looks, up to 15 minutes later. A role whose `calls_per_minute` is
+lower than the number of reads the guard makes never gets through: raise the limit.
 
 ## Grant it
 
@@ -252,8 +255,12 @@ when it is waiting at a wait step.
 A change-set that has not been started when its run ends is not executed, whether the run was
 cancelled or stopped. Its start is refused with `process_ended`, from the moment somebody asks to
 cancel the run. The change-set keeps its status: cancel it, or let it expire. Its page and
-`get_changeset` say why it will not be executed. An approver can still approve it; the approval is
-recorded and starts nothing.
+`get_changeset` say why it will not be executed. It is not submitted for approval any more and no
+items can be excluded from it. When its approval was already requested, an approver can still approve
+it; the approval is recorded and starts nothing.
+
+Excluding items from a step makes a new change-set that takes the step's place. The one before it is
+cancelled.
 
 Cancelling a run does not stop a change-set that is already writing: it goes on to its end. To stop
 it, its requester cancels the change-set itself with `cancel_changeset`; it then stops after the

@@ -81,8 +81,9 @@ ways.
 the step is prepared and again, over fresh reads, before its first write
 ([When a guard is checked](processes.md#when-a-guard-is-checked)). An approved change-set can
 therefore end `failed` with `requirement_failed`, and its run `stopped`, because the data changed
-while it waited. The second reads count against the starter's `calls_per_minute`; raise a limit that
-is only just enough for one pass.
+while it waited. The second reads count against the starter's `calls_per_minute`. One that is refused
+waits for the next minute, so an execution can start up to a few minutes later; a limit lower than the
+number of reads a guard makes ends it `failed` with `executor_error`, so raise such a limit.
 
 **A change-set of a run that has ended is not started any more.** Its start is refused with
 `process_ended`, also from the moment somebody asks to cancel the run. A change-set that is already
@@ -95,8 +96,14 @@ things that worked on 1.6.0 no longer do:
   service account over MCP. Now it cannot. If you relied on that, give the account's role an
   approval rule: the run then waits for the approver and goes on.
 
-This holds for runs that ended before the upgrade too. An approval of such a change-set is still
-recorded and starts nothing.
+This holds for runs that ended before the upgrade too. Such a change-set is not submitted for approval
+any more either, and nothing can be excluded from it. An approval requested before is still recorded
+and starts nothing.
+
+**Excluding items from a step of a run cancels the change-set they were excluded from.** The new
+change-set takes its place in the run. On 1.6.0 the old one stayed prepared outside the run and could
+still be started, without the run's guards. One that a 1.6.0 `api` left behind stays as it is: cancel
+it, or let it expire.
 
 **A scheduled firing that became no run is told.** The `notify.results` channels of the service
 account's role now hear that a firing was skipped or refused, once a day per trigger and reason
@@ -111,7 +118,9 @@ instances. In between:
   Both hold only once every worker is replaced.
 - An `api` still on 1.6.0 can start a change-set of an ended run. A 1.7.0 worker then ends it
   `failed` with nothing written: with `process_ended`, or, when the run was stopped at that same
-  step by a failed requirement or a denied or cut-short read, with the code of that stop.
+  step by a failed requirement or a denied or cut-short read, with the code of that stop. A run
+  stopped there with `operation_missing` ends its change-set `policy_denied`.
+- An `api` still on 1.6.0 leaves the source of an exclusion prepared outside its run (see above).
 
 Migration 0025 adds a table, `trigger_notification`, and changes no existing one. It is safe beside
 running workflows and beside instances still on 1.6.0, which do not read it.
