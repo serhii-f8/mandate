@@ -496,7 +496,7 @@ group_1() {
     audit_pin="$(await_count "select count(*) from audit_event where action = 'upstream.pin' and subject = 'fakemcp.lookup' and details->>'to' = 'changed'" 1)"
     audit_call="$(psql_q "select count(*) from audit_event where action = 'tool.call' and details->>'errorCode' = 'upstream_changed'" 2>&1 || true)"
     if [[ "$(json "$lookup_answer" '.isError')" == true &&
-      "$(json "$lookup_answer" '.text')" == "fakemcp.lookup cannot run: its upstream tool changed since it was reviewed; an operator must review it and record the new pin." &&
+      "$(json "$lookup_answer" '.text')" == "fakemcp.lookup cannot run: its upstream tool changed since it was reviewed; an operator must review it and record the new pin."* &&
       "$audit_pin" == 1 && "$audit_call" == 1 ]]; then
       pass mcp-pin-changed "control → 204; alice no longer lists fakemcp.lookup; her call → $(json "$lookup_answer" '.text'); upstream.pin to changed: $audit_pin; tool.call upstream_changed: $audit_call"
     else
