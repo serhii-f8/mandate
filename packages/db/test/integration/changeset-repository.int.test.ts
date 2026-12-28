@@ -11,9 +11,11 @@ import {
   type ItemOutcome,
 } from '@mandate/core';
 import {
+  contractRun,
   describeApprovalRepositoryContract,
   describeChangeSetRepositoryContract,
   recordApproval,
+  runEvent,
   startPostgres,
   submitChangeSet,
   type ChangeSetRepositoryHarness,
@@ -395,5 +397,44 @@ describe('APR-3 recordDecision answers not_pending only for the step key', () =>
     await expect(attempt).rejects.toThrow(/sqlstate 23505/);
     expect(await repo.approvals(pending.id)).toEqual([]);
     expect((await repo.get(pending.id))?.status).toBe('pending_approval');
+  });
+});
+
+describe('PRC-7 PRC-8 a start and a cancel of its run at once', () => {
+  it('PRC-7 a start waits for a cancel request of the run that is not committed yet, and then answers process_ended', async () => {
+    const h = await harness();
+    const run = contractRun();
+    await h.runs.create(run, runEvent(run, 'process.started'));
+    const id = randomUUID();
+    const now = new Date();
+    const event = (action: AuditEventInput['action'] = 'changeset.transition'): AuditEventInput => ({ id: randomUUID(), actor: 'alice', action, outcome: 'ok', correlationId: 'corr', changesetId: id, details: {} });
+    await h.repository.create({ id, operation: 'op', connection: 'conn', requester: 'alice', args: {}, configHash: 'cfg', correlationId: 'corr', createdAt: now, expiresAt: new Date(now.getTime() + 3_600_000), processRun: { id: run.id, position: 0 } }, event());
+    await h.repository.completePreparation(id, { status: 'prepared', hash: 'h', hashVersion: 1, preparedAt: now, stats: { total: 0, included: 0, excluded: {}, written: 0, skipped: 0, failed: 0 } }, event());
+    const holder = await database.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('UPDATE process_run SET cancel_requested = true WHERE id = $1', [run.id]);
+      let settled = false;
+      const start = h.repository
+        .startExecution({ changesetId: id, expectedHash: 'h', request: { actor: 'alice', groups: [], correlationId: 'corr' }, now, event: () => event() })
+        .finally(() => {
+          settled = true;
+        });
+      start.catch(() => undefined);
+      // Wait on observable state: the start's locked read of the run is blocked behind the cancel.
+      let waiting = 0;
+      for (let i = 0; i < 500 && waiting === 0; i += 1) {
+        waiting = (await database.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%process_run%'")).rowCount ?? 0;
+        if (waiting === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(waiting).toBe(1);
+      expect(settled).toBe(false);
+      await holder.query('COMMIT');
+      expect(await start).toEqual({ ok: false, reason: 'process_ended' });
+      expect((await h.repository.get(id))?.status).toBe('prepared');
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+    }
   });
 });

@@ -262,7 +262,8 @@ export function createNotificationDispatcher(deps: DispatcherDeps): Notification
   }
 
   async function runOnce(): Promise<PassResult> {
-    // Side by side: a claim that fails or is slow holds up nothing of the other outbox.
+    // Side by side: a claim that fails or is slow holds up nothing of the other outbox in this pass. The next pass
+    // starts when both are done, so an outbox that hangs holds up the passes of both.
     const outcomes = (await Promise.all([passOf(notifications), passOf(notices)])).flat();
     const count = (o: RowOutcome): number => outcomes.filter((x) => x === o).length;
     return { claimed: outcomes.length, sent: count('sent'), retried: count('retried'), failed: count('failed') };

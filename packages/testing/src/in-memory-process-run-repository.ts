@@ -32,10 +32,10 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
     return this.entries.has(id);
   }
 
-  /** Whether the run may still start a write (PRC-7); the in-memory change-set repository asks at a start. */
-  goesOn(id: string): boolean {
+  /** Whether the run may still start a write (PRC-7), undefined for a run that is not stored; asked by the in-memory change-set repository. */
+  goesOn(id: string): boolean | undefined {
     const run = this.entries.get(id)?.run;
-    return run !== undefined && runGoesOn(run);
+    return run === undefined ? undefined : runGoesOn(run);
   }
 
   async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {

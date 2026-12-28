@@ -364,6 +364,15 @@ describe('PRC-15 the guards of a run step are asked again before its first write
     expect(t.calls.map((c) => c.args.state)).toEqual([undefined, 'closed']);
   });
 
+  it('PRC-15 a source whose list argument is empty now reads nothing, and no requirement over it holds', async () => {
+    const many = step('many', 'issues.get_many', { ids: { from: 'open', items: 'id' }, fields: ['id'] });
+    const none: ProcessRequirement = { code: 'some_left', require: [{ equals: [{ from: 'many', count: true }, { value: 0 }] }] };
+    const t = await setup({ steps: [OPEN, many, close(none)], results: [EMPTY, EMPTY] });
+    expect(await t.check()).toEqual({ ok: false, outcome: 'requirement_failed' });
+    expect(t.calls).toEqual([]);
+    expect(await t.stepRow()).toMatchObject({ code: 'some_left' });
+  });
+
   it('PRC-15 a second check after a failure answers the same outcome, reads nothing and ends nothing twice', async () => {
     const cases: [Options, string][] = [
       [{ answer: upstream([{ id: '1' }]) }, 'requirement_failed'],
@@ -371,12 +380,14 @@ describe('PRC-15 the guards of a run step are asked again before its first write
       [{ answer: () => page([], true) }, 'read_truncated'],
     ];
     for (const [o, outcome] of cases) {
-      const t = await setup(o);
+      const t = await setup({ configuration: await config({ results: true }), ...o });
       expect(await t.check()).toEqual({ ok: false, outcome });
       const reads = t.calls.length;
       expect(await t.check()).toEqual({ ok: false, outcome });
       expect(t.calls).toHaveLength(reads);
       expect(t.rows('process.ended')).toHaveLength(1);
+      // NTF-1: each channel is told once. A starter without a role has no channel.
+      expect(await t.runs.outbox.listForRun(RUN)).toHaveLength(o.groups === undefined ? 1 : 0);
     }
   });
 

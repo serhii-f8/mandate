@@ -14,6 +14,9 @@ export type RunGuardFailure = 'process_ended' | 'requirement_failed' | 'policy_d
  * The positions, ascending, of the steps a requirement of the step at `position` refers to and that
  * are read again to check it: reads and `wait_until`s before it. What an earlier write wrote is not
  * among them (the stored value is used; a write is not repeated), and arguments do not count.
+ *
+ * Only the steps before `position` are looked at. That is all of them because the configuration loader refuses a
+ * reference `to a step that is not before this one` (PRC-2, `packages/config/src/processes.ts`).
  */
 export function guardSources(definition: ProcessDefinition, position: number): readonly number[] {
   const step = definition.steps[position];

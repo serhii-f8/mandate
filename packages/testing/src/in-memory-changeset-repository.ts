@@ -110,7 +110,8 @@ type PlanStepsResult = Awaited<ReturnType<ChangeSetRepository['planSteps']>>;
 /** What the change-set repository asks of the runs; synchronous, as part of one transaction. */
 interface RunLookup {
   has(id: string): boolean;
-  goesOn(id: string): boolean;
+  /** Undefined for a run that is not stored. */
+  goesOn(id: string): boolean | undefined;
 }
 
 export interface InMemoryChangeSetRepositoryOptions {
@@ -387,7 +388,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
         ? { source: sourceEntry, before: sourceEntry.record, plan: sourcePlan, processRun: sourceRun }
         : undefined;
     if (outcome.status === 'prepared') {
-      if (sourceRun !== undefined && this.runs?.goesOn(sourceRun.id) === false) throw new RunStepNotTakenError('process_ended');
+      if (sourceRun !== undefined && this.runs !== undefined && this.runs.goesOn(sourceRun.id) !== true) throw new RunStepNotTakenError('process_ended');
       if (outcome.takesRunStep === true && sourceRun === undefined) throw new RunStepNotTakenError('source_not_prepared');
     }
     // Check and apply synchronously (compare-and-set); undo if the audit append fails.
@@ -494,7 +495,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     }
     if (record.hash === undefined || record.hash !== req.expectedHash) return { ok: false, reason: 'hash_mismatch' };
     if (record.status !== 'prepared') return { ok: false, reason: 'not_prepared' };
-    if (record.processRun !== undefined && this.runs?.goesOn(record.processRun.id) === false) return { ok: false, reason: 'process_ended' };
+    if (record.processRun !== undefined && this.runs !== undefined) {
+      const goesOn = this.runs.goesOn(record.processRun.id);
+      if (goesOn !== true) return { ok: false, reason: goesOn === undefined ? 'not_prepared' : 'process_ended' };
+    }
     const first = req.plan.steps[0];
     if (first === undefined) throw new Error('approval plan has no steps');
     const next: ChangeSetRecord = {
@@ -608,8 +612,9 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
       return { ok: false, reason: 'plan_blocked' };
     }
     // PRC-7: a step of a run that ended, or that somebody asked to cancel, does not start.
-    if (record.processRun !== undefined && this.runs !== undefined && !this.runs.goesOn(record.processRun.id)) {
-      return { ok: false, reason: 'process_ended' };
+    if (record.processRun !== undefined && this.runs !== undefined) {
+      const goesOn = this.runs.goesOn(record.processRun.id);
+      if (goesOn !== true) return { ok: false, reason: goesOn === undefined ? 'process_blocked' : 'process_ended' };
     }
     // PRC-8: a step of a run starts only over completed earlier write steps.
     if (record.processRun !== undefined && !runStepMayStart(record.processRun.position, this.runStepsOf(record.processRun.id))) {
