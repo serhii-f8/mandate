@@ -63,8 +63,8 @@ const ROWS: readonly (readonly [tool: string, hints: ToolHints | undefined, read
   ['rollback_changeset', builtin('rollback_changeset'), true, false, false],
   ['create_plan', builtin('create_plan'), false, false, false],
   ['exclude_changeset_items', builtin('exclude_changeset_items'), false, false, false],
-  ['cancel_changeset', builtin('cancel_changeset'), false, false, false],
-  ['cancel_process_run', builtin('cancel_process_run'), false, false, false],
+  ['cancel_changeset', builtin('cancel_changeset'), false, true, true],
+  ['cancel_process_run', builtin('cancel_process_run'), false, true, true],
   ['submit_for_approval', builtin('submit_for_approval'), false, true, true],
   ['decide_changeset', builtin('decide_changeset'), false, true, true],
 ];
@@ -72,6 +72,12 @@ const ROWS: readonly (readonly [tool: string, hints: ToolHints | undefined, read
 describe('MCP-12 the hints of every kind of tool', () => {
   it.each(ROWS)('MCP-12 %s', (_tool, hints, readOnlyHint, destructiveHint, openWorldHint) => {
     expect(hints).toEqual({ readOnlyHint, destructiveHint, openWorldHint });
+  });
+
+  it('MCP-12 EXE-7 cancel_changeset says that it also stops an execution, and what that leaves', () => {
+    expect(BUILTINS.find((tool) => tool.name === 'cancel_changeset')?.description).toBe(
+      'Cancel a change-set you prepared. One that is not being executed is cancelled at once; a running execution stops after its current batch, and what it has written stays written.',
+    );
   });
 
   it('MCP-12 every built-in tool has a row', () => {

@@ -18,6 +18,11 @@ export interface ToolHints {
 export const READS_OWN_RECORD: ToolHints = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 /** A built-in that changes only Mandate's own record, and nothing that cannot be made again. */
 export const CHANGES_OWN_RECORD: ToolHints = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+/**
+ * A built-in that stops work. A cancel ends an execution between two batches, so part of a change is written
+ * upstream and part is not (EXE-7), or a run that cannot be resumed; it also decides whether a next write happens.
+ */
+export const STOPS_WORK: ToolHints = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 /** A built-in that lets a prepared change reach the upstream system. */
 export const RELEASES_CHANGES: ToolHints = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 

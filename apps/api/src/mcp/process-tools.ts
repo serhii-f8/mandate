@@ -17,7 +17,7 @@ import type { ProcessRuns, RunView } from '../processes/process-runs.js';
 import { decodeRunCursor, parseRunListQuery } from '../processes/run-list.js';
 import { refusal } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
-import { CHANGES_OWN_RECORD, processHints, READS_OWN_RECORD } from './tool-hints.js';
+import { processHints, READS_OWN_RECORD, STOPS_WORK } from './tool-hints.js';
 
 export const GET_PROCESS_RUN_TOOL = 'get_process_run';
 export const CANCEL_PROCESS_RUN_TOOL = 'cancel_process_run';
@@ -203,7 +203,7 @@ export function cancelProcessRunTool(runs: Pick<ProcessRuns, 'cancel' | 'view'>)
   return {
     name: CANCEL_PROCESS_RUN_TOOL,
     title: 'Cancel a process run',
-    hints: CHANGES_OWN_RECORD,
+    hints: STOPS_WORK,
     description: 'Cancel a process run you may see: one you started, or a triggered run of a process one of your roles lists. It stops before its next step; a change-set it already prepared is cancelled separately.',
     inputSchema: RUN_SCHEMA,
     visibleTo: listsAProcess,

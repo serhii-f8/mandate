@@ -31,7 +31,7 @@ import { runBlock } from '../processes/run-view.js';
 import { rollbackBlock } from '../changesets/rollback.js';
 import { refusal } from './refusals.js';
 import type { BuiltinTool } from './tool-catalog.js';
-import { CHANGES_OWN_RECORD, READS_OWN_RECORD } from './tool-hints.js';
+import { READS_OWN_RECORD, STOPS_WORK } from './tool-hints.js';
 
 export interface ChangesetToolDeps {
   readonly repository: ChangeSetRepository;
@@ -226,8 +226,9 @@ function cancelChangeset(deps: ChangesetToolDeps): BuiltinTool {
   return {
     name: 'cancel_changeset',
     title: 'Cancel a change-set',
-    hints: CHANGES_OWN_RECORD,
-    description: 'Cancel a change-set you prepared, before it is executed.',
+    hints: STOPS_WORK,
+    description:
+      'Cancel a change-set you prepared. One that is not being executed is cancelled at once; a running execution stops after its current batch, and what it has written stays written.',
     inputSchema: CANCEL_SCHEMA,
     validate: compile(CANCEL_SCHEMA),
     async handler(args, { caller, correlationId }) {
