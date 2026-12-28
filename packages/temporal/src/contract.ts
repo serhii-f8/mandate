@@ -6,7 +6,7 @@
  * type-only imports, so the workflow bundle pulls in nothing non-deterministic (EXE-10).
  * Workflow code imports the core types it needs from here, never from `@mandate/core`.
  */
-import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunStatus, StepAdvance, StopCode, VerificationEnd } from '@mandate/core';
+import type { ChangeSetStatus, FinishOutcome, RollbackCounts, RollbackOutcome, RunGuardFailure, RunStatus, StepAdvance, StopCode, VerificationEnd } from '@mandate/core';
 
 export type { ChangeSetStatus, FinishOutcome, ProcessTuning, RollbackCounts, RollbackOutcome, RunStatus, StepAdvance, StopCode, VerificationEnd } from '@mandate/core';
 
@@ -93,7 +93,7 @@ export type BeginResult =
        */
       readonly verificationBegun?: boolean;
     } & ExecutionCounts)
-  | { readonly ok: false; readonly outcome: 'hash_mismatch' | 'policy_denied' | 'approval_missing'; /** PRC-7: as on the other answer. */ readonly inRun?: boolean };
+  | { readonly ok: false; readonly outcome: 'hash_mismatch' | 'approval_missing' | RunGuardFailure; /** PRC-7: as on the other answer. */ readonly inRun?: boolean };
 
 export interface BatchResult {
   readonly written: number;

@@ -4,6 +4,7 @@ import type { ApprovalPlan, ApprovalRecord, NewNotification, Submission } from '
 import type { AuditEventInput } from '../audit.js';
 import type { FileLink } from '../files/model.js';
 import type { ManifestAction } from '../policy-model.js';
+import type { RunGuardFailure } from '../process/execution-guard.js';
 import type { BatchCounts } from './execution.js';
 import type { HashVersion } from './hash.js';
 import type {
@@ -541,14 +542,15 @@ export type FinishOutcome =
   | 'failure_threshold'
   | 'writer_error'
   | 'hash_mismatch'
-  | 'policy_denied'
   | 'executor_error'
-  | 'approval_missing';
+  | 'approval_missing'
+  /** `policy_denied` and, for a run step, what else its guard refuses with (PRC-15). */
+  | RunGuardFailure;
 
 export interface ExecutionGuard {
   check(
     changeset: ChangeSetRecord,
-  ): Promise<{ ok: true } | { ok: false; outcome: 'hash_mismatch' | 'policy_denied' | 'approval_missing' }>;
+  ): Promise<{ ok: true } | { ok: false; outcome: 'hash_mismatch' | 'approval_missing' | RunGuardFailure }>;
 }
 
 export class ExecutorUnavailable extends Error {
@@ -593,10 +595,12 @@ export type RollbackRequestOutcome =
 
 /**
  * `plan_blocked`: a plan step whose predecessor is not `completed` (EXE-13). `process_blocked`: a step
- * of a process run with an earlier write step that is not `completed` (PRC-8).
+ * of a process run with an earlier write step that is not `completed` (PRC-8). `process_ended`: a step
+ * of a process run that is no longer running (PRC-7).
  */
 export type StartRefusal =
   | 'process_blocked'
+  | 'process_ended'
   | 'not_found'
   | 'hash_mismatch'
   | 'expired'

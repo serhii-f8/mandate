@@ -31,7 +31,8 @@ export type PageRefusal =
   | 'policy_denied'
   | 'not_rollbackable'
   | 'plan_blocked'
-  | 'process_blocked';
+  | 'process_blocked'
+  | 'process_ended';
 
 export const REFUSAL_STATUS: Readonly<Record<PageRefusal, 400 | 403 | 404 | 409>> = {
   not_found: 404,
@@ -69,6 +70,7 @@ export const REFUSAL_STATUS: Readonly<Record<PageRefusal, 400 | 403 | 404 | 409>
   // errors), this step can never start, which the plan block's line on the page says ("Blocked: ...").
   plan_blocked: 409,
   process_blocked: 409,
+  process_ended: 409,
 };
 
 /** Non-sensitive fields a refusal answer adds beside `error`, e.g. a count or a limit name (SEC-3). */

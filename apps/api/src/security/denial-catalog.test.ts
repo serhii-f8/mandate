@@ -39,6 +39,8 @@ const START_REFUSALS = {
   plan_blocked: false,
   // PRC-8: a step of a run does not start over an earlier step that is not completed.
   process_blocked: true,
+  // PRC-7: nothing refuses with it yet; the change that does adds its catalogue entry and makes this true.
+  process_ended: false,
 } as const satisfies Record<StartRefusal, boolean>;
 const REQUIREMENTS = ['MCP-3', 'POL-1', 'POL-2', 'POL-3', 'POL-4', 'POL-5', 'POL-6', 'POL-7', 'POL-8', 'SEC-10'] as const;
 

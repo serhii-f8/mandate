@@ -61,6 +61,7 @@ function refusalText(id: string, role: string, refusal: Exclude<StartOutcome, { 
     case 'plan_blocked':
       return planBlockedText(id, { kind: 'none' });
     case 'process_blocked':
+    case 'process_ended':
       return `Change-set ${id} is a step of a process run in which an earlier step did not complete or was rolled back; it cannot be executed.`;
   }
 }

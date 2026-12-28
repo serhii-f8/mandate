@@ -96,6 +96,11 @@ describe('EXE-6 executionTerminal', () => {
       expect(executionTerminal(stats(1, 1), o)).toEqual({ status: 'failed', errorCode: o });
     }
   });
+  it('PRC-15 maps the outcomes of a run step refused before its first write to failed with its code', () => {
+    for (const o of ['process_ended', 'requirement_failed', 'read_truncated'] as const) {
+      expect(executionTerminal(stats(0, 0), o)).toEqual({ status: 'failed', errorCode: o });
+    }
+  });
 });
 
 const cs: ChangeSetRecord = {
