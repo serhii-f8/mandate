@@ -32,7 +32,9 @@ describe('NFR-15 one PostgreSQL server for the files of a test run', () => {
       }
       expect(await query(urls[0] ?? '', 'SHOW max_connections')).toEqual([{ max_connections: '400' }]);
       // Nothing on it outlives the run, and waiting for the disk made each DROP DATABASE take seconds.
-      expect(await query(urls[0] ?? '', 'SHOW fsync')).toEqual([{ fsync: 'off' }]);
+      for (const setting of ['fsync', 'full_page_writes', 'synchronous_commit']) {
+        expect(await query(urls[0] ?? '', `SHOW ${setting}`)).toEqual([{ [setting]: 'off' }]);
+      }
     } finally {
       await first.stop();
       await second.stop();

@@ -3,7 +3,8 @@
 /**
  * Real PostgreSQL for integration and e2e tests (NFR-15): a fresh database per test that asks
  * for one, on the server of the test run (`postgres-global-setup.ts`). Without a provided
- * server, a container of its own. No mocked database.
+ * server, or outside Vitest (`scripts/record-history.ts` of the worker), a container of its
+ * own. No mocked database.
  */
 import { randomUUID } from 'node:crypto';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -20,9 +21,16 @@ export interface StartedPostgres {
 }
 
 export async function startPostgres(): Promise<StartedPostgres> {
-  const adminUrl = inject('mandatePostgresAdminUrl');
+  const adminUrl = isVitestWorker() ? inject('mandatePostgresAdminUrl') : undefined;
   return adminUrl === undefined ? startOwnServer() : onProvidedServer(adminUrl);
 }
+
+/**
+ * `inject` throws outside a Vitest worker. This is the global it reads (vitest 5.1.1); the
+ * `VITEST` variable will not do, because processes a test starts inherit it. If a later Vitest
+ * renames the global, the test of the provided server fails.
+ */
+const isVitestWorker = (): boolean => '__vitest_worker__' in globalThis;
 
 const newDatabaseName = (): string => `t_${randomUUID().replaceAll('-', '')}`;
 
