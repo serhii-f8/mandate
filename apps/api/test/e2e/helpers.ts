@@ -106,6 +106,8 @@ export interface StartApiOptions {
   readonly presetDirs?: readonly string[];
   /** `MANDATE_TRUST_PROXY`; 0 (trust no proxy) by default, as in production. */
   readonly trustProxy?: number;
+  /** `MANDATE_DOCUMENTATION_URL`; unset by default. */
+  readonly documentationUrl?: URL;
   /** Wall-clock time of the rate limits (SEC-10, POL-4); the real clock by default. */
   readonly wallClock?: () => Date;
   /** Rate-limit counters; `PostgresRateCounter` on the api database by default. */
@@ -119,7 +121,7 @@ const TEST_TEMPORAL_KEYS = '1:ZGV2LW9ubHktdGVtcG9yYWwta2V5LTAxMjM0NTY3ODk=';
 export function testApiEnv(
   databaseUrl: string,
   port: number,
-  options: Pick<StartApiOptions, 'issuer' | 'configDir' | 'resource' | 'webDir' | 'widgetDir' | 'prepareWaitMs' | 'presetDirs' | 'trustProxy'>,
+  options: Pick<StartApiOptions, 'issuer' | 'configDir' | 'resource' | 'webDir' | 'widgetDir' | 'prepareWaitMs' | 'presetDirs' | 'trustProxy' | 'documentationUrl'>,
 ): ApiEnv {
   const resource = options.resource ?? `http://127.0.0.1:${String(port)}/mcp`;
   return {
@@ -149,6 +151,7 @@ export function testApiEnv(
     prepareWaitMs: options.prepareWaitMs ?? 20_000,
     metricsPort: 0,
     trustProxy: options.trustProxy ?? 0,
+    ...(options.documentationUrl === undefined ? {} : { documentationUrl: options.documentationUrl }),
   };
 }
 

@@ -172,6 +172,8 @@ services:
       OIDC_JWKS_URL: http://keycloak:8080/realms/mandate/protocol/openid-connect/certs
       # Trusted-page login, credential vault keys (development-only defaults).
       MANDATE_PUBLIC_URL: ${MANDATE_PUBLIC_URL:-http://localhost:8400}
+      # Shown to anyone in the server card and the protected-resource metadata (MCP-14); empty means none.
+      MANDATE_DOCUMENTATION_URL: ${MANDATE_DOCUMENTATION_URL:-}
       OIDC_WEB_CLIENT_SECRET: ${MANDATE_WEB_CLIENT_SECRET:-dev-only-web-client-secret}
       OIDC_TOKEN_URL: http://keycloak:8080/realms/mandate/protocol/openid-connect/token
       MANDATE_MASTER_KEYS: ${MANDATE_MASTER_KEYS:-1:ZGV2LW9ubHktbWFzdGVyLWtleS0wMTIzNDU2Nzg5YWI=}

@@ -2,6 +2,7 @@
 // Copyright 2026 The Mandate Authors
 import { CLIENT_INFO_META_KEY, Server, type AuthInfo, type CallToolResult, type McpServerFactory } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { PRODUCT_VERSION } from '@mandate/config';
 import type { Caller } from '@mandate/core';
 import { declaresTasks, TASKS_EXTENSION } from './tasks/extension.js';
 import { listResources, readResource } from './resources.js';
@@ -9,7 +10,8 @@ import { createTaskHandlers, type TaskHandlerDeps, type TaskRequestContext } fro
 import { isTaskAnswer } from './tasks/task-result.js';
 import { callTool, listTools, type PipelineDeps, type PipelineRequest } from './tool-pipeline.js';
 
-export const SERVER_INFO = { name: 'mandate', version: '0.0.0' } as const;
+/** What `initialize` and `server/discover` say of the server (MCP-14). */
+export const SERVER_INFO = { name: 'mandate', title: 'Mandate', version: PRODUCT_VERSION } as const;
 
 /** What the controller hands to the per-request factory through `authInfo.extra`. */
 export interface RequestContext {

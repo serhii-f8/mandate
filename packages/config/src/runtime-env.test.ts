@@ -503,3 +503,24 @@ describe('SEC-10 proxy trust environment', () => {
     }
   });
 });
+
+describe('MCP-14 AUTH-2 documentation address environment', () => {
+  it('MCP-14 MANDATE_DOCUMENTATION_URL is an optional http(s) URL and blank means unset', () => {
+    // Compose passes an unset variable as an empty string.
+    for (const unset of [{}, { MANDATE_DOCUMENTATION_URL: '' }, { MANDATE_DOCUMENTATION_URL: '  ' }]) {
+      expect('documentationUrl' in parseApiEnv({ ...API, ...unset })).toBe(false);
+    }
+    expect(parseApiEnv({ ...API, MANDATE_DOCUMENTATION_URL: 'https://docs.example.test/mandate' }).documentationUrl).toEqual(new URL('https://docs.example.test/mandate'));
+    for (const bad of ['ftp://docs.example.test', 'not a url']) {
+      let error: unknown;
+      try {
+        parseApiEnv({ ...API, MANDATE_DOCUMENTATION_URL: bad });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(EnvError);
+      expect((error as EnvError).issues.map((i) => i.variable)).toEqual(['MANDATE_DOCUMENTATION_URL']);
+      expect((error as EnvError).message).not.toContain(bad);
+    }
+  });
+});

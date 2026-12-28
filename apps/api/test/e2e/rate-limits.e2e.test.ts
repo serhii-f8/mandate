@@ -293,6 +293,21 @@ describe('SEC-10 SEC-1 unauthenticated limits and shared counters', () => {
     expect((await page(api, '/auth/login?return_to=/app/', '192.0.2.31')).status).toBe(302);
   });
 
+  it('MCP-14 SEC-10 the server card shares the anonymous budget: 429 over it, for the card and for /mcp', async () => {
+    const address = '192.0.2.40';
+    expect((await page(api, '/mcp/server-card', address)).status).toBe(200);
+    expect((await page(api, '/mcp/server-card', address)).status).toBe(200);
+    const third = await page(api, '/mcp/server-card', address);
+    expect(third.status).toBe(429);
+    expect(third.retryAfter).toBe('30');
+    expect(JSON.parse(third.body)).toEqual({ error: 'rate_limited', retryAfterSeconds: 30 });
+    expect((await garbage(address)).status).toBe(429);
+    expect(await bucketCount(`anon:${address}`)).toBe(4);
+    expect(await auditRows(databaseUrl, 'correlation_id = $1', [third.correlationId])).toEqual([
+      expect.objectContaining({ action: 'rate.limited', actor: 'unknown', outcome: 'denied', details: { scope: 'unauthenticated', limit: 2 } }),
+    ]);
+  });
+
   it('SEC-10 NFR-3 two api instances on one database share the counter', async () => {
     const token = await tokenFor(issuer, api, 'user-two-instances', ['catalog']);
     const statuses = [];
@@ -372,5 +387,12 @@ describe('SEC-10 MCP endpoint when the rate counter fails', () => {
       expect(JSON.parse(answer.body)).toEqual({ error: 'rate_limit_unavailable' });
     }
     expect(await webLoginRows()).toBe(before);
+  });
+
+  it('MCP-14 SEC-10 a failing counter answers 503 on the server card', async () => {
+    const answer = await page(failing, '/mcp/server-card');
+    expect(answer.status).toBe(503);
+    expect(answer.retryAfter).toBe('5');
+    expect(JSON.parse(answer.body)).toEqual({ error: 'rate_limit_unavailable' });
   });
 });

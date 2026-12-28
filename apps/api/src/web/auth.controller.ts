@@ -7,8 +7,7 @@ import type { Logger } from 'pino';
 import type { ApiEnv, ConfigurationHolder } from '@mandate/config';
 import type { AuditLog } from '@mandate/core';
 import { mayViewAudit } from '../audit/access.js';
-import { clientAddress } from '../http/client-address.js';
-import { UNAVAILABLE_RETRY_AFTER_SECONDS } from '../http/rate-limit-answer.js';
+import { refusedByAnonymousLimit } from '../http/anonymous-limit.js';
 import type { EndpointRateLimiter } from '../http/rate-limiter.js';
 import { API_ENV, AUDIT_LOG, CONFIGURATION, LOGGER, OIDC_CLIENT, PAGE_CHECKS, PAGE_SESSIONS, RATE_LIMITER } from '../tokens.js';
 import { PageAccess, pageDenial, pageOf, Public, type PageChecks, type PageRequest } from './access.js';
@@ -155,25 +154,9 @@ export class AuthController {
     res.status(200).type('text/plain').send('You are logged out. Open /app/ to log in again.\n');
   }
 
-  /**
-   * SEC-10: the login routes share the anonymous per-address budget of `/mcp` 401s and are checked
-   * before any `web_login` write, read or redirect. Answers 429, or 503 when the counter fails
-   * (fail closed), and returns true when refused.
-   */
-  private async refusedByLimit(req: Request, res: Response, correlationId: string): Promise<boolean> {
-    // Read per request: the configurationGate lets no request through while none is active (CFG-2).
-    const limit = this.configuration.current.rateLimits.unauthenticatedPerMinute;
-    const result = await this.limiter.check({ key: `anon:${clientAddress(req)}`, limit, scope: 'unauthenticated' }, { actor: 'unknown', correlationId });
-    if (result.allowed) return false;
-    res.setHeader('cache-control', 'no-store');
-    if ('unavailable' in result) {
-      res.setHeader('retry-after', String(UNAVAILABLE_RETRY_AFTER_SECONDS));
-      res.status(503).json({ error: 'rate_limit_unavailable' });
-    } else {
-      res.setHeader('retry-after', String(result.retryAfterSeconds));
-      res.status(429).json({ error: 'rate_limited', retryAfterSeconds: result.retryAfterSeconds });
-    }
-    return true;
+  /** SEC-10: checked before any `web_login` write, read or redirect. */
+  private refusedByLimit(req: Request, res: Response, correlationId: string): Promise<boolean> {
+    return refusedByAnonymousLimit(this.limiter, this.configuration, req, res, correlationId);
   }
 
   private async failed(res: Response, correlationId: string, reason: LoginFailure): Promise<void> {

@@ -57,6 +57,7 @@ import { ChangeSetExportController } from './export/export.controller.js';
 import { createBuiltinTools } from './mcp/builtin-tools.js';
 import { McpController } from './mcp/mcp.controller.js';
 import { createServerFactory } from './mcp/mcp-server-factory.js';
+import { ServerCardController } from './mcp/server-card.controller.js';
 import { createPipelineTelemetry, NO_TELEMETRY, type PipelineTelemetry } from './mcp/pipeline-telemetry.js';
 import { snapshotOf, type PipelineDeps } from './mcp/tool-pipeline.js';
 import { resolveWidgetDir, WidgetBundles } from './mcp/widget-bundles.js';
@@ -266,7 +267,7 @@ class AppModule {
     const pageChecks: PageChecks = { publicOrigin: env.publicUrl.origin, freshAuthSeconds: env.freshAuthSeconds };
     return {
       module: AppModule,
-      controllers: [ReportPagesController, McpController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController, ProcessCatalogController],
+      controllers: [ReportPagesController, McpController, ServerCardController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController, ProcessCatalogController],
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: LOGGER, useValue: logger },

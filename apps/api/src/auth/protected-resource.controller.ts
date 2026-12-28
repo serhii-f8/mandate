@@ -12,16 +12,19 @@ export interface ProtectedResourceMetadata {
   readonly scopes_supported: string[];
   readonly bearer_methods_supported: string[];
   readonly resource_name: string;
+  /** `MANDATE_DOCUMENTATION_URL`, when set (MCP-14). */
+  readonly resource_documentation?: string;
 }
 
 /** RFC 9728 document for the MCP endpoint (AUTH-2, ADR 0014). */
-export function protectedResourceMetadata(env: ApiEnv): ProtectedResourceMetadata {
+export function protectedResourceMetadata(env: Pick<ApiEnv, 'mcpResource' | 'oidcIssuer' | 'documentationUrl'>): ProtectedResourceMetadata {
   return {
     resource: env.mcpResource.href,
     authorization_servers: [env.oidcIssuer],
     scopes_supported: ['mcp:tools'],
     bearer_methods_supported: ['header'],
     resource_name: 'Mandate',
+    ...(env.documentationUrl === undefined ? {} : { resource_documentation: env.documentationUrl.href }),
   };
 }
 

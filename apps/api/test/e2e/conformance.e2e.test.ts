@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { startFakeUpstream, startTestIssuer, type FakeUpstream, type StartedPostgres, type TestIssuer } from '@mandate/testing';
+import { CARD_PROTOCOL_VERSIONS, serverCard } from '../../src/mcp/server-card.js';
 import { MUST_PASS } from '../conformance/must-pass.js';
 import { startTokenProxy } from '../support/token-proxy.js';
 import { startApi, startDatabase, vaultOf, type RunningApi } from './helpers.js';
@@ -155,12 +156,24 @@ async function conformance(requirements: Requirements): Promise<void> {
   );
 }
 
+/** MCP-14: the api that just passed a suite describes itself without a token, and claims exactly the revisions the suites prove. */
+async function expectServerCard(): Promise<void> {
+  if (api === undefined) throw new Error('beforeAll did not start the api');
+  expect([...CARD_PROTOCOL_VERSIONS].sort()).toEqual(Object.keys(MUST_PASS).sort());
+  const response = await fetch(`${api.url}/mcp/server-card`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('application/mcp-server-card+json');
+  expect(await response.json()).toEqual(serverCard({ mcpResource: new URL(api.resource) }));
+}
+
 describe('NFR-16 MCP-1 official MCP conformance suite', () => {
   it('NFR-16 MCP-1 the 2026-07-28 requirement set passes with the reviewed baseline', { timeout: 1_200_000 }, async () => {
     await conformance('2026-07-28');
+    await expectServerCard();
   });
 
   it('NFR-16 MCP-1 the 2025-11-25 requirement set passes on the legacy path with the reviewed baseline', { timeout: 1_200_000 }, async () => {
     await conformance('2025-11-25');
+    await expectServerCard();
   });
 });

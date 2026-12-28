@@ -26,6 +26,8 @@ export interface ApiEnv {
   readonly oidcJwksUrl: URL;
   /** Public origin of the api (no path); base of page and callback URLs (AUTH-5). */
   readonly publicUrl: URL;
+  /** Where people read about this installation (`MANDATE_DOCUMENTATION_URL`); served without a token (MCP-14, AUTH-2). */
+  readonly documentationUrl?: URL;
   /** OIDC client used for trusted-page login (AUTH-5). */
   readonly webClientId: string;
   readonly webClientSecret: string;
@@ -146,7 +148,7 @@ const originUrl = httpUrl.refine(
 );
 
 /** Empty or blank means unset; otherwise an http(s) URL. The message is fixed, the value is never echoed (SEC-3). */
-const otlpEndpoint = z
+const optionalHttpUrl = z
   .string()
   .trim()
   .transform((v) => (v === '' ? undefined : v))
@@ -187,6 +189,7 @@ const apiSchema = z.object({
   OIDC_ISSUER: httpUrl,
   OIDC_JWKS_URL: httpUrl,
   MANDATE_PUBLIC_URL: originUrl,
+  MANDATE_DOCUMENTATION_URL: optionalHttpUrl,
   OIDC_WEB_CLIENT_ID: nonEmpty('mandate-web'),
   OIDC_WEB_CLIENT_SECRET: z.string().min(1),
   OIDC_AUTHORIZATION_URL: httpUrl.optional(),
@@ -203,7 +206,7 @@ const apiSchema = z.object({
   MANDATE_TEMPORAL_KEYS: z.string().trim().min(1),
   MANDATE_PREPARE_WAIT_MS: z.coerce.number().int().min(0).max(300_000).default(20_000),
   MANDATE_AUDIT_ARCHIVE_DIR: z.string().startsWith('/', { message: 'must be an absolute path' }).optional(),
-  OTEL_EXPORTER_OTLP_ENDPOINT: otlpEndpoint,
+  OTEL_EXPORTER_OTLP_ENDPOINT: optionalHttpUrl,
   MANDATE_METRICS_PORT: portOrZero(9464),
   MANDATE_TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 });
@@ -237,7 +240,7 @@ const workerSchema = z.object({
   MANDATE_MAIL_FROM: mailAddress.default('mandate@localhost'),
   MANDATE_PUBLIC_URL: originUrl.default('http://localhost:8400'),
   MANDATE_AUDIT_ARCHIVE_DIR: z.string().startsWith('/', { message: 'must be an absolute path' }).optional(),
-  OTEL_EXPORTER_OTLP_ENDPOINT: otlpEndpoint,
+  OTEL_EXPORTER_OTLP_ENDPOINT: optionalHttpUrl,
   MANDATE_WORKER_HTTP_PORT: portOrZero(8081),
 }).superRefine((e, ctx) => {
   // Cross-field checks run only once every field parsed; the messages name variables, never values (SEC-3).
@@ -295,6 +298,7 @@ export function parseApiEnv(env: NodeJS.ProcessEnv): ApiEnv {
     oidcIssuer: e.OIDC_ISSUER,
     oidcJwksUrl: new URL(e.OIDC_JWKS_URL),
     publicUrl: new URL(e.MANDATE_PUBLIC_URL),
+    ...(e.MANDATE_DOCUMENTATION_URL === undefined ? {} : { documentationUrl: new URL(e.MANDATE_DOCUMENTATION_URL) }),
     webClientId: e.OIDC_WEB_CLIENT_ID,
     webClientSecret: e.OIDC_WEB_CLIENT_SECRET,
     oidcAuthorizationUrl: new URL(e.OIDC_AUTHORIZATION_URL ?? `${issuerBase}/protocol/openid-connect/auth`),

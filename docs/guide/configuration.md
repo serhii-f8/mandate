@@ -756,6 +756,7 @@ becomes `OIDC_WEB_CLIENT_SECRET`).
 | `OIDC_ISSUER` | required | Expected `iss` of access tokens |
 | `OIDC_JWKS_URL` | required | Where the api fetches signing keys; may be an internal URL |
 | `MANDATE_PUBLIC_URL` | required | Origin without path, query or fragment; base of page and callback URLs |
+| `MANDATE_DOCUMENTATION_URL` | none | http(s) URL of the documentation for the users of this installation; blank means unset. Anyone can read it without a token: `websiteUrl` of the server card (`GET /mcp/server-card`) and `resource_documentation` of the protected-resource metadata |
 | `OIDC_WEB_CLIENT_ID` | `mandate-web` | Client of the trusted-page login |
 | `OIDC_WEB_CLIENT_SECRET` | required | Secret of that client |
 | `OIDC_AUTHORIZATION_URL` | `<issuer>/protocol/openid-connect/auth` | Browser-facing |
