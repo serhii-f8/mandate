@@ -7,14 +7,18 @@
 //   state   {"scope":"<the scope Mandate takes>","id":"<id>","title":"<title>","open":true|false,"openItems":n,"closedItems":n}
 //           scope is owner/repo (Gitea) or the project's identifier (OpenProject; answered as its ID)
 //   reopen  opens the milestone or version again; then as state
+//   open-issue    (gitea) opens the milestone's closed issue with the lowest number, as somebody
+//                 who finds the work unfinished; then as state
+//   close-issues  (gitea) closes every open issue of the milestone; then as state
 // On a failure it prints {"error":"…"} and exits 0, so the caller's comparison fails with the reason.
 // The token comes from the environment only (argv shows in `ps`) and is never printed.
 import { request } from 'node:http';
 
 const [tracker, baseArg, command, scope, title] = process.argv.slice(2);
 const token = process.env.TRACKER_TOKEN;
-if (!['gitea', 'openproject'].includes(tracker) || !['state', 'reopen'].includes(command) || scope === undefined || title === undefined || !token) {
-  console.error('usage: TRACKER_TOKEN=<token> milestones.mjs <gitea|openproject> <base-url> <state|reopen> <scope> <title>');
+const COMMANDS = { gitea: ['state', 'reopen', 'open-issue', 'close-issues'], openproject: ['state', 'reopen'] };
+if (!Object.hasOwn(COMMANDS, tracker ?? '') || !COMMANDS[tracker].includes(command) || scope === undefined || title === undefined || !token) {
+  console.error('usage: TRACKER_TOKEN=<token> milestones.mjs <gitea|openproject> <base-url> <state|reopen|open-issue|close-issues> <scope> <title>');
   process.exit(2);
 }
 const base = baseArg.replace(/\/+$/, '');
@@ -49,21 +53,35 @@ function call(method, path, body) {
   });
 }
 
-async function gitea(reopen) {
+async function gitea(command) {
   const repo = `/api/v1/repos/${scope}`;
-  const found = (await call('GET', `${repo}/milestones?state=all&name=${encodeURIComponent(title)}&limit=50`)).filter((m) => m.title === title);
-  if (found.length !== 1) throw new Error(`${found.length} milestones have the title`);
-  let milestone = found[0];
-  if (reopen && milestone.state !== 'open') milestone = await call('PATCH', `${repo}/milestones/${milestone.id}`, { state: 'open' });
+  const read = async () => {
+    const found = (await call('GET', `${repo}/milestones?state=all&name=${encodeURIComponent(title)}&limit=50`)).filter((m) => m.title === title);
+    if (found.length !== 1) throw new Error(`${found.length} milestones have the title`);
+    return found[0];
+  };
+  let milestone = await read();
+  if (command === 'open-issue' || command === 'close-issues') {
+    const from = command === 'open-issue' ? 'closed' : 'open';
+    const issues = (await call('GET', `${repo}/issues?type=issues&state=${from}&milestones=${encodeURIComponent(title)}&limit=50`))
+      .filter((issue) => issue.milestone?.id === milestone.id && issue.state === from)
+      .sort((a, b) => a.number - b.number);
+    if (command === 'open-issue' && issues.length === 0) throw new Error('the milestone has no closed issue');
+    for (const issue of command === 'open-issue' ? issues.slice(0, 1) : issues) {
+      await call('PATCH', `${repo}/issues/${issue.number}`, { state: from === 'closed' ? 'open' : 'closed' });
+    }
+    milestone = await read(); // the milestone counts its issues
+  }
+  if (command === 'reopen' && milestone.state !== 'open') milestone = await call('PATCH', `${repo}/milestones/${milestone.id}`, { state: 'open' });
   return { scope, id: String(milestone.id), title: milestone.title, open: milestone.state === 'open', openItems: milestone.open_issues, closedItems: milestone.closed_issues };
 }
 
-async function openproject(reopen) {
+async function openproject(command) {
   const project = await call('GET', `/api/v3/projects/${encodeURIComponent(scope)}`);
   const found = ((await call('GET', `/api/v3/projects/${project.id}/versions`))._embedded?.elements ?? []).filter((v) => v.name === title);
   if (found.length !== 1) throw new Error(`${found.length} versions have the title`);
   let version = found[0];
-  if (reopen && version.status !== 'open') version = await call('PATCH', `/api/v3/versions/${version.id}`, { status: 'open' });
+  if (command === 'reopen' && version.status !== 'open') version = await call('PATCH', `/api/v3/versions/${version.id}`, { status: 'open' });
   const total = async (operator) => {
     const filters = encodeURIComponent(JSON.stringify([{ version: { operator: '=', values: [String(version.id)] } }, { status: { operator, values: [] } }]));
     return (await call('GET', `/api/v3/projects/${project.id}/work_packages?filters=${filters}&pageSize=1`)).total;
@@ -73,7 +91,7 @@ async function openproject(reopen) {
 }
 
 try {
-  console.log(JSON.stringify(await (tracker === 'gitea' ? gitea : openproject)(command === 'reopen')));
+  console.log(JSON.stringify(await (tracker === 'gitea' ? gitea : openproject)(command)));
 } catch (e) {
   console.log(JSON.stringify({ error: String(e instanceof Error ? e.message : e) }));
 }

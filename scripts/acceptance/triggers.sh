@@ -19,6 +19,9 @@
 #   runs-listed         alice finds both triggered runs with `list_process_runs` and on the list of the
 #                       pages, narrowed by status; bob finds none and has no such tool (UI-11, PRC-13);
 #   firing-skipped      a firing while the run still runs starts no second run and is audited (TRG-3);
+#   skipped-told-once   after a second firing was skipped behind the same run, the webhook of the
+#                       account's role has been told once that the scheduled start did not happen, with
+#                       the reason and nothing of the input (TRG-2, NTF-1);
 #   run-completed       dave approves; the change-set executes, the run completes, Gitea has the labels;
 #   next-firing-guarded the next firing starts a new run, which its guard stops (TRG-3, PRC-7);
 #   trigger-removed     the trigger is taken out of the configuration and applied: the worker deletes
@@ -242,6 +245,7 @@ roles:
       - { operation: issues.set_labels, id: website-labels, scope: { scope: [acme/website] } }
     approval: { required: always, steps: [{ role: content_lead }], allow_widget: false }
     processes: [triage.nightly, triage.unattended]
+    notify: { results: [ops-hook] }
   # No approval is asked of this account, and its role's channel hears how its runs end.
   - id: unattended_bot
     grants:
@@ -444,6 +448,31 @@ if [[ "$skipped" =~ ^[1-9][0-9]*$ && "$runs_now" == 1 ]]; then
   pass firing-skipped "$skipped firing(s) audited as trigger.skipped (previous_run_running) while run $run waits; still one run of the trigger"
 else
   fail firing-skipped "trigger.skipped rows: '$skipped'; runs of the trigger: $runs_now"; diagnose
+fi
+
+# ---- skipped-told-once (TRG-2, NTF-1) --------------------------------------------------------------
+# One notice per trigger, reason, UTC day and channel: a run of this script over midnight UTC is told
+# once per day, so the days are counted, and there must be more skipped firings than days.
+SKIPS="from audit_event where action = 'trigger.skipped' and subject = '$TRIGGER' and details->>'reason' = 'previous_run_running'"
+NOTICE="($TRIGGER) did not happen: its previous run is still running (previous_run_running)"
+poll_sql "select count(*) > count(distinct (ts at time zone 'UTC')::date) $SKIPS" 200 '^t$' || true
+deadline=$((SECONDS + 90))
+until [[ "$(hook_count "$NOTICE")" != 0 ]] || ((SECONDS >= deadline)); do sleep 3; done
+# The dispatcher looks every five seconds: four more looks must add nothing.
+sleep 20
+skips="$(psql_q "select count(*) || '|' || count(distinct (ts at time zone 'UTC')::date) || '|' || string_agg(distinct details->>'notified', ',') $SKIPS" 2>/dev/null || true)"
+IFS='|' read -r skip_rows skip_days skip_notified <<<"$skips"
+told="$(hook_count "$NOTICE")"
+message="$(node -e 'const m=JSON.parse(process.argv[1]).find((b)=>b.includes(process.argv[2]));console.log(m===undefined?"":(JSON.parse(m).text??""))' "$(hook_messages)" "$NOTICE" 2>/dev/null || true)"
+leaked="$(hook_count "$MARKER")"
+notices="$(psql_q "select count(*) || '|' || string_agg(distinct state, ',') from trigger_notification where trigger_id = '$TRIGGER' and reason = 'previous_run_running'" 2>/dev/null || true)"
+sent="$(psql_q "select count(*) from audit_event where action = 'notification.sent' and subject = '$TRIGGER' and details->>'kind' = 'trigger_not_started' and details->>'reason' = 'previous_run_running'" 2>/dev/null || true)"
+still="$(psql_q "select status from process_run where id = '$run'" 2>/dev/null || true)"
+if [[ "$skip_rows" =~ ^[0-9]+$ && "$skip_days" =~ ^[12]$ ]] && ((skip_rows > skip_days)) &&
+  [[ "$skip_notified" == 1 && "$told" == "$skip_days" && "$notices" == "$skip_days|sent" && "$sent" == "$skip_days" && "$message" == *"$API/app/processes" && "$message" != *acme/website* && "$leaked" == 0 && "$still" == running ]]; then
+  pass skipped-told-once "$skip_rows firings skipped behind run $run on $skip_days UTC day(s); the webhook was told $told time(s): \"$message\"; trigger_notification $notices; notification.sent $sent; the message holds nothing of the input"
+else
+  fail skipped-told-once "skipped rows|days|notified: '$skips'; messages: $told; message: '${message:0:300}'; trigger_notification: '$notices'; notification.sent: '$sent'; messages holding the marker: $leaked; run: '$still'"; diagnose
 fi
 
 # ---- run-completed (PRC-6, PRC-7) ------------------------------------------------------------------

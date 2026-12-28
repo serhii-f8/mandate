@@ -15,6 +15,11 @@
 #                     by a wrong name does not pass (PRC-2, ADR 0090);
 #   close-refused     `release.close` on the release with open work stops with the package's code
 #                     `open_issues`; no change-set exists and both trackers are unchanged (PRC-2);
+#   guard-at-execution  on the release without open work, dave approves the close of the milestone
+#                     while the worker is paused; an issue of the milestone is opened in Gitea; the
+#                     worker goes on: the change-set ends failed (`requirement_failed`) without a
+#                     write, Gitea's own API shows the milestone still open, and the run is stopped
+#                     with the package's code `open_issues` (PRC-15);
 #   close-first       on the release without open work the run stops at a change-set for exactly
 #                     the milestone; dave approves it; Gitea's own API shows the milestone closed
 #                     while OpenProject's version is still open (PRC-6, PRC-7);
@@ -29,7 +34,8 @@
 #                     `open_issues` and the webhook of the account's role was told once, with the
 #                     step and without the code (EXT-7, TRG-1, NTF-1);
 #   runs-listed       alice's page list of runs holds the completed close (UI-11);
-#   restored          both milestones and both versions are open in the trackers again.
+#   restored          both milestones and both versions are open in the trackers again, and the
+#                     release without open work has none.
 # Tests the committed HEAD (a fresh clone sees only commits). Both sandboxes are brought up and
 # seeded idempotently; what the script closes it opens again, also when it stops half-way.
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
@@ -84,13 +90,15 @@ compose() {
 code_milestone() { TRACKER_TOKEN="$GSEED" node "$REPO/tooling/acceptance/milestones.mjs" gitea "$GITEA" "$1" "$CODE_SCOPE" "$2"; }
 plan_version() { TRACKER_TOKEN="$OTOKEN" node "$REPO/tooling/acceptance/milestones.mjs" openproject "$OPENPROJECT" "$1" "$PLAN_PROJECT" "$2"; }
 reopen_all() {
-  [[ -n "$GSEED" ]] && code_milestone reopen "$DONE_MILESTONE"
+  [[ -n "$GSEED" ]] && code_milestone reopen "$DONE_MILESTONE" && code_milestone close-issues "$DONE_MILESTONE"
   [[ -n "$OTOKEN" ]] && plan_version reopen "$DONE_VERSION"
 }
 
 cleanup() {
   # A run that stopped half-way must leave the sandboxes as the other scripts expect them. Best effort.
   reopen_all >/dev/null 2>&1 || true
+  # guard-at-execution pauses the worker; a run that ended in between must not leave it so.
+  (cd "$WORK/mandate" 2>/dev/null && compose unpause worker >/dev/null 2>&1) || true
   # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
   if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color >"$MANDATE_ACCEPT_LOG_DIR/release.log" 2>&1) || true; fi
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
@@ -212,7 +220,7 @@ sandbox_up() {
 }
 BUSY_CODE="" BUSY_PLAN="" DONE_CODE="" DONE_PLAN=""
 # Not in a subshell: the function sets the tokens.
-if sandbox_up >"$WORK/sandbox.log" 2>&1 && [[ "$GTOKEN" =~ ^[0-9a-f]{40}$ && "$OTOKEN" =~ ^[0-9A-Za-z_-]{32,128}$ ]]; then
+if sandbox_up >"$WORK/sandbox.log" 2>&1 && reopen_all >>"$WORK/sandbox.log" 2>&1 && [[ "$GTOKEN" =~ ^[0-9a-f]{40}$ && "$OTOKEN" =~ ^[0-9A-Za-z_-]{32,128}$ ]]; then
   BUSY_CODE="$(code_milestone state "$BUSY_MILESTONE")" DONE_CODE="$(code_milestone state "$DONE_MILESTONE")"
   BUSY_PLAN="$(plan_version state "$BUSY_VERSION")" DONE_PLAN="$(plan_version state "$DONE_VERSION")"
 fi
@@ -407,6 +415,39 @@ else
   fail close-refused "start: ${started:0:300}; run: ${RUN:0:700}; change-sets: $(changesets_of "${refused:-00000000-0000-0000-0000-000000000000}"); trackers open: $(all_open)"; diagnose
 fi
 
+# ---- guard-at-execution (PRC-15) -------------------------------------------------------------------
+# An approval on the page starts the execution at once, so the worker is paused around it: what
+# happens then happens after the approval and before the first write.
+started="$(user_mcp alice release.close "$DONE_INPUT")"
+late="$(json "$started" '.structuredContent.run_id')"
+latecs=""
+POLL_STATUS=""
+if [[ -n "$late" ]] && poll_run "$late" "r.steps.some((s)=>s.id==='close_code'&&s.changeset_id)||r.status!=='running'" 180; then
+  latecs="$(step_of "$RUN" close_code | cut -d'|' -f3)"
+  [[ -n "$latecs" ]] && { poll_cs "$latecs" '^(pending_approval|failed|cancelled|expired)$' 180 || true; }
+fi
+late_before="$POLL_STATUS"
+late_approved="" late_started="" late_opened=""
+if [[ "$late_before" == pending_approval ]] && compose pause worker >/dev/null 2>&1; then
+  late_approved="$(approve "$latecs")"
+  late_started="$(psql_q "select status from change_set where id = '$latecs'" 2>/dev/null || true)"
+  late_opened="$(code_milestone open-issue "$DONE_MILESTONE")"
+  compose unpause worker >/dev/null 2>&1 || true
+  poll_cs "$latecs" "$TERMINAL" 300 || true
+  poll_run "$late" "r.status !== 'running'" 120 || true
+fi
+late_row="$(psql_q "select status || '|' || coalesce(error_code,'') || '|' || (stats->>'written') from change_set where id = '${latecs:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
+late_code="$(code_milestone state "$DONE_MILESTONE")"
+late_restored="$(code_milestone close-issues "$DONE_MILESTONE")"
+if [[ "$late_before" == pending_approval && "$late_approved" == 200\ * && "$late_started" == executing && "$(json "$late_opened" '.openItems')" == 1 &&
+  "$late_row" == "failed|requirement_failed|0" && "$(json "$late_code" '.open')" == true &&
+  "$(json "$RUN" '.structuredContent.run_id')" == "$late" && "$(json "$RUN" '.structuredContent.status')" == stopped && "$(json "$RUN" '.structuredContent.stop_code')" == requirement_failed &&
+  "$(step_of "$RUN" close_code)" == "stopped|open_issues|$latecs" && "$(changesets_of "$late")" == 1 && "$(json "$late_restored" '.openItems')" == 0 ]]; then
+  pass guard-at-execution "alice: release.close → run $late; dave approved change-set $latecs ($late_approved) and it was $late_started when an issue of milestone $DONE_MILESTONE was opened; change-set $late_row (status|code|written); Gitea's own API: $late_code; run stopped, requirement_failed, step close_code: open_issues"
+else
+  fail guard-at-execution "start: ${started:0:300}; run: ${RUN:0:700}; change-set '$latecs' was '$late_before', approve '$late_approved', then '$late_started', now '$late_row'; issue opened: $late_opened; Gitea $late_code; restored: $late_restored"; diagnose
+fi
+
 # ---- close-first (PRC-6, PRC-7) --------------------------------------------------------------------
 started="$(user_mcp alice release.close "$DONE_INPUT")"
 run="$(json "$started" '.structuredContent.run_id')"
@@ -503,10 +544,10 @@ else
 fi
 
 # ---- restored --------------------------------------------------------------------------------------
-if [[ "$(all_open)" == yes ]]; then
-  pass restored "both milestones and both versions are open in the trackers again"
+if [[ "$(all_open)" == yes && "$(json "$(code_milestone state "$DONE_MILESTONE")" '.openItems')" == 0 ]]; then
+  pass restored "both milestones and both versions are open in the trackers again; milestone $DONE_MILESTONE has no open issue"
 else
-  fail restored "$(all_open)"
+  fail restored "$(all_open); $(code_milestone state "$DONE_MILESTONE")"
 fi
 
 result
