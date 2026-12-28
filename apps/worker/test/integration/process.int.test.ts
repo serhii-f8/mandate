@@ -349,6 +349,125 @@ describe('PRC-15 the guards of a step are asked again before its first write', (
   });
 });
 
+describe('PRC-15 an attempt of beginExecution that fails', () => {
+  const CLOSED_COUNT = [{ equals: [{ from: 'closed', count: true }, { value: 0 }] }] satisfies ProcessStep['require'][number]['require'];
+  /** `rename` only while no `closed` issue is found; the starter starts it by hand. */
+  const GUARDED: ProcessStep = { ...RENAME, require: [{ code: 'issues_still_open', require: CLOSED_COUNT }] };
+  const LIMITED_ROLE = 'limited_releaser';
+  /** A counter that refuses the next call when `limit()` was called. */
+  function limitable() {
+    let refuse = false;
+    let refused = 0;
+    return {
+      limit: () => (refuse = true),
+      refused: () => refused,
+      counter: {
+        hit: () => {
+          if (!refuse) return Promise.resolve(1);
+          refuse = false;
+          refused += 1;
+          return Promise.resolve(2);
+        },
+      },
+    };
+  }
+  /** `seconds` into the current minute. */
+  const intoMinute = (seconds: number) => (): Date => new Date(Math.floor(Date.now() / 60_000) * 60_000 + seconds * 1000);
+
+  async function startLimited(worker: TestWorker, limited: ReturnType<typeof limitable>) {
+    const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED, GUARDED], [LIMITED_RELEASE_GROUP]);
+    const prepared = await stepChangeSet(infra, runId, 2, 'prepared');
+    limited.limit();
+    expect((await worker.executor.start(starterStart(prepared, [LIMITED_RELEASE_GROUP], LIMITED_ROLE))).ok).toBe(true);
+    return { runId, handle, id: prepared.id };
+  }
+
+  it('PRC-15 POL-4 a rate limited guard read is tried again in the next window, past the longest interval of the retry policy, and the change-set executes', async () => {
+    const limited = limitable();
+    const writer = new ScriptedWriter();
+    const begins: number[] = [];
+    // Three seconds before the window ends, so the delay (with its second of margin) is 4 s; the test server's shortest wait between attempts is 1 s.
+    await withWorker({ writer, rateCounter: limited.counter, now: intoMinute(57), spy: (a) => (a === 'beginExecution' ? begins.push(Date.now()) : undefined) }, async (worker) => {
+      const { handle, id } = await startLimited(worker, limited);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      expect(limited.refused()).toBe(1);
+      expect(begins).toHaveLength(2);
+      expect((begins[1] ?? 0) - (begins[0] ?? 0)).toBeGreaterThanOrEqual(3_900);
+      expect(await infra.repository.get(id)).toMatchObject({ status: 'completed', stats: { written: 3 } });
+    });
+  });
+
+  it('PRC-15 POL-4 the server holds that retry for the rest of the minute', async () => {
+    const limited = limitable();
+    await withWorker({ rateCounter: limited.counter, now: intoMinute(5) }, async (worker) => {
+      const { runId, id } = await startLimited(worker, limited);
+      const handle = infra.client.workflow.getHandle(id);
+      const pending = async () => (await handle.describe()).raw.pendingActivities?.find((a) => a.activityType?.name === 'beginExecution' && a.lastFailure != null);
+      await waitFor('the refused attempt', async () => (await pending()) !== undefined);
+      const activity = await pending();
+      expect(Number(activity?.currentRetryInterval?.seconds)).toBe(56);
+      expect(activity?.attempt).toBe(2);
+      await handle.terminate('test over');
+      await infra.client.workflow.getHandle(runId).terminate('test over');
+    });
+  });
+
+  it('PRC-15 five guard reads that fail end the change-set executor_error without a write; the run learns it at its look', async () => {
+    const base = processReader(3);
+    let failing = false;
+    let failed = 0;
+    const reader: UpstreamReader = {
+      read: (operationId, args) => {
+        if (!failing || operationId !== 'issues.search' || args.state !== 'closed') return base.read(operationId, args);
+        failed += 1;
+        return Promise.resolve({ ok: false, code: 'timeout' });
+      },
+    };
+    const writer = new ScriptedWriter();
+    // Every signal to the run is lost, so only its own look can tell it.
+    await withWorker({ reader, writer, signalRun: () => Promise.resolve(), processTuning: { lookMs: 500 } }, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED, GUARDED]);
+      const prepared = await stepChangeSet(infra, runId, 2, 'prepared');
+      failing = true;
+      expect((await worker.executor.start(starterStart(prepared))).ok).toBe(true);
+      await expect(handle.result()).resolves.toMatchObject({ status: 'stopped', stopCode: 'step_not_completed' });
+      expect(failed).toBe(5);
+      expect(writer.calls).toBe(0);
+      expect(await infra.repository.get(prepared.id)).toMatchObject({ status: 'failed', errorCode: 'executor_error', stats: { written: 0 } });
+    });
+  });
+
+  it('PRC-15 NFR-2 an attempt lost after the guard stopped the run answers the same on the retry: one process.ended row, one notification', async () => {
+    const base = processReader(3);
+    let closed: Record<string, unknown>[] = [];
+    const reader: UpstreamReader = {
+      read: (operationId, args) =>
+        operationId === 'issues.search' && args.state === 'closed' ? Promise.resolve({ ok: true, items: Number(args.page) === 1 ? closed : [], truncated: false }) : base.read(operationId, args),
+    };
+    const writer = new ScriptedWriter();
+    const current: LoadedConfiguration = { ...configuration, notify: new Map([['releaser', { approvalRequests: [], results: ['ops'] }]]) };
+    let answers = 0;
+    const afterBeginExecution = (): void => {
+      answers += 1;
+      if (answers === 1) throw new Error('answer lost');
+    };
+    await withWorker({ configuration: current, reader, writer, afterBeginExecution }, async (worker) => {
+      const { runId, handle } = await startRun(worker, current, [FOUND, CLOSED, GUARDED]);
+      const prepared = await stepChangeSet(infra, runId, 2, 'prepared');
+      closed = [{ id: 'late' }];
+      expect((await worker.executor.start(starterStart(prepared))).ok).toBe(true);
+      await expect(handle.result()).resolves.toEqual({ status: 'stopped', stopCode: 'requirement_failed' });
+      expect(await stepChangeSet(infra, runId, 2, 'failed')).toMatchObject({ errorCode: 'requirement_failed', stats: { written: 0 } });
+      expect(answers).toBe(2);
+      expect(writer.calls).toBe(0);
+      const ended = await infra.database.pool.query("SELECT 1 FROM audit_event WHERE action = 'process.ended' AND details->>'run_id' = $1", [runId]);
+      expect(ended.rows).toHaveLength(1);
+      const told = await infra.database.pool.query<{ kind: string; target: string }>('SELECT kind, target FROM notification_outbox WHERE process_run_id = $1', [runId]);
+      expect(told.rows).toEqual([{ kind: 'run_stopped', target: 'ops' }]);
+    });
+  });
+});
+
 describe('EXE-1 change-sets outside a run', () => {
   it('EXE-1 EXE-10 a change-set outside a run executes as before: no notification, no patch marker', async () => {
     await withWorker({ configuration: infra.configuration }, async (worker) => {

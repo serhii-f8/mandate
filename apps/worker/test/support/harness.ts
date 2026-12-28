@@ -162,6 +162,8 @@ export interface TestWorkerOptions {
   readonly identity?: string;
   /** Called with the activity name before every activity invocation; the activity waits for a returned promise. */
   readonly spy?: (activity: string) => unknown;
+  /** Called after a `beginExecution` that answered, before its answer is reported: a throw loses the answer of that attempt. */
+  readonly afterBeginExecution?: () => void;
   /** Worker plugins, e.g. the tracing plugin (NFR-11). */
   readonly plugins?: readonly WorkerPlugin[];
   /** Replaces the executor `advancePlan` starts with (default: the returned `executor`), e.g. one that always fails. */
@@ -298,6 +300,15 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
   // TRG-3: a trigger firing, wired as the runtime wires it.
   const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now, notices: new PostgresTriggerNotificationOutbox(infra.database.db) });
   const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process, ...trigger };
+  const { afterBeginExecution } = opts;
+  const begin = registered.beginExecution.bind(registered);
+  if (afterBeginExecution !== undefined) {
+    registered.beginExecution = async (id, options) => {
+      const answer = await begin(id, options);
+      afterBeginExecution();
+      return answer;
+    };
+  }
   const worker = await createWorker({
     connection: opts.connection ?? infra.env.nativeConnection,
     namespace: 'default',

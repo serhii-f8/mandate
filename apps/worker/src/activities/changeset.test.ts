@@ -14,7 +14,9 @@ import {
 } from '@mandate/core';
 import { DEFAULT_TUNING } from '@mandate/temporal';
 import { DefaultLogger } from '@temporalio/worker';
+import { ApplicationFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { RunGuardReadError } from '@mandate/upstream';
 import { createActivities } from './changeset.js';
 
 const NOW = new Date('2026-11-22T10:00:00.000Z');
@@ -151,5 +153,46 @@ describe('EXE-8 POL-6 beginRollback refuses a change-set whose action no longer 
   it('EXE-8 an update whose inverse operation now creates is refused', async () => {
     const update = configurationOf(op('catalog.update', 'update', inverse('catalog.revert')), op('catalog.revert', 'create'));
     expect(await beginRollback(await rollingBack({ hashVersion: 2, action: 'update' }), update, A_WRITER)).toEqual(REFUSED);
+  });
+});
+
+describe('PRC-15 POL-4 beginExecution and a guard read that failed', () => {
+  /** What beginExecution throws at `now` when the execution guard throws `error`. */
+  async function thrown(error: Error, now: Date): Promise<unknown> {
+    const changeset = await rollingBack({ hashVersion: 1 });
+    const activities = createActivities({
+      repository: { get: () => Promise.resolve(changeset) } as Partial<ChangeSetRepository> as ChangeSetRepository, // the guard throws before anything else is read
+      configuration: () => UPDATE_CONFIGURATION,
+      writerFor: () => {
+        throw new Error('not used');
+      },
+      rollbackWriterFor: () => undefined,
+      readerFor: () => {
+        throw new Error('not used');
+      },
+      guardFor: () => ({ check: () => Promise.reject(error) }),
+      executor: { start: () => Promise.reject(new Error('not used')) },
+      tuning: DEFAULT_TUNING,
+      newId: () => 'id',
+      now: () => now,
+    });
+    const env = new MockActivityEnvironment({}, { logger: new DefaultLogger('ERROR') });
+    return env.run(() => activities.beginExecution('cs-1', { verified: false })).then(() => undefined, (e: unknown) => e);
+  }
+
+  it.each([
+    ['2026-12-28T10:00:00.000Z', 61_000],
+    ['2026-12-28T10:00:15.500Z', 45_500],
+    ['2026-12-28T10:00:59.999Z', 1_001],
+  ])('POL-4 a rate limited read at %s is retried after %i ms, in the next window', async (at, delay) => {
+    const failure = await thrown(new RunGuardReadError('rate_limited'), new Date(at));
+    expect(failure).toBeInstanceOf(ApplicationFailure);
+    expect(failure).toMatchObject({ message: 'guard_rate_limited', nonRetryable: false, nextRetryDelay: delay });
+  });
+
+  it('PRC-15 every other failure is thrown as it is, for the delay of the retry policy', async () => {
+    for (const error of [new RunGuardReadError('timeout'), new RunGuardReadError('rate_limit_unavailable'), new Error('rate_limited')]) {
+      expect(await thrown(error, NOW)).toBe(error);
+    }
   });
 });

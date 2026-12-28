@@ -51,6 +51,7 @@ import {
   type ChangesetActivities,
   type RollbackBatchResult,
 } from '@mandate/temporal';
+import { minuteWindow, RunGuardReadError } from '@mandate/upstream';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { markActivitySpan, rollbackCorrelation } from '../telemetry/span-attributes.js';
@@ -83,6 +84,21 @@ const FALLBACK_VERIFY_EVERY_MS = 30_000;
 
 const notFound = (): ApplicationFailure => ApplicationFailure.nonRetryable('changeset_not_found');
 const superseded = (): ApplicationFailure => ApplicationFailure.nonRetryable('batch_superseded');
+
+const RATE_WINDOW_MS = 60_000;
+/** Added to the rest of the window, so the retry does not land on its edge. */
+const RATE_RETRY_MARGIN_MS = 1000;
+
+/**
+ * PRC-15, POL-4: a guard read refused by `calls_per_minute` can only succeed in the next minute window, which the
+ * retry policy's own intervals (at most 30 s) would spend several attempts to reach. The delay travels with the
+ * failure to the server, so no workflow command changes. It counts as an attempt like any other failure.
+ */
+function guardFailure(error: unknown, now: Date): unknown {
+  if (!(error instanceof RunGuardReadError) || error.code !== 'rate_limited') return error;
+  const nextRetryDelay = minuteWindow(now).getTime() + RATE_WINDOW_MS - now.getTime() + RATE_RETRY_MARGIN_MS;
+  return ApplicationFailure.create({ message: 'guard_rate_limited', nonRetryable: false, nextRetryDelay });
+}
 
 /** Every read is a sign of life: a stuck read is noticed by the activity's heartbeat timeout. */
 function heartbeating(reader: UpstreamReader): UpstreamReader {
@@ -263,7 +279,12 @@ export function createActivities(deps: ActivityDeps): ChangesetActivities {
       const changeset = await load(changesetId);
       markActivitySpan(changeset, 'execute');
       if (!options.verified) {
-        const checked = await deps.guardFor(configuration).check(changeset);
+        const checked = await deps
+          .guardFor(configuration)
+          .check(changeset)
+          .catch((error: unknown) => {
+            throw guardFailure(error, deps.now());
+          });
         if (!checked.ok) return { ok: false, outcome: checked.outcome, ...(changeset.processRun === undefined ? {} : { inRun: true }) };
       }
       const settings = settingsFor(configuration, changeset.operation);
