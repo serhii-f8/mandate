@@ -52,7 +52,7 @@ export interface SubmitRequest {
   readonly statuses?: readonly ('prepared' | 'approved')[];
 }
 
-type PlainReason = 'not_found' | 'hash_mismatch' | 'expired' | 'approval_unroutable' | 'executor_unavailable' | 'audit_unavailable';
+type PlainReason = 'not_found' | 'hash_mismatch' | 'expired' | 'approval_unroutable' | 'executor_unavailable' | 'audit_unavailable' | 'process_ended';
 
 export type SubmitRefusal =
   | { readonly kind: 'refused'; readonly reason: PlainReason }
@@ -158,6 +158,8 @@ export class SubmitService {
         // Someone else moved it first: name the status it has now.
         return { kind: 'refused', reason: 'not_prepared', status: (await deps.repository.get(id))?.status ?? record.status };
       }
+      // PRC-7: not a race. Nothing before the transaction looks at the run, and a step of an ended run is never executed.
+      if (outcome.reason === 'process_ended') return refused('process_ended');
       return { kind: 'refused', reason: outcome.reason, raced: true };
     }
     return { kind: 'pending_approval', changeset: record, plan };

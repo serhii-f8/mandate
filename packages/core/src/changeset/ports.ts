@@ -191,7 +191,9 @@ export interface ChangeSetRepository {
   /**
    * One transaction (APR-1): `prepared` to `pending_approval` with round + 1, the submission, the plan
    * and `awaitingRole = plan.steps[0]`, the two audit events and the outbox rows. Refuses `not_found`,
-   * `expired` (CAS to `expired`, judged at `submission.at`), `hash_mismatch` and `not_prepared`.
+   * `expired` (CAS to `expired`, judged at `submission.at`), `hash_mismatch` and `not_prepared`; then
+   * `process_ended` for a step of a process run that ended or was asked to cancel, read under the run's lock:
+   * it can never start, so nobody is asked to approve it (PRC-7).
    */
   submitForApproval(req: {
     changesetId: string;
@@ -201,7 +203,7 @@ export interface ChangeSetRepository {
     audit: { transition: AuditEventInput; requested: AuditEventInput };
     notifications: readonly NewNotification[];
   }): Promise<
-    { ok: true; changeset: ChangeSetRecord } | { ok: false; reason: 'not_found' | 'hash_mismatch' | 'not_prepared' | 'expired' }
+    { ok: true; changeset: ChangeSetRecord } | { ok: false; reason: 'not_found' | 'hash_mismatch' | 'not_prepared' | 'expired' | 'process_ended' }
   >;
   /** Approval rows ordered by round, then step; all rounds unless `round` is given. */
   approvals(changesetId: string, round?: number): Promise<readonly ApprovalRecord[]>;

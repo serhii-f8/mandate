@@ -85,7 +85,9 @@ export function PreviewView({ data, actions, onData }: ViewProps<ChangeSetViewMo
   const exportItems = actions.export?.bind(actions);
   const openPage = actions.openPage?.bind(actions);
   const opaque = data.kind === 'opaque';
-  const canEdit = exclude !== undefined && data.permissions.canExclude && !opaque;
+  // PRC-7: the server refuses both for a step whose run has ended; RunSection says why (the widget's answer has no permissions).
+  const ended = data.run?.ended === true;
+  const canEdit = exclude !== undefined && data.permissions.canExclude && !opaque && !ended;
   const { hash } = data;
 
   const start = (): void => {
@@ -199,7 +201,7 @@ export function PreviewView({ data, actions, onData }: ViewProps<ChangeSetViewMo
               </button>
             ))
           : null}
-        {submit && data.permissions.canSubmit && hash !== undefined ? (
+        {submit && data.permissions.canSubmit && !ended && hash !== undefined ? (
           <button
             type="button"
             className="primary"

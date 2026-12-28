@@ -271,8 +271,8 @@ export function changesetDetail(input: {
 }): ChangeSetDetail {
   const { viewer, now, ...rest } = input;
   const block = viewerBlock(input.changeset, input.approvals, viewer, now);
-  // PRC-7: the start of a step whose run has ended is refused, so it is not offered.
-  return changesetDetailWith({ ...rest, viewer: input.run?.ended === true ? { ...block, canStart: false } : block });
+  // PRC-7: a step whose run has ended is not started, submitted or derived, so none of them is offered.
+  return changesetDetailWith({ ...rest, viewer: input.run?.ended === true ? { ...block, canStart: false, canSubmit: false, canExclude: false } : block });
 }
 
 /** The change-set detail with a given viewer block, so pages and widgets build it alike (APR-5). */

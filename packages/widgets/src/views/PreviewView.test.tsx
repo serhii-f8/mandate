@@ -102,6 +102,18 @@ describe('PreviewView', () => {
     expect(screen.getByRole('status').textContent).toBe('New change-set aaaaaaaa; the previous one is cancelled.');
   });
 
+  it('PRC-7 UI-3 a step whose run has ended is offered neither for submission nor for exclusion, and the view says why', () => {
+    const run = { title: 'Close a release', step: 'close', position: 2, of: 2 };
+    setup(changeSetModel({ run }));
+    expect(button('Submit 3 changes')).toBeTruthy();
+    cleanup();
+    setup(changeSetModel({ run: { ...run, ended: true } }));
+    expect(screen.queryByRole('button', { name: /^Submit/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /selected/ })).toBeNull();
+    expect(screen.queryByLabelText('Select sku-1')).toBeNull();
+    expect(screen.getByText(/has ended, so it will not be executed/)).toBeTruthy();
+  });
+
   it('UI-3 a refused exclusion shows its message', async () => {
     const exclude = vi.fn<NonNullable<ChangeSetActions['exclude']>>().mockRejectedValue(new Error('network down'));
     setup(changeSetModel(), actionsWith({ exclude }));

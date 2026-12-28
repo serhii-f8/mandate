@@ -158,6 +158,9 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
       case 'approval_unroutable':
         call.report({ errorCode: 'approval_unroutable' });
         return refusedFor(id, `Change-set ${id} needs approval, but its role has no approval steps configured.`);
+      case 'process_ended':
+        call.report({ errorCode: 'process_ended' });
+        return refusedFor(id, PROCESS_ENDED_TEXT);
       case 'executor_unavailable':
         call.report({ errorCode: 'executor_unavailable' });
         return unavailable(id);

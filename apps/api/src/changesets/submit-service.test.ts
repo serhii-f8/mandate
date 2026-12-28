@@ -166,7 +166,7 @@ class RacingRepository extends InMemoryChangeSetRepository {
 class RefusingRepository extends InMemoryChangeSetRepository {
   constructor(
     audit: InMemoryAuditLog,
-    private readonly reason: 'hash_mismatch' | 'expired',
+    private readonly reason: 'hash_mismatch' | 'expired' | 'process_ended',
   ) {
     super(audit);
   }
@@ -178,7 +178,7 @@ class RefusingRepository extends InMemoryChangeSetRepository {
 
 type Stage = 'prepared' | 'pending_approval' | 'approved';
 
-async function setup(options: { stage?: Stage; racing?: boolean; refusing?: 'hash_mismatch' | 'expired'; opaque?: boolean; changes?: unknown } = {}) {
+async function setup(options: { stage?: Stage; racing?: boolean; refusing?: 'hash_mismatch' | 'expired' | 'process_ended'; opaque?: boolean; changes?: unknown } = {}) {
   const opaque = options.opaque === true;
   const audit = new InMemoryAuditLog();
   const repository =
@@ -405,5 +405,11 @@ describe('MCP-8 SubmitService', () => {
 
     const expired = await setup({ refusing: 'expired' });
     expect(await expired.submit(aliceAlways)).toEqual({ kind: 'refused', reason: 'expired', raced: true });
+  });
+
+  it('PRC-7 a step of a run that has ended is not sent for approval: refused process_ended', async () => {
+    const ended = await setup({ refusing: 'process_ended' });
+    expect(await ended.submit(aliceAlways)).toEqual({ kind: 'refused', reason: 'process_ended' });
+    expect(ended.executor.starts).toEqual([]);
   });
 });

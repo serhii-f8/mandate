@@ -665,6 +665,8 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
     if (!UUID.test(req.changesetId)) return { ok: false, reason: 'not_found' };
     return guarded('change-set submit', () =>
       this.db.transaction(async (tx): Promise<SubmitResult> => {
+        // PRC-7: the run row's lock first, as at a start; outside a run nothing more is locked.
+        const lockedRun = await lockRunOf(tx, req.changesetId);
         const [row] = await tx.select().from(changeSet).where(eq(changeSet.id, req.changesetId)).for('update');
         if (row === undefined) return { ok: false, reason: 'not_found' };
         const record = await recordOf(tx, row);
@@ -688,6 +690,11 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
         }
         if (record.hash === undefined || record.hash !== req.expectedHash) return { ok: false, reason: 'hash_mismatch' };
         if (record.status !== 'prepared') return { ok: false, reason: 'not_prepared' };
+        if (record.processRun !== undefined) {
+          // It became the run's step since the unlocked read: someone moved it meanwhile.
+          if (record.processRun.id !== lockedRun?.id) return { ok: false, reason: 'not_prepared' };
+          if (!runGoesOn(lockedRun)) return { ok: false, reason: 'process_ended' };
+        }
         const first = req.plan.steps[0];
         if (first === undefined) throw new Error('approval plan has no steps');
         const [updated] = await tx

@@ -433,6 +433,33 @@ describe('PRC-7 cancelling and looking at a run', () => {
     expect((await changeset(alice, prepared.id)).status).toBe('cancelled');
   });
 
+  it('PRC-7 SEC-11 a prepared step of a cancelled run is not submitted, over MCP or on the page: process_ended, no approver asked, and the page offers neither submit nor exclude', async () => {
+    const { view: started } = await start(alice, BY_HAND, 'acme');
+    const prepared = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    issuer.setLoginUser({ sub: 'alice-id', username: 'alice', groups: ['content'] });
+    const { cookie, csrfToken } = await pageLogin(api.url, 'alice', 'unused');
+    const path = `${api.url}/api/v1/changesets/${prepared.id}`;
+    const viewer = async (): Promise<unknown> => ((await (await fetch(path, { headers: { cookie } })).json()) as { viewer: unknown }).viewer;
+    expect(await viewer()).toMatchObject({ canSubmit: true, canExclude: true });
+    await call(alice, 'cancel_process_run', { run_id: started.run_id });
+    expect((await until(alice, started.run_id, (v) => v.status !== 'running')).status).toBe('cancelled');
+    expect(await viewer()).toMatchObject({ canSubmit: false, canExclude: false });
+
+    const submitted = await call(alice, 'submit_for_approval', { changeset_id: prepared.id, hash: prepared.hash });
+    expect(submitted.result.isError).toBe(true);
+    expect(submitted.result.content[0]?.text).toContain('has ended, so it will not be executed');
+    const [row] = await auditRows(databaseUrl, "correlation_id = $1 AND action = 'tool.call'", [submitted.correlationId]);
+    expect(row?.details).toMatchObject({ errorCode: 'process_ended' });
+    const sent = await fetch(`${path}/submit`, {
+      method: 'POST',
+      headers: { cookie, origin: new URL(api.url).origin, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ hash: prepared.hash }),
+    });
+    expect({ status: sent.status, body: await sent.json() }).toEqual({ status: 409, body: { error: 'process_ended' } });
+    expect((await changeset(alice, prepared.id)).status).toBe('prepared');
+    expect(await auditRows(databaseUrl, "changeset_id = $1 AND action = 'approval.requested'", [prepared.id])).toEqual([]);
+  });
+
   it('SEC-1 SEC-11 another starter, an unknown ID and a malformed one get the same not found, for looking and for cancelling', async () => {
     const { view: started } = await start(alice, BY_HAND, 'initech');
     const answers: ToolResult[] = [];

@@ -186,6 +186,7 @@ export class ChangeSetActionsController {
       case 'expired':
       case 'approval_unroutable':
       case 'executor_unavailable':
+      case 'process_ended':
       case 'policy_denied':
         return refuser(outcome.reason);
     }

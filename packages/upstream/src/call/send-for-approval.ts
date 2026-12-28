@@ -35,7 +35,7 @@ export interface SendForApprovalInput {
   readonly plan: ApprovalPlan;
 }
 
-export type SendForApprovalOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: 'not_found' | 'hash_mismatch' | 'not_prepared' | 'expired' };
+export type SendForApprovalOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: 'not_found' | 'hash_mismatch' | 'not_prepared' | 'expired' | 'process_ended' };
 
 export async function sendForApproval(deps: SendForApprovalDeps, input: SendForApprovalInput): Promise<SendForApprovalOutcome> {
   const { caller, correlationId, record, plan } = input;

@@ -2090,6 +2090,24 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
             expect(await eventsOf(c, id)).toHaveLength(before);
           }));
 
+        it('PRC-7 APR-1 a prepared step of a run that does not go on is not sent for approval: process_ended, nothing written', async () =>
+          withRepo(async (c) => {
+            for (const end of ['requestCancel', 'cancelled', 'stopped'] as const) {
+              const run = contractRun();
+              await c.runs.create(run, runEvent(run, 'process.started'));
+              const id = await stepOf(c, run.id, 0);
+              const record = await c.repository.get(id);
+              if (record === undefined) throw new Error('missing change-set');
+              if (end === 'requestCancel') expect(await c.runs.requestCancel(run.id)).toBe('requested');
+              else expect(await c.runs.end(run.id, end, end === 'stopped' ? 'expired' : undefined, runEvent(run, 'process.ended'))).toBe(true);
+              const before = (await eventsOf(c, id)).length;
+              await expect(submitChangeSet(c.repository, record, { at: NOW, notifications: [{ kind: 'approval_requested', round: 1, step: 1, target: 'mail' }] }), end).rejects.toThrow(/process_ended/);
+              expect(await c.repository.get(id)).toMatchObject({ status: 'prepared', approvalRound: 0 });
+              expect(await eventsOf(c, id)).toHaveLength(before);
+              expect(await c.notifications(id)).toEqual([]);
+            }
+          }));
+
         it('PRC-7 PRC-8 a step of an ended run over an earlier step that is not completed answers process_ended: waiting would not help', async () =>
           withRepo(async (c) => {
             const run = contractRun();

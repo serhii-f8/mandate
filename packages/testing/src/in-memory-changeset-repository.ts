@@ -494,6 +494,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     }
     if (record.hash === undefined || record.hash !== req.expectedHash) return { ok: false, reason: 'hash_mismatch' };
     if (record.status !== 'prepared') return { ok: false, reason: 'not_prepared' };
+    if (record.processRun !== undefined && this.runs?.goesOn(record.processRun.id) === false) return { ok: false, reason: 'process_ended' };
     const first = req.plan.steps[0];
     if (first === undefined) throw new Error('approval plan has no steps');
     const next: ChangeSetRecord = {

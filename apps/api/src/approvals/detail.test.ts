@@ -432,6 +432,13 @@ describe('viewerBlock', () => {
     expect(ended.viewer).toStrictEqual({ ...viewerBlock(input.changeset, input.approvals, erin, NOW), canStart: false });
     expect(ended.run).toEqual({ ...run, ended: true });
   });
+
+  it('PRC-7 viewer.canSubmit and canExclude are false for a prepared step whose run has ended', () => {
+    const run = { id: '44444444-4444-4444-8444-444444444444', processId: 'release.close', title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const input = { changeset: prepared(), approvals: [], viewer: alice, now: NOW, rollback: NO_ROLLBACK };
+    expect(changesetDetail({ ...input, run }).viewer).toMatchObject({ canSubmit: true, canExclude: true });
+    expect(changesetDetail({ ...input, run: { ...run, ended: true } }).viewer).toMatchObject({ canSubmit: false, canExclude: false });
+  });
 });
 
 describe('checkPageStart', () => {
