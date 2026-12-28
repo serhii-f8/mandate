@@ -24,6 +24,8 @@ import {
   type ProcessTuning,
 } from '@mandate/temporal';
 import { ScriptedWriter } from '@mandate/testing';
+import { createRunGuard } from '@mandate/upstream';
+import { heartbeat } from '@temporalio/activity';
 import { Client, type ClientInterceptors } from '@temporalio/client';
 import type { Duration } from '@temporalio/common';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
@@ -229,7 +231,31 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
   const rollbackWriter = opts.rollbackWriter ?? writer;
   const reader = opts.reader ?? noReads;
   const { guard } = opts;
-  const guardFor = guard === undefined ? createExecutionGuard({ repository: infra.repository, audit: infra.audit, newId: randomUUID }) : () => guard;
+  const readerFor = opts.readerFor ?? (() => reader);
+  const now = opts.now ?? (() => new Date());
+  const runs = new PostgresProcessRunRepository(infra.database.db);
+  const rateCounter = opts.rateCounter ?? new PostgresRateCounter(infra.database.db);
+  const guardFor =
+    guard === undefined
+      ? createExecutionGuard({
+          repository: infra.repository,
+          audit: infra.audit,
+          newId: randomUUID,
+          // PRC-15: wired as the runtime wires it.
+          runGuard: createRunGuard({
+            runs,
+            repository: infra.repository,
+            readerFor,
+            audit: infra.audit,
+            rateCounter,
+            newId: randomUUID,
+            now,
+            heartbeat: () => {
+              heartbeat();
+            },
+          }),
+        })
+      : () => guard;
   const configuration = opts.configuration ?? infra.configuration;
   // The executor the test drives and the one `advancePlan` starts the next plan step with (EXE-13).
   const executor = new TemporalExecutor({
@@ -244,16 +270,15 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     configuration: () => configuration,
     writerFor: opts.writerFor ?? (() => writer),
     rollbackWriterFor: opts.rollbackWriterFor ?? (() => rollbackWriter),
-    readerFor: opts.readerFor ?? (() => reader),
+    readerFor,
     guardFor,
     settingsFor: opts.settingsFor ?? (() => settings),
     executor: opts.advanceExecutor ?? executor,
     tuning: { ...FAST_TUNING, ...opts.tuning },
     newId: randomUUID,
-    now: opts.now ?? (() => new Date()),
+    now,
   });
   // PRC-4 to PRC-7: the activities of a process run, wired as the runtime wires them.
-  const runs = new PostgresProcessRunRepository(infra.database.db);
   const processLinks = new TemporalProcessLinks({ client: infra.client, taskQueue });
   const starter = new TemporalWorkflowStarter({ client: infra.client, taskQueue });
   const process = createProcessActivities({
@@ -261,17 +286,17 @@ export async function startTestWorker(infra: Infra, opts: TestWorkerOptions = {}
     repository: infra.repository,
     configuration: () => configuration,
     audit: infra.audit,
-    rateCounter: opts.rateCounter ?? new PostgresRateCounter(infra.database.db),
-    readerFor: opts.readerFor ?? (() => reader),
+    rateCounter,
+    readerFor,
     starter,
     ensureStarted: (changesetId) => processLinks.ensureChangesetStarted(changesetId),
     signalRun: opts.signalRun ?? ((runId) => processLinks.signalRun(runId)),
     newId: randomUUID,
-    now: opts.now ?? (() => new Date()),
+    now,
     tuning: { lookMs: 60_000, rateRetryMs: 1_000, ...opts.processTuning },
   });
   // TRG-3: a trigger firing, wired as the runtime wires it.
-  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now: opts.now ?? (() => new Date()) });
+  const trigger = createTriggerActivities({ runs, audit: infra.audit, configuration: () => configuration, links: processLinks, newId: randomUUID, now });
   const registered: Registered = { ...withRunNotification(activities, (changesetId) => process.notifyRun(changesetId), () => undefined), ...process, ...trigger };
   const worker = await createWorker({
     connection: opts.connection ?? infra.env.nativeConnection,

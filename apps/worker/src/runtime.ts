@@ -11,6 +11,7 @@ import {
   startConfigurationSync,
   type ConfigurationStateSource,
   type ConfigurationSync,
+  type LoadedConfiguration,
   type ReadinessReport,
   type WorkerEnv,
 } from '@mandate/config';
@@ -36,6 +37,7 @@ import {
   assertFullyChecked,
   configurationLoadOptions,
   connectionCredential,
+  createRunGuard,
   createUpstreamInstrumentation,
   createUpstreamReader,
   expireIdleRuns,
@@ -43,13 +45,14 @@ import {
   type UpstreamCallLog,
 } from '@mandate/upstream';
 import type { McpToolAdapter } from '@mandate/connector-sdk';
-import { runResultTargets, type VersionedKeys } from '@mandate/core';
+import { runResultTargets, type UpstreamReader, type VersionedKeys } from '@mandate/core';
 import { heartbeat } from '@temporalio/activity';
 import { Client } from '@temporalio/client';
 import { OpenTelemetryWorkflowClientInterceptor } from '@temporalio/interceptors-opentelemetry';
 import { NativeConnection, type Worker } from '@temporalio/worker';
 import type { Logger } from 'pino';
 import { createActivities, createExecutionGuard, createProcessActivities, createTriggerActivities, echo, withRunNotification, type WorkerActivities } from './activities/index.js';
+import { whileHeartbeating } from './activities/heartbeat.js';
 import { createScheduleJobs } from './schedule-jobs.js';
 import { createAuditJobs } from './audit-jobs.js';
 import { createFileJobs, FILE_PURGE_BATCH } from './file-jobs.js';
@@ -117,6 +120,7 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
   const log = (record: UpstreamCallLog): void => {
     logger.info(record, 'upstream call completed');
   };
+  const readerFor = (current: LoadedConfiguration, correlationId: string): UpstreamReader => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log });
   // PRC-4: a process step goes through the same call path as a tool call (ADR 0079), as the run's starter.
   const process = createProcessActivities({
     runs: stores.runs,
@@ -124,7 +128,7 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
     configuration: () => configuration.current,
     audit: stores.audit,
     rateCounter: stores.rateCounter,
-    readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log }),
+    readerFor,
     starter: stores.changesetStarter,
     ensureStarted: (changesetId) => stores.processLinks.ensureChangesetStarted(changesetId),
     signalRun: (runId) => stores.processLinks.signalRun(runId),
@@ -149,7 +153,7 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
       // The tool list behind the pin check opens the connection's credential only inside the adapter (SEC-2, CONN-4).
       writerFor: createWriterFor({ vault, adapter, toolLister: vaultToolLister(adapter, vault), log, files: stores.files }),
       rollbackWriterFor: createRollbackWriterFor({ vault, adapter, log }),
-      readerFor: (current, correlationId) => createUpstreamReader({ configuration: current, vault, adapter, correlationId, log }),
+      readerFor,
       guardFor: createExecutionGuard({
         repository,
         audit: stores.audit,
@@ -158,6 +162,23 @@ function activitiesFor(stores: RuntimeStores): WorkerActivities {
         heartbeat: () => {
           heartbeat();
         },
+        // PRC-15: the guards of a run step, asked again before its first write.
+        runGuard: createRunGuard({
+          runs: stores.runs,
+          repository,
+          // One slow page with its retries may outlast the heartbeat timeout: it is kept alive while it is read (EXE-4).
+          readerFor: (current, correlationId) => {
+            const reader = readerFor(current, correlationId);
+            return { read: (operationId, args) => whileHeartbeating(() => reader.read(operationId, args)) };
+          },
+          audit: stores.audit,
+          rateCounter: stores.rateCounter,
+          newId: randomUUID,
+          now: () => new Date(),
+          heartbeat: () => {
+            heartbeat();
+          },
+        }),
       }),
       executor: stores.executor,
       tuning: stores.tuning,

@@ -27,6 +27,7 @@ import {
   type OperationDefinition,
   type PolicyDecision,
 } from '@mandate/core';
+import type { createRunGuard } from '@mandate/upstream';
 
 const INVERSE_ACTION: Readonly<Record<ManifestAction, ManifestAction>> = { create: 'delete', delete: 'create', update: 'update' };
 
@@ -63,6 +64,8 @@ export interface ExecutionGuardDeps {
   readonly heartbeat?: () => void;
   /** The staged files' content (CS-10). Without it a change-set with files cannot be checked and is refused. */
   readonly files?: Pick<FileStore, 'content'>;
+  /** The guards of a step of a process run, asked again (PRC-15). Without it a run step cannot be checked and is refused. */
+  readonly runGuard?: ReturnType<typeof createRunGuard>;
 }
 
 /**
@@ -81,6 +84,10 @@ export interface ExecutionGuardDeps {
  * Before 2, a plan step above step 1 needs its predecessor `completed`, read now: the stored status may have
  * moved since the start, so a step that may no longer start is refused as `policy_denied` (EXE-13, fail closed).
  * It is not a policy decision and is not audited as one.
+ *
+ * Likewise a step of a process run needs its earlier write steps `completed` (PRC-8), and then its own guards
+ * are asked again (PRC-15, ADR 0094): the run guard's failure is the outcome, and by then it has stopped the
+ * run. A read of it that fails throws, so the activity is retried. Without a run guard: `policy_denied`.
  *
  * Also before 2, the files (CS-10): the operation's `files` under the current configuration must equal the
  * stored links and each stored argument at a path must be the descriptor of the linked file (`policy_denied`:
@@ -185,8 +192,11 @@ export function createExecutionGuard(deps: ExecutionGuardDeps): (configuration: 
         if (plan === undefined || !planStepMayStart(changeset.plan.step, plan.steps)) return { ok: false, outcome: 'policy_denied' };
       }
       // PRC-8: as the start checked, a step of a run executes only over completed earlier write steps.
-      if (changeset.processRun !== undefined && !runStepMayStart(changeset.processRun.position, await deps.repository.processRunSteps(changeset.processRun.id))) {
-        return { ok: false, outcome: 'policy_denied' };
+      if (changeset.processRun !== undefined) {
+        const steps = await deps.repository.processRunSteps(changeset.processRun.id);
+        if (!runStepMayStart(changeset.processRun.position, steps) || deps.runGuard === undefined) return { ok: false, outcome: 'policy_denied' };
+        const guarded = await deps.runGuard(configuration).check(changeset);
+        if (!guarded.ok) return guarded;
       }
       const operation = configuration.policy.operations.find((o) => o.id === changeset.operation);
       if (changesetKind(operation) !== (await storedKind(changeset))) return { ok: false, outcome: 'policy_denied' };

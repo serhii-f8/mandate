@@ -630,6 +630,40 @@ describe('PRC-6 write steps', () => {
     expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: status });
     expect(await t.stepRow(2)).toMatchObject({ status: 'pending' });
   });
+
+  /** What the execution guard does when a requirement no longer holds: it stops the run, then the change-set ends failed. */
+  const guardStops = async (t: Awaited<ReturnType<typeof atWrite>>): Promise<void> => {
+    await t.runs.end(RUN, 'stopped', 'requirement_failed', t.event('guard'), { stepId: 'rename', from: ['waiting'], change: { status: 'stopped', code: 'issues_still_open' } });
+    await t.repository.transition(CS, ['prepared'], 'failed', t.event('end'));
+  };
+  const OWN_STOP = { kind: 'ended', status: 'stopped', stopCode: 'requirement_failed' };
+
+  it('PRC-15 PRC-7 after the execution guard stopped the run, the next look reports the run\'s own stop', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    await guardStops(t);
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual(OWN_STOP);
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'issues_still_open' });
+  });
+
+  it('PRC-15 PRC-7 a look that began before the execution guard stopped the run reports the run\'s own stop, not step_not_completed', async () => {
+    const t = await atWrite();
+    await t.activities.advanceStep(RUN, 1, CS);
+    await t.prepare();
+    // The look has read the run as running and the step as waiting; the guard is faster than its look at the change-set.
+    const ofProcessStep = t.repository.ofProcessStep.bind(t.repository);
+    t.repository.ofProcessStep = async (runId, position) => {
+      t.repository.ofProcessStep = ofProcessStep;
+      await guardStops(t);
+      return ofProcessStep(runId, position);
+    };
+    const ended = t.rows('process.ended').length;
+    expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual(OWN_STOP);
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'stopped', stopCode: 'requirement_failed' });
+    expect(await t.stepRow(1)).toMatchObject({ status: 'stopped', code: 'issues_still_open' });
+    expect(t.rows('process.ended')).toHaveLength(ended);
+  });
 });
 
 describe('PRC-7 the life of a run', () => {

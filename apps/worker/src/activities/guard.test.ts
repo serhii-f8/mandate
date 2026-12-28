@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
 import { hashStoredItems, sha256Of, type ApprovalRecord, type ChangeItemRecord, type ChangeSetRecord } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryFileStore } from '@mandate/testing';
+import { RunGuardReadError, type RunGuardResult } from '@mandate/upstream';
 import { createExecutionGuard } from './guard.js';
 
 const FILES = {
@@ -125,11 +126,25 @@ describe('POL-5 POL-6 execution guard routes approval per touched field', () => 
   });
 });
 
-describe('PRC-8 POL-6 execution guard and the order of a process run', () => {
+describe('PRC-8 PRC-15 POL-6 execution guard and a step of a process run', () => {
   const RUN_ID = '11111111-1111-4111-8111-111111111111';
   const stats = { total: 1, included: 1, excluded: {}, written: 1, skipped: 0, failed: 0 };
-  async function guardOver(earlier: 'completed' | 'rolled_back') {
-    const changeset = { ...(await record({ skus: ['a'], changes: { name: 'N' } })), processRun: { id: RUN_ID, position: 1 } };
+  type RunGuardFor = NonNullable<Parameters<typeof createExecutionGuard>[0]['runGuard']>;
+  /** A run guard that answers `result` and notes what it was asked about. */
+  function runGuard(result: RunGuardResult) {
+    const asked: { changesetId: string; configHash: string }[] = [];
+    const guard: RunGuardFor = (configuration) => ({
+      check: (changeset) => {
+        asked.push({ changesetId: changeset.id, configHash: configuration.hash });
+        return Promise.resolve(result);
+      },
+    });
+    return { asked, guard };
+  }
+  async function guardOver(earlier: 'completed' | 'rolled_back', deps: { readonly runGuard?: RunGuardFor; readonly groups?: string[]; readonly audit?: InMemoryAuditLog } = {}) {
+    const sealed = await record({ skus: ['a'], changes: { name: 'N' } });
+    const executionRequest = { actor: 'alice', groups: deps.groups ?? ['content'], correlationId: 'c', startedAt: NOW };
+    const changeset = { ...sealed, executionRequest, processRun: { id: RUN_ID, position: 1 } };
     const repository = {
       ...noItems,
       approvals: () => Promise.resolve([approvedBy('content_lead', changeset.hash ?? '')]),
@@ -139,15 +154,44 @@ describe('PRC-8 POL-6 execution guard and the order of a process run', () => {
           { position: 1, changesetId: 'cs-1', status: 'executing' as const, written: 0 },
         ]),
     };
-    return createExecutionGuard({ repository, audit: new InMemoryAuditLog(), newId: () => 'id' })(A).check(changeset);
+    return createExecutionGuard({
+      repository,
+      audit: deps.audit ?? new InMemoryAuditLog(),
+      newId: () => 'id',
+      ...(deps.runGuard === undefined ? {} : { runGuard: deps.runGuard }),
+    })(A).check(changeset);
   }
 
   it('PRC-8 a step of a run executes over a completed earlier step', async () => {
-    expect(await guardOver('completed')).toEqual({ ok: true });
+    expect(await guardOver('completed', { runGuard: runGuard({ ok: true }).guard })).toEqual({ ok: true });
   });
 
   it('PRC-8 a step of a run whose earlier step was rolled back is refused policy_denied', async () => {
-    expect(await guardOver('rolled_back')).toEqual({ ok: false, outcome: 'policy_denied' });
+    const { asked, guard } = runGuard({ ok: true });
+    expect(await guardOver('rolled_back', { runGuard: guard })).toEqual({ ok: false, outcome: 'policy_denied' });
+    expect(asked).toEqual([]);
+  });
+
+  it('PRC-15 the guards of the step are asked again under the configuration of the check', async () => {
+    const { asked, guard } = runGuard({ ok: true });
+    expect(await guardOver('completed', { runGuard: guard })).toEqual({ ok: true });
+    expect(asked).toEqual([{ changesetId: 'cs-1', configHash: A.hash }]);
+  });
+
+  it.each(['process_ended', 'requirement_failed', 'policy_denied', 'read_truncated'] as const)('PRC-15 the answer %s of the run guard is the outcome, before the policy is evaluated', async (outcome) => {
+    const audit = new InMemoryAuditLog();
+    // The actor lost the grant too: a policy evaluation would have been audited.
+    expect(await guardOver('completed', { runGuard: runGuard({ ok: false, outcome }).guard, groups: ['nobody'], audit })).toEqual({ ok: false, outcome });
+    expect(audit.events).toEqual([]);
+  });
+
+  it('PRC-15 a guard read that failed is no answer: the error reaches the activity, which is retried', async () => {
+    const failing: RunGuardFor = () => ({ check: () => Promise.reject(new RunGuardReadError('timeout')) });
+    await expect(guardOver('completed', { runGuard: failing })).rejects.toThrow(RunGuardReadError);
+  });
+
+  it('PRC-15 SEC-11 without a run guard a step of a run is refused policy_denied', async () => {
+    expect(await guardOver('completed')).toEqual({ ok: false, outcome: 'policy_denied' });
   });
 });
 

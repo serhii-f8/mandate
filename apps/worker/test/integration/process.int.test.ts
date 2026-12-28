@@ -9,9 +9,9 @@
  * (EXE-10). The tests wait on observable state (history, database), never on the wall clock.
  */
 import { CHANGESET_WORKFLOW } from '@mandate/temporal';
-import { recordApproval } from '@mandate/testing';
+import { recordApproval, ScriptedWriter } from '@mandate/testing';
 import type { LoadedConfiguration } from '@mandate/config';
-import type { ProcessStep } from '@mandate/core';
+import type { ProcessStep, UpstreamReader } from '@mandate/core';
 import type { WorkflowHandle } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { changesetWorkflow } from '../../src/workflows/changeset.js';
@@ -243,6 +243,72 @@ describe('PRC-7 process workflow', () => {
       const runId = '99999999-9999-4999-8999-999999999999';
       await worker.processLinks.startProcess(runId);
       await expect(worker.processLinks.handle(runId).result()).rejects.toThrow();
+    });
+  });
+});
+
+describe('PRC-15 the guards of a step are asked again before its first write', () => {
+  /** `rename` only while no `closed` issue is found. */
+  const GUARDED: ProcessStep = { ...RENAME_AUTO, require: [{ code: 'issues_still_open', require: [{ equals: [{ from: 'closed', count: true }, { value: 0 }] }] }] };
+
+  /** As `processReader`, but `closed` issues can appear, and reads of them can fail, while the run waits. */
+  function changingUpstream() {
+    const base = processReader(3);
+    const state = { closed: [] as Record<string, unknown>[], failures: 0, searches: 0 };
+    const reader: UpstreamReader = {
+      read: (operationId, args) => {
+        if (operationId !== 'issues.search' || args.state !== 'closed') return base.read(operationId, args);
+        state.searches += 1;
+        if (state.failures > 0) {
+          state.failures -= 1;
+          return Promise.resolve({ ok: false, code: 'timeout' });
+        }
+        return Promise.resolve({ ok: true, items: Number(args.page) === 1 ? state.closed : [], truncated: false });
+      },
+    };
+    return { state, reader };
+  }
+
+  /** The configuration with a results channel for the starter's role (NTF-1). */
+  const notifying = (): LoadedConfiguration => ({ ...configuration, notify: new Map([['approving_releaser', { approvalRequests: [], results: ['ops'] }]]) });
+
+  it('PRC-15 a guard that no longer holds when the change-set starts ends it without a write', async () => {
+    const { state, reader } = changingUpstream();
+    const writer = new ScriptedWriter();
+    const current = notifying();
+    await withWorker({ configuration: current, reader, writer }, async (worker) => {
+      const { runId, handle } = await startRun(worker, current, [FOUND, CLOSED, GUARDED], [APPROVING_RELEASE_GROUP]);
+      const approved = await recordApproval(infra.repository, await stepChangeSet(infra, runId, 2, 'pending_approval'), { approver: 'rita' });
+      state.closed = [{ id: 'late' }];
+      expect((await worker.executor.start(reviewerStart(approved))).ok).toBe(true);
+
+      await expect(handle.result()).resolves.toEqual({ status: 'stopped', stopCode: 'requirement_failed' });
+      // The guard ends the run first; the change-set follows.
+      const failed = await stepChangeSet(infra, runId, 2, 'failed');
+      expect(failed).toMatchObject({ errorCode: 'requirement_failed', stats: { written: 0 } });
+      expect(writer.calls).toBe(0);
+      expect(await worker.runs.get(runId)).toMatchObject({ status: 'stopped', stopCode: 'requirement_failed' });
+      expect((await stepsOf(worker, runId))[2]).toMatchObject({ stepId: 'rename', status: 'stopped', code: 'issues_still_open' });
+      const told = await infra.database.pool.query<{ kind: string; target: string }>('SELECT kind, target FROM notification_outbox WHERE process_run_id = $1', [runId]);
+      expect(told.rows).toEqual([{ kind: 'run_stopped', target: 'ops' }]);
+      const ended = await infra.database.pool.query("SELECT 1 FROM audit_event WHERE action = 'process.ended' AND details->>'run_id' = $1", [runId]);
+      expect(ended.rows).toHaveLength(1);
+    });
+  });
+
+  it('PRC-15 a guard read that fails is tried again, and the change-set executes once the guard was seen to hold', async () => {
+    const { state, reader } = changingUpstream();
+    const writer = new ScriptedWriter();
+    await withWorker({ reader, writer }, async (worker) => {
+      const { runId, handle } = await startRun(worker, configuration, [FOUND, CLOSED, GUARDED], [APPROVING_RELEASE_GROUP]);
+      const approved = await recordApproval(infra.repository, await stepChangeSet(infra, runId, 2, 'pending_approval'), { approver: 'rita' });
+      const searches = state.searches;
+      state.failures = 1;
+      expect((await worker.executor.start(reviewerStart(approved))).ok).toBe(true);
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+      expect(state.searches).toBe(searches + 2);
+      expect((await infra.repository.get(approved.id))?.stats.written).toBe(3);
+      expect(writer.calls).toBeGreaterThan(0);
     });
   });
 });

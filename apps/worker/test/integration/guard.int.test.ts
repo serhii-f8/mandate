@@ -10,8 +10,9 @@ import {
   type OperationDefinition,
   type RoleApprovalRule,
 } from '@mandate/core';
-import { DrizzleAuditLog, PostgresChangeSetRepository } from '@mandate/db';
+import { DrizzleAuditLog, PostgresChangeSetRepository, PostgresProcessRunRepository, PostgresRateCounter } from '@mandate/db';
 import { recordApproval, submitChangeSet } from '@mandate/testing';
+import { createRunGuard } from '@mandate/upstream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createExecutionGuard } from '../../src/activities/guard.js';
 import { createPrepared, startExecutionOf } from '../support/changesets.js';
@@ -289,5 +290,41 @@ describe('EXE-13 execution guard plan gate', () => {
   it('EXE-13 step 1 of a plan passes the gate', async () => {
     const { first } = await planOfTwo();
     await expect(guardFor(configuration).check(first)).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('PRC-15 execution guard and the guards of a run step', () => {
+  it('PRC-15 a change-set outside a run is not touched', async () => {
+    const { db } = postgres.database;
+    const audit = new DrizzleAuditLog(db);
+    const reads: string[] = [];
+    let readers = 0;
+    const guard = createExecutionGuard({
+      repository,
+      audit,
+      newId: randomUUID,
+      runGuard: createRunGuard({
+        runs: new PostgresProcessRunRepository(db),
+        repository,
+        audit,
+        rateCounter: new PostgresRateCounter(db),
+        readerFor: () => {
+          readers += 1;
+          return {
+            read: (operationId) => {
+              reads.push(operationId);
+              return Promise.resolve({ ok: true, items: [], truncated: false });
+            },
+          };
+        },
+        newId: randomUUID,
+        now: () => new Date(),
+      }),
+    });
+    const cs = await createPrepared(repository, 3, { execute: { groups: [EDITOR_GROUP] } });
+    expect(cs.processRun).toBeUndefined();
+    await expect(guard(configuration).check(cs)).resolves.toEqual({ ok: true });
+    expect(readers).toBe(0);
+    expect(reads).toEqual([]);
   });
 });
