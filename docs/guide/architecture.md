@@ -109,7 +109,9 @@ What matters in this sequence:
 - **An approval names the artifact.** The page sends the hash and the item count the approver saw.
   An approval for one hash cannot apply to another change-set.
 - **The worker checks again.** Before the first write, a guard recomputes the hash from the stored
-  items and re-evaluates policy and approvals against the active configuration.
+  items and re-evaluates policy and approvals against the active configuration. For a step of a
+  process run it also reads again what the step's requirements stand on and evaluates them
+  ([When a guard is checked](processes.md#when-a-guard-is-checked)).
 - **Execution is durable and fenced.** Batches are claimed with an attempt number; a submission
   that was recorded is never sent twice; every item ends `written`, `failed` or `skipped`.
 - **Writes can be verified afterwards.** When the operation's manifest declares `verify_after` and

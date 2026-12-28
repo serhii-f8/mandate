@@ -21,7 +21,9 @@ the reads and `changes: { open: false }` on the writes: "open" and "close" are t
 own words. No label, state name, project or person is named.
 
 **Server version.** `mandate.sdk` is `^1.5.0`, but the guards use `in` with `of` and the schedule
-is a `triggers` entry of `presets`: both need a server of version 1.6.0 or later.
+is a `triggers` entry of `presets`: both need a server of version 1.6.0 or later. From 1.7.0 on the
+guards of a write are asked again before it is sent, and a skipped or refused firing is told; on
+1.6.0 neither happens.
 
 **What was verified.** The bound check passes for both bindings below, and the configuration
 below loads with `mandate validate` once the hash is filled in. `scripts/acceptance/release.sh`
@@ -128,12 +130,15 @@ its role gets one message per run, with a link to the run's page:
 | `…: stopped (requirement_failed) at step plan_open` | The same for the version in the planning tracker |
 | `…: stopped (<other code>) at step …` | The check could not be made; see the stops below |
 
-The message never carries the requirement's code or a number; the run's page does. **No message
-is sent** for a firing that became no run: one skipped because the previous night's run is still
-running, one refused because the role no longer lists the process or grants its operations or
-the trigger's input no longer fits, and one missed while the system was down. Those are in the
-audit log only (`trigger.skipped`, `trigger.refused`); a night without a message means the check
-did not run, not that the release is fine.
+The message never carries the requirement's code or a number; the run's page does.
+
+A firing that became no run is told to the same channel, once a day per reason, as
+`…: scheduled start did not happen` with the reason: `previous_run_running` (the previous night's
+run is still running), `policy_denied` (the role no longer grants an operation of the process) or
+`invalid_input` (the trigger's input no longer fits). **No message is sent** when the role no
+longer lists the process (audit log only, `trigger.refused`) or when the firing was missed while the
+system was down. A night without a message means the check did not run, not that the release is
+fine.
 
 ## The processes
 
@@ -188,20 +193,20 @@ write may take days, so what the second depends on is read again after it.
 | --- | --- | --- | --- | --- |
 | `code_milestone_not_open`, `code_title_is_not_the_milestone` | `code_open` | As in the check | Nothing | As in the check |
 | `plan_version_not_open`, `plan_title_is_not_the_version` | `plan_open` | As in the check | Nothing | As in the check |
-| `open_issues`, `open_items` | `close_code` | An issue or an item is still open | Nothing | Close or move them, start again |
+| `open_issues`, `open_items` | `close_code` | An issue or an item is open: before the change-set was prepared, or when it was approved and about to be sent | Nothing | Close or move them, start again |
 | `step_not_completed` | `close_code` | The first change-set was rejected, cancelled, expired or failed | Nothing, unless the change-set's page shows a failed execution | Start again when the reason is gone |
 | `code_milestone_renamed` | `code_open_again` | The milestone's title changed, or the milestone was removed, while the first approval waited | **The milestone is closed** (or gone) | See "Half-closed" |
 | `plan_version_not_open_anymore` | `plan_open_again` | The version was closed or removed while the first approval waited | **The milestone is closed** | Nothing more to close if the version is closed; otherwise see "Half-closed" |
 | `plan_version_renamed` | `plan_open_again` | The version's title changed meanwhile | **The milestone is closed** | See "Half-closed" |
-| `issues_opened_meanwhile` | `close_plan` | An open issue is on the (now closed) milestone | **The milestone is closed** | See "Half-closed" |
-| `items_opened_meanwhile` | `close_plan` | An item of the version was opened or added meanwhile | **The milestone is closed** | See "Half-closed" |
+| `issues_opened_meanwhile` | `close_plan` | An open issue is on the (now closed) milestone, before the second change-set was prepared or when it was about to be sent | **The milestone is closed** | See "Half-closed" |
+| `items_opened_meanwhile` | `close_plan` | An item of the version was opened or added meanwhile, seen at the same two moments | **The milestone is closed** | See "Half-closed" |
 | `step_not_completed` | `close_plan` | The second change-set was rejected, cancelled, expired or failed, or the first was rolled back | **The milestone is closed** (unless rolled back) | See "Half-closed" |
 | `preparation_failed` | `close_code`, `close_plan` | The change-set could not be prepared. Not tried: whether this, or `step_not_completed`, is what a version defined by another project ends with (it is outside `plan_scope` and left out of the change-set) | At `close_plan`: **the milestone is closed** | Give the scope that defines the version; see "Half-closed" |
-| `unconfirmed_write` | `close_code`, `close_plan` | Only when a schedule starts this process and no approval can be asked for: the role asks for none, or the approval cannot be routed | The change-set stays prepared; at `close_plan` **the milestone is closed** | Give the role an approval rule |
+| `unconfirmed_write` | `close_code`, `close_plan` | Only when a schedule starts this process and no approval can be asked for: the role asks for none, or the approval cannot be routed | Nothing by this step: its change-set stays prepared and can no longer be started; at `close_plan` **the milestone is closed** | Give the role an approval rule |
 | `invalid_arguments`, `policy_denied`, `read_failed`, `read_truncated`, `operation_missing`, `expired`, cancelled | any | As in the check | Nothing before `close_code` completed; **the milestone is closed** after | As in the check; after `close_code`, see "Half-closed" |
 
-A cancelled run leaves a change-set it already prepared with the starter, to cancel or carry
-through.
+A change-set of a run that was cancelled or stopped is not executed any more, also when somebody
+approves it (`process_ended`). The starter cancels it, or it expires.
 
 **Half-closed.** After `close_code` completed and before `close_plan` did, the milestone is
 closed and the version is open. Starting `release.close` again does not finish it: it stops with
@@ -210,10 +215,16 @@ again) and start the process again once the reason is gone, or close the version
 planning connection's `close_milestone` tool, which is approved like any change-set but has none
 of this package's guards.
 
-**What the guards do not cover.** Each write is guarded by reads made before it is submitted. An
-issue opened while that write waits for its approval is not seen by it; the approver sees `open`
-of the milestone, not its issues. The second write's guards catch what happened during the first
-approval, not during its own.
+**When the guards are asked.** The two counts of each write are read when it is prepared and again
+after its approval, immediately before it is sent. An issue or an item opened while the write waits
+for its approval stops it: the change-set ends `failed` with `requirement_failed`, although it was
+approved, and nothing is closed.
+
+**What the guards do not cover.** Only the requirements of the write itself are asked again, not
+those that tie a title to its ID, which stand on the reads before it. A milestone or version
+renamed while its own write waits for approval is counted under its old title, finds nothing open,
+and is closed. An issue opened in the moment between the second count and the write is not seen
+either. The approver sees `open` of the milestone, not its issues.
 
 ## The report `release.status`
 
@@ -262,13 +273,14 @@ then `close_code`.
 - **Follow the next release.** A trigger's input is fixed in the configuration. After the
   release is closed the nightly run stops at `code_open` every night until the trigger's input is
   changed or the trigger removed. No workaround.
-- **Be heard from every night.** Skipped, refused and missed firings send nothing (see above).
+- **Be heard from every night.** A missed firing, and a refused one whose role no longer lists the
+  process, send nothing (see above).
 - **Demand the approval.** A package names no approval rule. Whether "someone must approve each"
   holds is the role's `approval`; nor can the package ask for two different approvers.
 - **Close both or neither.** Two trackers are two change-sets. The half-closed state exists, and
   the process cannot resume from it (see "Half-closed"). No workaround in the format: there is
   no branching, so a run cannot skip a milestone that is closed already.
-- **Guard at the moment of execution.** See "What the guards do not cover".
+- **Tie the title to the ID at the moment of execution.** See "What the guards do not cover".
 - **Count everything a reader might expect:**
   - Gitea: pull requests on the milestone are not issues and are not counted.
   - GitLab: only the project's own milestones can be named; a group milestone's ID finds nothing

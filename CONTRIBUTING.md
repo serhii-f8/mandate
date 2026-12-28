@@ -56,7 +56,9 @@ Boundaries are enforced by lint (`pnpm lint`, rules in `eslint.boundaries.js`), 
 
 - Unit tests sit next to the code: `src/**/*.test.ts`. `packages/core` tests need no infrastructure.
 - Integration tests: `test/integration/**/*.int.test.ts` in the owning package, against real PostgreSQL
-  (Testcontainers) and the Temporal test environment. No mocked database.
+  (Testcontainers) and the Temporal test environment. No mocked database. The files of a package
+  share one PostgreSQL server; `startPostgres()` of `packages/testing` gives a file its own databases
+  on it.
 - End-to-end and acceptance tests: `apps/*/test/e2e/**/*.e2e.test.ts`.
 - Shared fakes and fixtures live in `packages/testing`.
 - A test that proves a requirement names its ID in the `describe` or `it` title, for example

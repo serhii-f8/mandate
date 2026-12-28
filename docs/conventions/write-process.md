@@ -53,7 +53,9 @@ without it and put the gap on the list (PKG-7).
    counts when an input is wrong: a filter that matches nothing counts 0. Tie a name to the record
    its ID names with `{ in: { input: <name> }, of: { from: <read by ID>, items: title } }`.
    Requirements are evaluated before a step's arguments are resolved, and a list is not a value:
-   `equals` over `items` never holds.
+   `equals` over `items` never holds. The guards of a write step are asked again, over fresh reads,
+   before its first write; the guards of earlier steps are not. A condition that must still hold
+   after the approval therefore stands on the write step itself.
 9. **Write the writes**, each its own step and so its own change-set, in the order a person would
    want them undone in reverse. Use `submit: auto` when the process is meant to run on a
    schedule (a scheduled run has nobody to submit a write) and when the requirement asks for an
@@ -64,7 +66,8 @@ without it and put the gap on the list (PKG-7).
 11. **A schedule is not yours to set.** A package carries no trigger. Put the `triggers` entry an
     installation would add to its `presets` entry in the README (PKG-6), with the `notify.results`
     of the service account's role and the `notifications` entry it names: that is how anyone is
-    told. Read "Be told when a run ends" for what the message carries and when none is sent.
+    told, also of a firing that became no run. Read "Be told when a run ends" for what the messages
+    carry and when none is sent.
 
 ## Check
 

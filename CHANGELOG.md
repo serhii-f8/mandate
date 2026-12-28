@@ -4,6 +4,22 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
+The version in development is 1.7.0, and so is the extension kit. The configuration schema and the
+connector SDK do not change.
+Two uses of a change-set whose process run has ended no longer work; see
+[Upgrading](docs/guide/upgrading.md#upgrading-to-170).
+
+### Added
+
+- The guards of a write step of a process run are checked again immediately before its first write. The reads its `require` refers to are made again as the run's starter, audited and counted, and the requirements are evaluated over what they answer now. A guard that no longer holds ends the change-set `failed` with `requirement_failed`, nothing written, and stops the run; so do a read that is denied (`policy_denied`) or cut short (`read_truncated`). Before, a change-set approved days later was executed on what had been true when it was prepared (PRC-15, ADR 0094).
+- A scheduled firing that became no run is told. When a firing is skipped (`previous_run_running`) or refused (`policy_denied`, `invalid_input`), the `notify.results` channels of the service account's role that lists the process get one notice per trigger, reason and UTC day. The audit rows `trigger.skipped` and `trigger.refused` carry `notified`, the number of channels such a firing is told to. Migration `0025_trigger_notification` (TRG-2, NTF-1, ADR 0095).
+
+### Changed
+
+- **A change-set of a process run that has ended, or that somebody asked to cancel, is never executed.** Its start is refused with the new code `process_ended`; an approval is still recorded, and the change-set can be cancelled. The starter of a cancelled run can no longer carry a prepared change-set through, and the change-set of a scheduled run stopped `unconfirmed_write` can no longer be confirmed over MCP. The page and `get_changeset` say why it will not be executed (PRC-7, PRC-8, SEC-11, ADR 0094).
+- `examples/packages/release`: its README says that the guards of each write are asked again after the approval, and what they still do not cover.
+- Integration and end-to-end tests start one PostgreSQL container per package and test run instead of one per test file (NFR-15).
+
 ## 1.6.0
 
 The platform is additive: the configuration schema and the extension kit are 1.6.0, the connector

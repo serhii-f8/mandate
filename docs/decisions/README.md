@@ -89,3 +89,5 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0091](0091-a-package-written-from-a-requirement.md) | A package of processes is written from a requirement, by a procedure the kit ships | 2026-12-27 |
 | [0092](0092-semver-gate-first-alternative.md) | The semver gate judges a schema that becomes the first of several alternatives additive | 2026-12-27 |
 | [0093](0093-reports-over-the-installations-record.md) | Reports over the installation's own record are a kind of report source | 2026-12-27 |
+| [0094](0094-guards-at-execution.md) | The guards of a run step are asked again before its first write, and a change-set of an ended run does not start | 2026-12-28 |
+| [0095](0095-a-firing-that-became-no-run.md) | A scheduled firing that became no run tells the service account's channels, once a day | 2026-12-28 |

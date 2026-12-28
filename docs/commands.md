@@ -19,7 +19,7 @@ corepack (`corepack enable` once); the user's global corepack cannot run pnpm 12
 | Type-check | `pnpm typecheck` |
 | Lint (incl. package boundaries) | `pnpm lint` |
 | Unit tests | `pnpm test` |
-| Integration tests | `pnpm test:int` |
+| Integration tests | `pnpm test:int`. The files of one package share one PostgreSQL container, started for the run (`packages/testing/src/postgres-global-setup.ts`), and each creates its own databases on it; the same holds for `pnpm test:e2e` |
 | Adapter integration tests (MCP adapter against the fake MCP server) | `pnpm --filter @mandate/adapters test:int` |
 | End-to-end tests | `pnpm test:e2e`. When the tests themselves run in a container on the host network of Docker Desktop, set `MANDATE_TEST_HOST_GATEWAY` to the gateway of the bridge network (`docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'`): the Keycloak tests serve a client document from the test process, and Docker's `host-gateway` does not lead into Docker's own virtual machine (AUTH-8). On a machine or a CI runner that runs the tests directly, leave it unset |
 | Single package / single test | `pnpm --filter @mandate/<pkg> test` (or `test:int`, `test:e2e`); one file: `cd <pkg> && pnpm exec vitest run --project <unit\|integration\|e2e> <path>` |

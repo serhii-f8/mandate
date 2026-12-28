@@ -415,7 +415,7 @@ no scope value could match.
 | `manage_credentials` | list | none | Credential references, or `*` for all |
 | `view_audit` | boolean | `false` | Read the audit trail and export |
 | `notify.approval_requests` | list of notification IDs | `[]` | Told when an approval step of this role becomes current |
-| `notify.results` | list of notification IDs | `[]` | Told of results: of a change-set this role requested, and of a process run whose starter has this role when the role lists the process (see [processes](processes.md#be-told-when-a-run-ends)) |
+| `notify.results` | list of notification IDs | `[]` | Told of results: of a change-set this role requested, and of a process run whose starter has this role when the role lists the process; for a service account's role also of a scheduled firing that became no run (see [processes](processes.md#be-told-when-a-run-ends)) |
 | `processes` | list of process IDs | none | Since 1.5.0. The processes the role may start; each must be defined. Starting also needs a grant on every operation the process calls |
 | `reports` | list of report IDs | none | Since 1.5.0. The reports the role may see; each must be defined. Seeing one also needs a grant on every operation its sources read |
 
@@ -601,7 +601,8 @@ it runs: a literal the schema refuses then stops the run with `invalid_arguments
 A step's requirements are evaluated first, in order; the first that does not hold stops the run
 with its code. Only then are the arguments resolved. A step whose list is empty is skipped, and so
 is a later step that takes a list from it; no requirement over a skipped step holds, so a guard
-that did not run stops the run.
+that did not run stops the run. The requirements of a write step are evaluated a second time, over
+fresh reads, before its first write ([When a guard is checked](processes.md#when-a-guard-is-checked)).
 
 A requirement is a list of predicates that must all hold:
 

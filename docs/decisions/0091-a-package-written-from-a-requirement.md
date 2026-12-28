@@ -63,8 +63,9 @@ What the format cannot say, as the run left it. Each is on the package's own lis
 7. *Open:* no branch and no resume. Two writes in two systems have a half-done state that the
    same process cannot finish.
 8. *Open:* a trigger's input is fixed in the configuration, so a schedule follows one release.
-9. *Open:* guards hold when a write is prepared, not when it is executed after its approval.
-10. *Open:* a firing that is skipped or refused tells nobody (documented; NTF-1).
+9. Guards hold when a write is prepared, not when it is executed after its approval. **Closed**
+   since (ADR 0094, PRC-15).
+10. A firing that is skipped or refused tells nobody. **Closed** since (ADR 0095, NTF-1).
 11. *Open:* the bound check compares literal arguments with the schema only when a step takes no
     reference, and nothing validates the configuration snippet of a README.
 12. *Open:* a report states no verdict and combines no two sources.

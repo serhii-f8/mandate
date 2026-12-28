@@ -69,6 +69,44 @@ Two rules for you:
 - Keep `MANDATE_TEMPORAL_KEYS` and `MANDATE_MASTER_KEYS` the same across the upgrade, and never remove a
   key that open workflows or stored credentials still use.
 
+## Upgrading to 1.7.0
+
+1.7.0 is additive for configurations: a configuration that loads on 1.6.0 loads on 1.7.0, and the
+configuration schema and the connector SDK do not change. What a process run does changes in three
+ways.
+
+**The guards of a write step are checked twice.** The `require` of a write step is evaluated when
+the step is prepared and again, over fresh reads, before its first write
+([When a guard is checked](processes.md#when-a-guard-is-checked)). An approved change-set can
+therefore end `failed` with `requirement_failed`, and its run `stopped`, because the data changed
+while it waited. The second reads count against the starter's `calls_per_minute`; raise a limit that
+is only just enough for one pass.
+
+**A change-set of a run that has ended is never executed.** Its start is refused with
+`process_ended`. Two things that worked on 1.6.0 no longer do:
+
+- The starter of a cancelled run could still carry a prepared change-set through. Now it can only be
+  cancelled, or left to expire. Start the process again instead.
+- The change-set of a scheduled run that stopped with `unconfirmed_write` could be confirmed by the
+  service account over MCP. Now it cannot. If you relied on that, give the account's role an
+  approval rule: the run then waits for the approver and goes on.
+
+This holds for runs that ended before the upgrade too. An approval of such a change-set is still
+recorded and starts nothing.
+
+**A scheduled firing that became no run is told.** The `notify.results` channels of the service
+account's role now hear that a firing was skipped or refused, once a day per trigger and reason
+([Be told when a run ends](processes.md#be-told-when-a-run-ends)). A schedule that regularly fires
+behind its own previous run sends one message a day.
+
+Workers first, as always. A 1.6.0 worker does not check guards again and sends no notice of a
+firing, so both hold only once every worker is replaced. While the `api` is still on 1.6.0 it can
+start a change-set of an ended run; a 1.7.0 worker then ends it `failed` with `process_ended`,
+nothing written.
+
+Migration 0025 adds a table, `trigger_notification`, and changes no existing one. It is safe beside
+running workflows and beside instances still on 1.6.0, which do not read it.
+
 ## Upgrading to 1.6.0
 
 The platform is additive: a configuration that loaded on 1.5.0 loads on 1.6.0, with warnings where

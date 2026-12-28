@@ -27,6 +27,10 @@ that matches nothing counts 0, so a guard that is a count of 0 passes on a misty
 the name is tied to something that exists. A second write that may wait for an approval is
 guarded by reads made after the first write, not by the reads before it.
 
+The requirements of the write step itself are asked again, over fresh reads, immediately before its
+first write (PRC-15); those of the steps before it are not. A condition that must still hold when
+an approved write is sent stands on the write step.
+
 ### PKG-2 Every stop is explained
 
 The README lists every way a run of each process can end without completing: each `code` of a
@@ -35,8 +39,9 @@ The README lists every way a run of each process can end without completing: eac
 `preparation_failed`, `step_not_completed`, `unconfirmed_write`, `wait_timeout`, `expired`, and
 cancellation, where they apply). For each: what it means here, at which steps it can happen, what
 was already written when it happens, and what a person does next. A process meant for a schedule
-also says when nobody is told: a firing that is skipped or refused becomes no run and sends no
-message.
+also says what is told of a firing that becomes no run (one message a day per reason, to the
+channels of the service account's role) and when nobody is told: the role no longer lists the
+process, the trigger is gone, or the system was down.
 
 ### PKG-3 Nothing of one installation
 

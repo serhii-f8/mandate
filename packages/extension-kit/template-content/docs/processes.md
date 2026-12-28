@@ -77,6 +77,31 @@ pages below the declared size is still read to its end. The loader refuses a pro
 that reads more than 5000 records, or gets an answer the upstream cut short, stops instead of acting
 on part of the list.
 
+### When a guard is checked
+
+The first check happens when the step is prepared. Hours may pass before an approver decides, so a
+guard is asked a second time, immediately before the change-set's first write:
+
+- The steps the `require` of the write step refers to (reads and `wait_until` steps) are read again,
+  with the arguments they were first read with. Other earlier steps are not repeated, and the
+  requirements of other steps are not asked again. What must still be true when the write is sent
+  therefore belongs in the write step's own `require`. A `wait_until` step is read once, without
+  waiting.
+- A guard over a list sees the list as it is at that moment. If an issue was opened while the close
+  of its milestone waited for approval, the close is not sent.
+- It costs the reads twice. Both times they are ordinary calls as the starter: authorized, audited
+  and counted against `calls_per_minute`.
+- It happens once, before the first batch, not before every batch. A change made upstream between
+  this check and the write is not seen; that window is short, but it is not zero.
+
+When a guard no longer holds, nothing is written. The change-set ends `failed` with the error code
+`requirement_failed`, although it was approved. The run ends `stopped`, and its step carries your
+code, as if the guard had failed the first time. Start the process again when the reason is gone. A
+read that is now denied (`policy_denied`) or no longer gives the whole list (`read_truncated`) ends
+both in the same way. A read that fails, or that `calls_per_minute` refuses, is tried five times
+within about 15 seconds. After that the change-set ends `failed` with `executor_error`, and the run
+stops `step_not_completed` when it next looks, up to 15 minutes later.
+
 ## Grant it
 
 A role lists the processes it may start, and it must also hold a grant for every operation the steps
@@ -150,10 +175,10 @@ last one. A run that cannot go on ends `stopped` with one code:
 
 | Code | What happened |
 | --- | --- |
-| `step_not_completed` | The step's change-set was rejected, cancelled, expired, failed, or an earlier write step was rolled back. |
-| `policy_denied` | The starter may no longer call the step's operation or start the process. |
+| `step_not_completed` | The step's change-set was rejected, cancelled, expired or failed, or an earlier write step was rolled back. |
+| `policy_denied` | The starter may no longer call the step's operation, or a read its guard needs, or start the process. |
 | `invalid_arguments` | The resolved arguments are not valid for the operation. |
-| `requirement_failed` | A `require` of the step did not hold; the step carries the requirement's code. |
+| `requirement_failed` | A `require` of the step did not hold, when it was prepared or [before its write](#when-a-guard-is-checked); the step carries the requirement's code. |
 | `read_truncated` | A read gave more than 5000 records, or an answer the upstream cut short. |
 | `read_failed` | A read failed upstream, or the upstream answered the same page twice (step code `paging_ignored`): it ignores the page argument the operation declares. Pages whose records are all alike, as when the read asks only for `open`, are not taken for a repeat. |
 | `operation_missing` | The operation is no longer defined or enabled. |
@@ -194,16 +219,40 @@ roles:
 A notification about a change-set that is a step of a run begins with the process and the step's
 position (`Close a release, step 3 of 4.`). A start from an AI client that fails tells nobody, since
 the caller has the answer. A scheduled firing that became a run whose workflow could not be
-started is told as stopped. A firing that became no run tells nobody: one skipped because the
-trigger's previous run is still running, and one refused because the service account's role no
-longer lists the process or grants its operations or because the trigger's input no longer fits.
-Those are in the audit log only (`trigger.skipped`, `trigger.refused`), so a schedule that must be
-heard from every time needs somebody to notice a missing message. The message carries the stop
-code and the step, not the code of the requirement that failed; the run's page shows that.
+started is told as stopped. The message carries the stop code and the step, not the code of the
+requirement that failed; the run's page shows that.
+
+A scheduled firing that became no run tells the same channels, those of the service account's role:
+
+| Reason | What happened |
+| --- | --- |
+| `previous_run_running` | The trigger's previous run is still running, so this firing was skipped. |
+| `policy_denied` | The role no longer grants every operation the process calls. |
+| `invalid_input` | The process does not accept the trigger's input any more. |
+
+The message names the process, the trigger and the reason, links to `/app/processes` and holds
+nothing of the input. Each channel is told once per trigger, reason and UTC day: a schedule of
+every five minutes behind a run that waits a day for its approval sends one message that day, not
+288.
+
+Two firings tell nobody: one of a trigger the configuration no longer has (`unknown_trigger`), and
+one whose service account's role no longer lists the process, because the channels are those of a
+role that lists it. A role without `notify.results` has no channel to tell. A firing missed while
+the system was down leaves no message and no audit row. So a schedule that must be heard from every
+time still needs somebody to notice a missing message.
+
+Every firing is in the audit log, told or not. `notified` on `trigger.skipped` and
+`trigger.refused` is the number of channels such a firing is told to. It is the same on every
+firing of a day, although only the first queues a message; `notification.sent` shows what was
+delivered.
 
 The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
-when it is waiting at a wait step; a change-set it already prepared stays the starter's, to cancel
-or to carry through.
+when it is waiting at a wait step.
+
+A change-set of a run that has ended is never executed, whether the run was cancelled or stopped. A
+start is refused with `process_ended`, from the moment somebody asks to cancel the run. The
+change-set keeps its status: cancel it, or let it expire. Its page and `get_changeset` say why it
+will not be executed. An approver can still approve it; the approval is recorded and starts nothing.
 
 ## Wait
 
@@ -256,11 +305,13 @@ the same check as a call of the tool. What follows is an ordinary run with these
 - Every write step must be `submit: auto` (the loader refuses the process otherwise), and the
   account's role must ask for approval of it. The change-set then waits for an approver like any
   other. A triggered write that needs no approval stops the run with `unconfirmed_write`; its
-  change-set stays prepared and expires unless the account itself confirms it over MCP.
+  change-set stays prepared and cannot be started any more, by the account or by anyone else. It
+  expires, or the account cancels it.
 - The run is shown, with its trigger, to everyone whose role lists the process, on its page and
   through `get_process_run`; they may cancel it. The service account needs no OAuth client for
   this.
-- A firing while the trigger's previous run is still running is skipped. A firing missed while the
+- A firing while the trigger's previous run is still running is skipped, and the channels of the
+  account's role are [told once a day](#be-told-when-a-run-ends). A firing missed while the
   system was down is not made up.
 
 The time zone is a canonical IANA name in its exact spelling (`Europe/Berlin`, not an offset).
@@ -310,12 +361,14 @@ shows that a second run is stopped by the guard, rolls the step back and cancels
 
 `bash scripts/acceptance/triggers.sh` does the same for a process that starts on a schedule and
 waits (`nightly-triage.yaml` in the same directory): a run appears without a call, waits, is
-submitted for approval as the service account, a second firing is skipped, and removing the
-trigger deletes the schedule.
+submitted for approval as the service account, later firings are skipped and told once, and
+removing the trigger deletes the schedule.
 
 ## Background
 
-- [Specification](../SPEC.md), sections 5.13 and 5.14: requirements `PRC-1` to `PRC-12`, `TRG-1` to `TRG-3`, and `UI-8`.
+- [Specification](../SPEC.md), sections 5.13 and 5.14: requirements `PRC-1` to `PRC-15`, `TRG-1` to `TRG-3`, and `UI-8`.
 - [ADR 0080](../decisions/0080-processes.md): why a process is a list of change-sets.
 - [ADR 0081](../decisions/0081-waits-and-schedule-triggers.md): how a run waits and why a trigger is a Temporal schedule.
+- [ADR 0094](../decisions/0094-guards-at-execution.md): why a guard is asked again before the write.
+- [ADR 0095](../decisions/0095-a-firing-that-became-no-run.md): who is told of a firing that became no run.
 - [`examples/processes/nightly-triage.yaml`](../../examples/processes/nightly-triage.yaml): a process with a wait and a trigger.
