@@ -105,9 +105,14 @@ a code or a sentence (`internal`, and the sentence that names the correlation ID
 
 ## Consequences
 
-- One served value changes for existing installations: `destructiveHint` of a `write` that is not a create,
-  and of a `write_opaque`, goes from `false` to `true`. A client may ask before such a call. It may stop asking before
-  `rollback_changeset`.
+- Three hints served by 1.6.0 change their value: `destructiveHint` of a `write` that is not a create, from
+  `false` to `true`; `destructiveHint` of a `write_opaque`, from `false` to `true`; and `readOnlyHint` of
+  `rollback_changeset`, from `false` to `true`. A client may ask before the first two and may stop asking
+  before the third. Every other hint is as it was, or is stated where it was absent and a client had to
+  assume the protocol's default.
+- **Open:** both directories ask that a description says when to use the tool. Several built-in ones do
+  not, `ping` ("Check that Mandate is reachable.") and `list_my_operations` among them, and nothing checks
+  it for a configured one. To be written before a submission.
 - **Open:** ChatGPT's guideline names cancellation among the destructive effects. `cancel_changeset` and
   `cancel_process_run` say `false`. The reason above is Mandate's, not the guideline's, and a reviewer may
   disagree. To be decided before a submission.
@@ -145,12 +150,13 @@ Known limits:
   recommended. CORS headers are a MUST; caching, `ETag` with 304 and rate limiting are SHOULD.
 - **Claude**, <https://claude.com/docs/connectors/building/review-criteria.md>: a `title` and the applicable
   hint on every tool, `destructiveHint: true` for tools that modify or delete data, names of at most 64
-  characters, descriptions that do not tell Claude how to behave, no generic errors without detail. Nothing
-  about the characters of a name.
+  characters, descriptions that say "what the tool does and when to invoke it" and do not tell Claude how
+  to behave, no generic errors without detail. Nothing about the characters of a name.
 - **ChatGPT**, <https://developers.openai.com/apps-sdk/app-submission-guidelines>: all three hints as explicit
   booleans; `readOnlyHint: false` for starting jobs or workflows; `destructiveHint: true` for deletion,
   overwriting and cancellation, and being able to undo does not by itself justify `false`; `openWorldHint` may
-  be `false` for a bounded private account. Nothing about the length or the characters of a name.
+  be `false` for a bounded private account; a description explains the tool's "purpose and behavior, when to
+  use it, and any relevant limitations or side effects". Nothing about the length or the characters of a name.
 
 2026-12-28, by tests on this branch:
 

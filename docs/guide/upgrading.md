@@ -121,7 +121,9 @@ call it without asking. The rollback itself is still confirmed on the page.
 
 **A refused tool call says more.** The text of 1.6.0 is followed by a sentence that says what to do
 next, and the code is in `structuredContent.code`. A script that compares a whole text must compare its
-start, or better the code.
+start, or better the code. An unknown tool, and `tools/list` without an audit log, are still answered as
+JSON-RPC errors with the same messages; they gain `error.data.code`, `unknown_tool` and
+`audit_unavailable`.
 
 `mandate validate` can print three new warnings: an operation without a title, a tool name over 64
 characters, a description that instructs the model

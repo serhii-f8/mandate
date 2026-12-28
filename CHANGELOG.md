@@ -27,8 +27,8 @@ Two uses of a change-set whose process run has ended no longer work; see
 - `examples/packages/release` 1.1.0: the two closing steps repeat what ties each title to its ID, so a milestone or version renamed or closed while its close waits for approval is not closed (`code_title_is_not_the_milestone`, `plan_version_renamed` and their neighbours, now also at `close_code` and `close_plan`). Its README says when the guards are asked and what they do not cover. The content hash changes: pin the new one (PRC-15, EXT-4).
 - Integration and end-to-end tests start one PostgreSQL container per package and test run instead of one per test file (NFR-15).
 - **A client may now ask before a `write` that is not a create, and before a `write_opaque`:** their `destructiveHint` is `true` (it was `false`). What the call does has not changed. Reconnect the client or refresh its tool list after the upgrade (MCP-12, ADR 0096).
-- `rollback_changeset` is announced read-only: it checks and answers a link, and the rollback is confirmed on the page (MCP-8, MCP-12).
-- **The text of a refused tool call ends with a next step, and its code is in `structuredContent.code`.** The text of 1.6.0 stays as its start; a script must match the start of a text, or the code. "Tool failed." and "Audit unavailable" name the correlation ID. The JSON-RPC errors for an unknown tool and for an unavailable audit log keep their messages and gain `error.data.code` (SEC-11, ADR 0096).
+- `rollback_changeset` is announced read-only (`readOnlyHint` is `true`, it was `false`): it checks and answers a link, and the rollback is confirmed on the page (MCP-8, MCP-12).
+- **The text of a refused tool call ends with a next step, and its code is in `structuredContent.code`.** The text of 1.6.0 stays as its start; a script must match the start of a text, or the code. "Tool failed." and "Audit unavailable" name the correlation ID. The JSON-RPC errors for an unknown tool and for an unavailable audit log keep their messages and gain `error.data.code`, `unknown_tool` and `audit_unavailable` (SEC-11, ADR 0096).
 - The description of `list_staged_files` describes instead of instructing (SEC-6).
 
 ### Fixed

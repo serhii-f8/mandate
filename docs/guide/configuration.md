@@ -43,7 +43,8 @@ calls.
   that is not required; a `wait_until` whose `args` refer to the record it waits for; a package of processes
   and reports only that declares `mandate.code`.
 - Since 1.7.0, three more, about the tool an operation, a process or a report is served as. Each message
-  starts with its code. They name the tool or its title, so that you can find it:
+  starts with its code. The first names the title that is served, the second the tool, the third the
+  phrase it found; the file and path of the warning say where:
   - `operation_without_title`: an enabled operation has no `title`, or one of only white space or control
     characters. The tool is served with its ID read as words. Set `title` on the operation or in `overrides`.
   - `tool_name_too_long`: with its connection's `operation_prefix`, the ID of an enabled operation has more

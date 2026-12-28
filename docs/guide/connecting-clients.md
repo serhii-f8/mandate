@@ -6,8 +6,12 @@ the same address; see [Using the server](usage.md#connect-an-ai-client).
 
 ## What has been checked
 
-The connection settings below were found with claude.ai and ChatGPT on the web on 2026-11-16, against
-the experimental stack the bundled realm was later built from. The titles and hints of 1.7.0 are tested against the
+The connection settings below come from a check with claude.ai and ChatGPT on the web on 2026-11-16. It
+used an experimental stack, not the one this repository ships. Claude identified itself with its client
+metadata document. ChatGPT used a client of that stack, `spike-mcp-client`; `mandate-mcp` in the table
+below is the client the bundled realm has in its place, and no check of it with ChatGPT is on record.
+
+The titles and hints of 1.7.0 are tested against the
 server, and were compared with the published requirements on 2026-12-28. **Nobody has yet looked at this
 tool list in Claude or in ChatGPT.** How a client shows it, and which calls it asks about, is therefore
 not stated here as a fact.
@@ -26,8 +30,9 @@ front of the stack ([Production hardening](production.md)) and set:
 | `MANDATE_TRUST_PROXY` | The number of proxies in front of the api |
 | `MANDATE_DOCUMENTATION_URL` | Optional: a page for your users. Anyone can read this address without a login, so give one without credentials |
 
-The proxy must pass `/mcp`, `/mcp/server-card` and `/.well-known/oauth-protected-resource` with
-everything below it to the api.
+Let the proxy pass the whole origin to the api. If yours filters by path, do not block `/mcp` with
+`/mcp/server-card`, `/.well-known/oauth-protected-resource` with everything below it, `/app` (the pages
+that answers link to), `/api/v1` (what those pages call) and `/auth` (their login).
 
 ## Claude
 
@@ -84,7 +89,8 @@ server builds the list on every request, but a client may keep the one it has.
 
 ## The directories' requirements
 
-The published requirements about tools and answers, read on 2026-12-28, and where each is met. They are
+A selection of the published requirements about tools and answers, read on 2026-12-28, with where each is
+met and what is open. Read the originals before a submission:
 [Claude's pre-submission checklist](https://claude.com/docs/connectors/building/review-criteria.md) and
 [ChatGPT's submission guidelines](https://developers.openai.com/apps-sdk/app-submission-guidelines).
 Both also ask for things of the submitter, such as public documentation or a test account; those are not
@@ -100,7 +106,11 @@ in this table. Mandate has not been submitted to either directory.
 | `readOnlyHint: false` for starting a job or workflow | ChatGPT | MCP-12: a process is never read-only |
 | Names of at most 64 characters | Claude | MCP-13 |
 | Reads and writes in separate tools | Claude | An operation has one risk class. What you configure decides this: bind one upstream call per operation |
-| Descriptions say what the tool does and do not tell the model how to behave (Claude), or to prefer it over others (ChatGPT) | both | SEC-6 for the built-in tools; for yours, the load warns about five phrases. That is a hint, not a review: read your descriptions |
+| Names unique, human-readable, without "internal jargon, unexplained acronyms, and opaque identifiers" | ChatGPT | Unique: the load refuses two tools of one name. The rest is a matter of wording: the names of operations, processes and reports, and `operation_prefix`, are yours to choose |
+| A description states "precisely what the tool does and when to invoke it" (Claude); it explains "its purpose and behavior, when to use it, and any relevant limitations or side effects" (ChatGPT) | both | What it does: the built-in descriptions. **Open:** when to use it. Several built-in descriptions do not say, for example those of `ping` and `list_my_operations`. For your tools, write it in `description`; nothing checks it |
+| A description does not tell the model how to behave (Claude), or to prefer the tool over others (ChatGPT) | both | SEC-6 for the built-in tools; for yours, the load warns about five phrases. That is a hint, not a review: read your descriptions |
+| The description of a tool that takes "freeform endpoint paths, query strings, or request bodies" names the target API or links to it | Claude | No built-in tool takes one. If an operation of yours does, name the API in its `description`; nothing checks it |
+| "Keep responses reasonably sized for the task" | Claude | In part: a read whose binding names its list in `response.items` answers at most `response.max_items` records (100 by default, 500 at most), and `get_changeset` at most 100 items a page. Other answers, and the size of one record, depend on the operation you configure |
 | Errors are clear (both), and say what to do (Claude) | both | SEC-11 |
 
 **Dots in names.** Operation names contain dots (`catalog.search_products`). Neither document allows or
