@@ -91,6 +91,17 @@ describe('PreviewView', () => {
     expect(screen.getByText('New change-set aaaaaaaa; the previous one is unchanged.')).toBeTruthy();
   });
 
+  it('CS-5 PRC-8 after an exclusion from a step of a process run the notice says that the previous change-set is cancelled', async () => {
+    const run = { title: 'Close a release', step: 'close', position: 2, of: 2 };
+    // The answer of the tool names no run; the change-set shown before does.
+    const exclude = vi.fn<NonNullable<ChangeSetActions['exclude']>>().mockResolvedValue({ ok: true, value: changeSetModel({ id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }) });
+    setup(changeSetModel({ run }), actionsWith({ exclude }));
+    fireEvent.click(screen.getByLabelText('Select sku-1'));
+    fireEvent.click(button('Exclude selected (1)'));
+    await flush();
+    expect(screen.getByRole('status').textContent).toBe('New change-set aaaaaaaa; the previous one is cancelled.');
+  });
+
   it('UI-3 a refused exclusion shows its message', async () => {
     const exclude = vi.fn<NonNullable<ChangeSetActions['exclude']>>().mockRejectedValue(new Error('network down'));
     setup(changeSetModel(), actionsWith({ exclude }));

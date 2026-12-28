@@ -5,7 +5,7 @@ import { changesetTransitionEvent } from './audit.js';
 import { isKnownHashVersion } from './hash.js';
 import { isExpiryDue } from './lifecycle.js';
 import type { ChangeSetRecord, ChangeSetStatus } from './model.js';
-import type { ChangeSetRepository } from './ports.js';
+import { RunStepNotTakenError, type ChangeSetRepository } from './ports.js';
 import { hashStoredItems } from './verify.js';
 
 /** CS-5: the most target IDs one derivation may name in `exclude` and `include` together (ADR 0036 R1). */
@@ -46,7 +46,7 @@ export interface DeriveRequest {
 }
 
 export type DeriveRefusal =
-  | { readonly reason: 'not_found' | 'not_excludable' | 'expired' | 'hash_mismatch' | 'invalid_request' | 'empty_request' | 'nothing_left' }
+  | { readonly reason: 'not_found' | 'not_excludable' | 'expired' | 'hash_mismatch' | 'invalid_request' | 'empty_request' | 'nothing_left' | 'process_ended' }
   | { readonly reason: 'not_prepared'; readonly status: ChangeSetStatus }
   | { readonly reason: 'unknown_items'; readonly count: number };
 
@@ -61,7 +61,9 @@ export type DeriveOutcome =
 
 /**
  * CS-5: a new change-set from a prepared source with the requester's exclusions applied (design §2.2).
- * The source is never changed; the new row keeps the source's request and expiry, gets its own ID and
+ * The source's content is never changed, and outside a process run neither is its status; a source that was a step of
+ * a run is cancelled when the new change-set takes the step, and a step of a run that does not go on is not derived
+ * (`process_ended`, PRC-7). The new row keeps the source's request and expiry, gets its own ID and
  * its hash from the stored items (CS-4). Refusals come in the fixed order of the plan's Global Constraints.
  */
 export async function deriveChangeSet(deps: DeriveDeps, req: DeriveRequest): Promise<DeriveOutcome> {
@@ -155,19 +157,40 @@ export async function deriveChangeSet(deps: DeriveDeps, req: DeriveRequest): Pro
   const hash = await hashStoredItems(repository, { id, operation: source.operation, args: source.args, ...seal });
   const excluded = Object.values(stats.excluded).reduce((sum, n) => sum + n, 0);
   const excludedByRequester = stats.excluded.requester ?? 0;
-  const changeset = await repository.completePreparation(
-    id,
-    { status: 'prepared', hash, ...seal, stats, preparedAt: deps.now() },
-    changesetTransitionEvent({
-      id: deps.newId(),
-      ...actor,
-      changeset: ref,
-      from: 'preparing',
-      to: 'prepared',
-      correlationId,
-      details: { included: stats.included, excluded, derivedFrom: source.id, excludedByRequester },
-    }),
-  );
+  let changeset: ChangeSetRecord | undefined;
+  try {
+    changeset = await repository.completePreparation(
+      id,
+      { status: 'prepared', hash, ...seal, stats, preparedAt: deps.now(), ...(source.processRun === undefined ? {} : { takesRunStep: true }) },
+      changesetTransitionEvent({
+        id: deps.newId(),
+        ...actor,
+        changeset: ref,
+        from: 'preparing',
+        to: 'prepared',
+        correlationId,
+        details: { included: stats.included, excluded, derivedFrom: source.id, excludedByRequester },
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof RunStepNotTakenError)) throw error;
+    // Judged under the run's lock, so after the row was created: it ends `failed` and nothing else moved.
+    await repository.completePreparation(
+      id,
+      { status: 'failed', errorCode: error.reason },
+      changesetTransitionEvent({
+        id: deps.newId(),
+        ...actor,
+        changeset: ref,
+        from: 'preparing',
+        to: 'failed',
+        correlationId,
+        details: { errorCode: error.reason, derivedFrom: source.id },
+      }),
+    );
+    if (error.reason === 'process_ended') return { ok: false, reason: 'process_ended' };
+    return { ok: false, reason: 'not_prepared', status: (await repository.get(source.id))?.status ?? source.status };
+  }
   // The only way out of preparing under us is expiry together with the source.
   if (changeset === undefined) return { ok: false, reason: 'expired' };
   return { ok: true, changeset, source, excludedByRequester };

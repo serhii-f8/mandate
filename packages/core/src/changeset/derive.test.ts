@@ -7,7 +7,7 @@ import { compareTargetIds } from './canonical.js';
 import { deriveChangeSet, isValidTargetId, MAX_DERIVE_TARGETS, type DeriveRepository, type DeriveRequest } from './derive.js';
 import { countExclusions, type ChangeItemRecord, type ChangeSetRecord, type ChangeSetStats, type ChangeSetStatus } from './model.js';
 import { ChangeSetHasher } from './hash.js';
-import type { ItemsPageQuery, NewChangeSet, PreparationCompletion } from './ports.js';
+import { RunStepNotTakenError, type ItemsPageQuery, type NewChangeSet, type PreparationCompletion } from './ports.js';
 import { hashStoredItems } from './verify.js';
 
 const isRequesterExclusion = (it: ChangeItemRecord) => it.status === 'excluded' && it.reason === 'requester';
@@ -27,6 +27,10 @@ class FakeDeriveRepository implements DeriveRepository {
   readonly audit: AuditEventInput[] = [];
   /** When set, completePreparation behaves as if the new row expired with its source. */
   expireOnComplete = false;
+  /** When set, the seal finds that the step of the run cannot be taken over. */
+  notTaken: RunStepNotTakenError | undefined;
+  /** `takesRunStep` of every seal asked for. */
+  readonly takes: (true | undefined)[] = [];
 
   create(cs: NewChangeSet, audit: AuditEventInput): Promise<ChangeSetRecord> {
     const record: ChangeSetRecord = {
@@ -108,6 +112,10 @@ class FakeDeriveRepository implements DeriveRepository {
     audit: AuditEventInput,
   ): Promise<ChangeSetRecord | undefined> {
     const cs = this.sets.get(id);
+    if (outcome.status === 'prepared') {
+      this.takes.push(outcome.takesRunStep);
+      if (this.notTaken !== undefined) return Promise.reject(this.notTaken);
+    }
     if (this.expireOnComplete && cs !== undefined) this.sets.set(id, { ...cs, status: 'expired' });
     if (this.expireOnComplete || cs?.status !== 'preparing') return Promise.resolve(undefined);
     const next: ChangeSetRecord =
@@ -286,6 +294,41 @@ describe('CS-5 derived change-sets', () => {
     expect(c.clientId).toBe('widget-client');
     expect(c.correlationId).toBe('corr-derive');
     expect(c.createdAt).toEqual(NOW);
+  });
+
+  it('CS-5 PRC-8 the seal of a change-set derived from a step of a run must take the step; outside a run nothing is asked', async () => {
+    const s = await setup();
+    expect((await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).ok).toBe(true);
+    s.repo.sets.set(SOURCE_ID, { ...s.source, processRun: { id: '00000000-0000-4000-8000-0000000000aa', position: 1 } });
+    expect((await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).ok).toBe(true);
+    expect(s.repo.takes).toEqual([undefined, true]);
+  });
+
+  it('PRC-7 CS-5 a step of a run that does not go on is not derived: process_ended, the new row failed, the source untouched', async () => {
+    const s = await setup();
+    s.repo.notTaken = new RunStepNotTakenError('process_ended');
+    expect(await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).toEqual({ ok: false, reason: 'process_ended' });
+    expect(s.repo.sets.get(SOURCE_ID)).toEqual(s.source);
+    const [derived] = [...s.repo.sets.values()].filter((c) => c.derivedFrom === SOURCE_ID);
+    expect(derived).toMatchObject({ status: 'failed', errorCode: 'process_ended' });
+    expect(s.repo.audit.at(-1)).toMatchObject({ actor: 'alice', outcome: 'error', details: { from: 'preparing', to: 'failed', errorCode: 'process_ended', derivedFrom: SOURCE_ID } });
+  });
+
+  it('CS-5 PRC-8 a source that left prepared before the seal is refused not_prepared with the status it has now', async () => {
+    const s = await setup();
+    s.repo.notTaken = new RunStepNotTakenError('source_not_prepared');
+    const copy = s.repo.copyItems.bind(s.repo);
+    s.repo.copyItems = (...args) => {
+      s.repo.sets.set(SOURCE_ID, { ...s.source, status: 'cancelled' });
+      return copy(...args);
+    };
+    expect(await deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).toEqual({ ok: false, reason: 'not_prepared', status: 'cancelled' });
+  });
+
+  it('CS-5 an error that is not about the step of a run is not turned into an answer', async () => {
+    const s = await setup();
+    s.repo.completePreparation = () => Promise.reject(new Error('database down'));
+    await expect(deriveChangeSet(s.deps, s.req({ exclude: ['t-0002'] }))).rejects.toThrow('database down');
   });
 
   it('CS-5 re-including from a derived change-set restores the source hash under a new id', async () => {

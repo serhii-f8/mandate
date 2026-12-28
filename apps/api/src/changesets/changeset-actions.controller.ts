@@ -191,7 +191,7 @@ export class ChangeSetActionsController {
     }
   }
 
-  /** Derives a new change-set without the excluded items, or with re-included ones (CS-5); the source stays unchanged. */
+  /** Derives a new change-set without the excluded items, or with re-included ones (CS-5); the source stays unchanged, or is cancelled when it was a step of a process run (PRC-8). */
   @Post(':id/exclusions')
   @PageAccess()
   async exclude(@Req() req: PageRequest, @Res() res: Response, @Param('id') id: string, @Body() body: unknown): Promise<void> {
@@ -250,6 +250,7 @@ export class ChangeSetActionsController {
       case 'hash_mismatch':
       case 'empty_request':
       case 'nothing_left':
+      case 'process_ended':
         return refuser(refusal.reason);
     }
   }

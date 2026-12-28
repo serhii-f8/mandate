@@ -305,9 +305,57 @@ describe('CS-5 PRC-6 a step the starter changes by hand', () => {
     expect((await approve(await stepChangeSet(alice, runId, 'rename', 'pending_approval'), 2)).result.isError).toBeUndefined();
     const done = await until(alice, runId, (v) => v.status !== 'running');
     expect(done).toMatchObject({ status: 'completed', steps: [{ id: 'drafts', status: 'read_done' }, { id: 'rename', status: 'completed', changeset_id: derivedId }] });
-    // The change-set the step no longer holds is an ordinary one again.
-    expect((await changeset(alice, prepared.id)).status).toBe('prepared');
+    expect((await changeset(alice, prepared.id)).status).toBe('cancelled');
+  });
 
+  it('CS-5 PRC-8 on a running run the source of an exclusion is cancelled, by the requester, and can be neither submitted nor started; the derived change-set is the step', async () => {
+    const { view: started } = await start(alice, BY_HAND, 'acme');
+    const prepared = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    const excluded = await call(alice, 'exclude_changeset_items', { changeset_id: prepared.id, hash: prepared.hash, exclude: ['acme-2'] });
+    const derivedId = (excluded.result.structuredContent as { changeset: { id: string } }).changeset.id;
+    expect((await changeset(alice, prepared.id)).status).toBe('cancelled');
+    const rows = await auditRows(databaseUrl, "changeset_id = $1 AND action = 'changeset.transition'", [prepared.id]);
+    expect(rows.at(-1)).toMatchObject({ actor: 'alice-id', details: { from: 'prepared', to: 'cancelled' } });
+
+    const submitted = await call(alice, 'submit_for_approval', { changeset_id: prepared.id, hash: prepared.hash });
+    expect(submitted.result.isError).toBe(true);
+    expect(submitted.result.content[0]?.text).toContain(`Change-set ${prepared.id} cannot be submitted in status cancelled.`);
+    const again = await call(alice, 'exclude_changeset_items', { changeset_id: prepared.id, hash: prepared.hash, exclude: ['acme-1'] });
+    expect(again.result.isError).toBe(true);
+
+    // The derived one is the step: the end of the run stops it.
+    const derived = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    expect(derived.id).toBe(derivedId);
+    await call(alice, 'submit_for_approval', { changeset_id: derived.id, hash: derived.hash });
+    await call(alice, 'cancel_process_run', { run_id: started.run_id });
+    const decided = await approve(derived, 2);
+    expect(decided.result.structuredContent).toMatchObject({ status: 'approved', start: { ok: false, reason: 'process_ended' } });
+  });
+
+  it('PRC-7 CS-5 SEC-11 a step of a cancelled run is not derived, over MCP or on the page: process_ended, and the run keeps its step', async () => {
+    const { view: started } = await start(alice, BY_HAND, 'acme');
+    const prepared = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    await call(alice, 'cancel_process_run', { run_id: started.run_id });
+    expect((await until(alice, started.run_id, (v) => v.status !== 'running')).status).toBe('cancelled');
+
+    const excluded = await call(alice, 'exclude_changeset_items', { changeset_id: prepared.id, hash: prepared.hash, exclude: ['acme-2'] });
+    expect(excluded.result.isError).toBe(true);
+    expect(excluded.result.content[0]?.text).toContain('has ended, so it will not be executed');
+    const [row] = await auditRows(databaseUrl, "correlation_id = $1 AND action = 'tool.call'", [excluded.correlationId]);
+    expect(row?.details).toMatchObject({ errorCode: 'process_ended' });
+
+    issuer.setLoginUser({ sub: 'alice-id', username: 'alice', groups: ['content'] });
+    const { cookie, csrfToken } = await pageLogin(api.url, 'alice', 'unused');
+    const sent = await fetch(`${api.url}/api/v1/changesets/${prepared.id}/exclusions`, {
+      method: 'POST',
+      headers: { cookie, origin: new URL(api.url).origin, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ hash: prepared.hash, exclude: ['acme-2'] }),
+    });
+    expect({ status: sent.status, body: await sent.json() }).toEqual({ status: 409, body: { error: 'process_ended' } });
+
+    // The way out that was open: the source stays the run's step, so it does not start.
+    const got = await call(alice, 'get_changeset', { changeset_id: prepared.id });
+    expect(got.result.structuredContent).toMatchObject({ changeset: { status: 'prepared' }, run: { id: started.run_id, ended: true } });
   });
 
   it('PRC-7 a step whose change-set the starter cancels stops the run step_not_completed', async () => {

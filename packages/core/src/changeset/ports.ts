@@ -63,6 +63,18 @@ export interface NewChangeSet {
   readonly processRun?: { readonly id: string; readonly position: number };
 }
 
+/**
+ * CS-5, PRC-7, PRC-8: thrown by `ChangeSetRepository.completePreparation` and nothing else when a derived change-set
+ * may not take its source's step of a process run. `process_ended`: the run ended or was asked to cancel.
+ * `source_not_prepared`: the source was submitted, cancelled or replaced since the derivation began.
+ */
+export class RunStepNotTakenError extends Error {
+  override readonly name = 'RunStepNotTakenError';
+  constructor(readonly reason: 'process_ended' | 'source_not_prepared') {
+    super(`the step of the process run was not taken over: ${reason}`);
+  }
+}
+
 /** The outcome `completePreparation` stores. */
 export type PreparationCompletion =
   /**
@@ -76,6 +88,11 @@ export type PreparationCompletion =
       action?: ManifestAction;
       stats: ChangeSetStats;
       preparedAt: Date;
+      /**
+       * CS-5, PRC-8: the source of this derived change-set was a step of a process run when the derivation began, so
+       * it is sealed only as that step: sealed outside the run it would be a copy that skips every check of the run.
+       */
+      takesRunStep?: true;
     }
   /** `upstreamStatus`: the HTTP status of the failed read, when there was one (a number, never upstream text). */
   | { status: 'failed'; errorCode: string; upstreamStatus?: number };
@@ -148,7 +165,10 @@ export interface ChangeSetRepository {
   /**
    * Compare-and-set from preparing. A `prepared` outcome of a derived change-set whose source is, under the lock,
    * still `prepared` in a plan takes over the source's plan and step in the same transaction, and the source leaves
-   * the plan (CS-5, CS-9); a `failed` outcome moves nothing.
+   * the plan (CS-5, CS-9); a `failed` outcome moves nothing. Likewise the step of a process run (PRC-6), and there the
+   * source is moved to `cancelled` with the audit event of a requester's cancel, by the actor of `audit`: it would
+   * otherwise start with none of the checks of the run. Throws `RunStepNotTakenError`, nothing changed, when the
+   * run does not go on (PRC-7), or when `takesRunStep` is set and the step cannot be taken over.
    */
   completePreparation(changesetId: string, outcome: PreparationCompletion, audit: AuditEventInput): Promise<ChangeSetRecord | undefined>;
   /**

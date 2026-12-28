@@ -47,6 +47,7 @@ import {
   planAllowsRollback,
   runAllowsRollback,
   runGoesOn,
+  RunStepNotTakenError,
   runStepMayStart,
   planShapeRefusal,
   planStepMayStart,
@@ -591,14 +592,29 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
       this.db.transaction(async (tx) => {
         // CS-5, CS-9, PRC-6: a derived change-set takes its source's plan slot, or its step of a process run, in the
         // transaction that seals it.
-        const slot = await lockHandover(tx, changesetId);
+        const slot = await lockHandover(tx, changesetId, outcome.takesRunStep === true);
         // The source leaves first, so the unique (plan_id, plan_step) and (process_run_id, process_step) indexes hold
         // after each statement.
         if (slot !== undefined) {
+          // PRC-7, PRC-8: outside the run the source would start with none of the run's checks, so it is cancelled here,
+          // as its requester's own cancel would. A source from a plan stays an ordinary change-set.
+          const cancelled = 'processRunId' in slot.membership;
           await tx
             .update(changeSet)
-            .set({ planId: null, planStep: null, processRunId: null, processStep: null, updatedAt: sql`now()` })
+            .set({ planId: null, planStep: null, processRunId: null, processStep: null, ...(cancelled ? { status: 'cancelled' as const } : {}), updatedAt: sql`now()` })
             .where(eq(changeSet.id, slot.sourceId));
+          if (cancelled) {
+            await this.auditFor(tx).append(
+              changesetTransitionEvent({
+                id: randomUUID(),
+                actor: audit.actor,
+                changeset: { id: slot.sourceId, operation: slot.operation },
+                from: 'prepared',
+                to: 'cancelled',
+                correlationId: audit.correlationId,
+              }),
+            );
+          }
         }
         const [row] = await tx
           .update(changeSet)
@@ -1734,20 +1750,27 @@ async function stepsOfPlan(db: Db | DbExecutor, planId: string): Promise<PlanSte
   }));
 }
 
+/** What a sealed derived change-set takes over: its source, and the source's place in a plan or in a run. */
+interface Handover {
+  readonly sourceId: string;
+  readonly operation: string;
+  readonly membership: { readonly planId: string; readonly planStep: number } | { readonly processRunId: string; readonly processStep: number };
+}
+
 /**
  * CS-5, CS-9, PRC-6 (ADR 0074, ADR 0080): the place a change-set being sealed takes over from its source, with the
  * locks held: the `plan` or `process_run` row FOR NO KEY UPDATE first (it does not conflict with the KEY SHARE of
  * foreign-key checks), then both change_set rows in ID order. Undefined unless the change-set is derived and still
  * `preparing`, and its source is, under the lock, still `prepared` in the same plan or run. A change-set is in a
- * plan or in a run, never both (migration 0019).
+ * plan or in a run, never both (migration 0019). Throws `RunStepNotTakenError` when the run does not go on, read with
+ * its lock, which the end of a run and a request to cancel it wait for (PRC-7), and, with `takesRunStep`, when the
+ * step of a run is not there to take.
  */
 async function lockHandover(
   tx: DbExecutor,
   changesetId: string,
-): Promise<
-  | { sourceId: string; membership: { planId: string; planStep: number } | { processRunId: string; processStep: number } }
-  | undefined
-> {
+  takesRunStep: boolean,
+): Promise<Handover | undefined> {
   const [own] = await tx.select({ derivedFrom: changeSet.derivedFrom }).from(changeSet).where(eq(changeSet.id, changesetId));
   const sourceId = own?.derivedFrom ?? null;
   if (sourceId === null) return undefined;
@@ -1757,12 +1780,23 @@ async function lockHandover(
     .where(eq(changeSet.id, sourceId));
   const planId = unlocked?.planId ?? null;
   const runId = unlocked?.runId ?? null;
+  const nothingToTake = (): Handover | undefined => {
+    if (takesRunStep) throw new RunStepNotTakenError('source_not_prepared');
+    return undefined;
+  };
+  let run: Pick<ProcessRun, 'status' | 'cancelRequested'> | undefined;
   if (planId !== null) await tx.select({ id: plan.id }).from(plan).where(eq(plan.id, planId)).for('no key update');
-  else if (runId !== null) await tx.select({ id: processRun.id }).from(processRun).where(eq(processRun.id, runId)).for('no key update');
-  else return undefined;
+  else if (runId !== null) {
+    [run] = await tx
+      .select({ status: processRun.status, cancelRequested: processRun.cancelRequested })
+      .from(processRun)
+      .where(eq(processRun.id, runId))
+      .for('no key update');
+  } else return nothingToTake();
   const locked = await tx
     .select({
       id: changeSet.id,
+      operation: changeSet.operation,
       status: changeSet.status,
       planId: changeSet.planId,
       planStep: changeSet.planStep,
@@ -1775,15 +1809,18 @@ async function lockHandover(
     .for('update');
   const self = locked.find((r) => r.id === changesetId.toLowerCase());
   const source = locked.find((r) => r.id === sourceId);
-  if (self?.status !== 'preparing' || source?.status !== 'prepared') return undefined;
+  // A derived change-set that is no longer `preparing` is not sealed at all.
+  if (self?.status !== 'preparing') return undefined;
+  if (source?.status !== 'prepared') return nothingToTake();
+  const { operation } = source;
   if (planId !== null) {
     return source.planId !== planId || source.planStep === null
-      ? undefined
-      : { sourceId, membership: { planId, planStep: source.planStep } };
+      ? nothingToTake()
+      : { sourceId, operation, membership: { planId, planStep: source.planStep } };
   }
-  return source.runId !== runId || runId === null || source.processStep === null
-    ? undefined
-    : { sourceId, membership: { processRunId: runId, processStep: source.processStep } };
+  if (source.runId !== runId || runId === null || source.processStep === null) return nothingToTake();
+  if (run === undefined || !runGoesOn(run)) throw new RunStepNotTakenError('process_ended');
+  return { sourceId, operation, membership: { processRunId: runId, processStep: source.processStep } };
 }
 
 function assertRound(round: number): void {

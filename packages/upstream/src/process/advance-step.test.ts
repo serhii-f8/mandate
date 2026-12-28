@@ -615,7 +615,7 @@ describe('PRC-6 write steps', () => {
     // The derived change-set is submitted as the step's holder.
     expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'wait', lookMs: 900_000 });
     expect((await t.repository.get(derived))?.status).toBe('pending_approval');
-    expect((await t.repository.get(CS))?.status).toBe('prepared');
+    expect((await t.repository.get(CS))?.status).toBe('cancelled');
     await t.finish(derived, ['1', '2']);
     expect(await t.activities.advanceStep(RUN, 1, CS)).toEqual({ kind: 'next' });
     expect((await t.stepRow(1))?.result).toEqual({ kind: 'write', written: ['1', '2'] });

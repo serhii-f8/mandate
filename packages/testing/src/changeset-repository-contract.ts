@@ -12,6 +12,7 @@ import {
   hashStoredItems,
   planCreatedEvent,
   ROLLBACK_REQUEST_MARGIN_MS,
+  RunStepNotTakenError,
   rollbackRequestEvents,
   startEventFactory,
   type ProcessRunRepository,
@@ -1763,10 +1764,11 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
         return derived;
       }
 
-      function seal(c: Ctx, id: string): Promise<ChangeSetRecord | undefined> {
+      /** `takesRunStep`: the source was a step of a run when the derivation began, as `deriveChangeSet` says. */
+      function seal(c: Ctx, id: string, takesRunStep = false): Promise<ChangeSetRecord | undefined> {
         return c.repository.completePreparation(
           id,
-          { status: 'prepared', hashVersion: 1, hash: 'h', stats: stats({ total: 1, included: 1 }), preparedAt: NOW },
+          { status: 'prepared', hashVersion: 1, hash: 'h', stats: stats({ total: 1, included: 1 }), preparedAt: NOW, ...(takesRunStep ? { takesRunStep } : {}) },
           auditEvent(id),
         );
       }
@@ -1782,6 +1784,8 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
           expect((await seal(c, derived))?.plan).toEqual({ id: planId, step: 2 });
           expect((await c.repository.get(derived))?.plan).toEqual({ id: planId, step: 2 });
           expect(await c.repository.get(second)).not.toHaveProperty('plan');
+          // Outside a run the source stays an ordinary change-set.
+          expect((await c.repository.get(second))?.status).toBe('prepared');
           expect((await c.repository.planSteps(planId))?.steps.map((s) => [s.step, s.changesetId, s.status])).toEqual([
             [1, first, 'prepared'],
             [2, derived, 'prepared'],
@@ -1882,16 +1886,87 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
             }
           }));
 
-        it('CS-5 a derived change-set takes the run step when it is sealed, and the source leaves the run', async () =>
+        it('CS-5 PRC-7 PRC-8 a derived change-set takes the run step when it is sealed; the source leaves the run and is cancelled, so it never starts', async () =>
           withRepo(async (c) => {
             const owner = requester('alice');
             const runId = await runOf(c);
-            const source = await stepOf(c, runId, 1, owner);
+            const source = await stepOf(c, runId, 0, owner);
+            const record = await c.repository.get(source);
+            if (record === undefined) throw new Error('missing change-set');
             const derived = await derivedFrom(c, owner, source);
             expect(await c.repository.get(derived)).not.toHaveProperty('processRun');
-            expect((await seal(c, derived))?.processRun).toEqual({ id: runId, position: 1 });
-            expect(await c.repository.get(source)).not.toHaveProperty('processRun');
-            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(derived);
+            const before = (await eventsOf(c, source)).length;
+            expect((await seal(c, derived, true))?.processRun).toEqual({ id: runId, position: 0 });
+            const left = await c.repository.get(source);
+            expect(left).not.toHaveProperty('processRun');
+            expect(left?.status).toBe('cancelled');
+            expect((await c.repository.ofProcessStep(runId, 0))?.id).toBe(derived);
+            // The event of a cancel by the requester: the actor is the one who excluded.
+            const events = (await eventsOf(c, source)).slice(before);
+            expect(events).toHaveLength(1);
+            expect(events[0]).toMatchObject({
+              actor: 'alice',
+              action: 'changeset.transition',
+              subject: 'catalog.update',
+              outcome: 'ok',
+              correlationId: 'corr-1',
+              details: { from: 'prepared', to: 'cancelled', operation: 'catalog.update' },
+            });
+            expect(await start(c, source)).toEqual({ ok: false, reason: 'not_executable' });
+            await expect(submitChangeSet(c.repository, record, { at: NOW })).rejects.toThrow(/not_prepared/);
+            expect((await start(c, derived)).ok).toBe(true);
+          }));
+
+        it('PRC-7 CS-5 a step of a run that does not go on is not handed over: process_ended, both change-sets as they were', async () =>
+          withRepo(async (c) => {
+            for (const end of ['requestCancel', 'cancelled', 'stopped'] as const) {
+              const owner = requester('alice');
+              const run = contractRun();
+              await c.runs.create(run, runEvent(run, 'process.started'));
+              const source = await stepOf(c, run.id, 0, owner);
+              const derived = await derivedFrom(c, owner, source);
+              if (end === 'requestCancel') expect(await c.runs.requestCancel(run.id)).toBe('requested');
+              else expect(await c.runs.end(run.id, end, end === 'stopped' ? 'expired' : undefined, runEvent(run, 'process.ended'))).toBe(true);
+              const before = [await eventsOf(c, source), await eventsOf(c, derived)];
+              const refused: unknown = await seal(c, derived).catch((e: unknown) => e);
+              expect(refused, end).toBeInstanceOf(RunStepNotTakenError);
+              expect(refused).toMatchObject({ reason: 'process_ended' });
+              expect(await c.repository.get(source)).toMatchObject({ status: 'prepared', processRun: { id: run.id, position: 0 } });
+              expect((await c.repository.get(derived))?.status).toBe('preparing');
+              expect([await eventsOf(c, source), await eventsOf(c, derived)]).toEqual(before);
+              // The caller ends it: a failed preparation moves nothing.
+              await c.repository.completePreparation(derived, { status: 'failed', errorCode: 'process_ended' }, auditEvent(derived));
+              expect((await c.repository.ofProcessStep(run.id, 0))?.id).toBe(source);
+            }
+          }));
+
+        it('CS-5 PRC-8 of two derivations of one run step the second is refused: it would be a copy of the step outside the run', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const source = await stepOf(c, runId, 0, owner);
+            const pair = [await derivedFrom(c, owner, source), await derivedFrom(c, owner, source)];
+            const sealed = await Promise.allSettled(pair.map((id) => seal(c, id, true)));
+            expect(sealed.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected']);
+            const lost = sealed.find((s) => s.status === 'rejected');
+            expect(lost?.reason).toBeInstanceOf(RunStepNotTakenError);
+            expect(lost?.reason).toMatchObject({ reason: 'source_not_prepared' });
+            const holder = await c.repository.ofProcessStep(runId, 0);
+            expect(pair).toContain(holder?.id);
+            for (const id of pair) if (id !== holder?.id) expect((await c.repository.get(id))?.status).toBe('preparing');
+          }));
+
+        it('CS-5 PRC-8 a derivation of a run step that was submitted meanwhile is refused', async () =>
+          withRepo(async (c) => {
+            const owner = requester('alice');
+            const runId = await runOf(c);
+            const source = await stepOf(c, runId, 0, owner);
+            const record = await c.repository.get(source);
+            if (record === undefined) throw new Error('missing change-set');
+            const derived = await derivedFrom(c, owner, source);
+            await submitChangeSet(c.repository, record, { at: NOW });
+            await expect(seal(c, derived, true)).rejects.toMatchObject({ reason: 'source_not_prepared' });
+            expect(await c.repository.get(source)).toMatchObject({ status: 'pending_approval', processRun: { id: runId, position: 0 } });
           }));
 
         it('CS-5 a derivation that fails, or whose source is no longer prepared, leaves the step with the source', async () =>
@@ -1917,7 +1992,7 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
             c.failNextAudit();
             await expect(seal(c, derived)).rejects.toThrow();
             expect((await c.repository.get(derived))?.status).toBe('preparing');
-            expect((await c.repository.ofProcessStep(runId, 1))?.id).toBe(source);
+            expect(await c.repository.ofProcessStep(runId, 1)).toMatchObject({ id: source, status: 'prepared' });
           }));
 
         it('CS-9 a change-set cannot be in a plan and in a run', async () =>

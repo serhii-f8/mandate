@@ -3,11 +3,12 @@
 /**
  * `exclude_changeset_items` (CS-5, MCP-8): the requester removes items from a prepared change-set, or
  * puts back items they removed, before submitting it. The answer is a new change-set with its own ID
- * and hash; the source is never changed. Answers and audit details carry IDs and counts only (SEC-3).
+ * and hash; the source's content is never changed, and a source that was a step of a process run is cancelled (PRC-8). Answers and audit details carry IDs and counts only (SEC-3).
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { createSchemaCompiler } from '@mandate/config';
 import { CHANGESET_TEXT, READ_RESULT_TEXT, type DeriveRefusal } from '@mandate/core';
+import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { excludableIn, excludeItems, type ExclusionDeps } from '../changesets/exclusions.js';
 import { preparedAnswer, toCallToolResult } from '../changesets/results.js';
 import { notFound } from './changeset-tools.js';
@@ -55,6 +56,8 @@ function refusal(id: string, r: DeriveRefusal): { code: string; result: CallTool
       };
     case 'not_excludable':
       return { code: r.reason, result: error(`Change-set ${id} is a single upstream call; it has no items to exclude.`) };
+    case 'process_ended':
+      return { code: r.reason, result: error(PROCESS_ENDED_TEXT) };
     case 'nothing_left':
       return { code: r.reason, result: error('Excluding these items would leave nothing to change.') };
   }
@@ -64,7 +67,7 @@ export function excludeChangesetItemsTool(deps: ExclusionDeps): BuiltinTool {
   return {
     name: EXCLUDE_TOOL,
     description:
-      'Remove items from a change-set you prepared (or put back items you removed) before submitting it: this creates a new change-set with its own ID and hash; the original stays unchanged.',
+      'Remove items from a change-set you prepared (or put back items you removed) before submitting it: this creates a new change-set with its own ID and hash; the original stays unchanged, or is cancelled when it is a step of a process run.',
     inputSchema: EXCLUDE_SCHEMA,
     widget: 'changeset',
     // It creates a change-set, so clients must not treat it as a pure read.

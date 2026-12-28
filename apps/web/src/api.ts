@@ -363,7 +363,7 @@ export function createApi(fetcher: typeof fetch = (input, init) => fetch(input, 
     },
     /** Rolls the finished change-set back by the hash the requester saw (EXE-8); the route needs a fresh login (SEC-8). */
     rollback: (csrfToken: string, id: string, hash: string): Promise<DecideOutcome> => post(`${changesetUrl(id)}/rollback`, csrfToken, { hash }),
-    /** Derives a new change-set with the edit; the source stays unchanged (CS-5). Empty lists are left out. */
+    /** Derives a new change-set with the edit; the source stays unchanged, or is cancelled when it was a step of a process run (CS-5). Empty lists are left out. */
     async exclude(csrfToken: string, id: string, edit: { hash: string; exclude: string[]; include: string[] }): Promise<ExcludeOutcome> {
       const body = {
         hash: edit.hash,

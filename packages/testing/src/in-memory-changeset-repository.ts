@@ -40,6 +40,7 @@ import {
   isExpiryDue,
   planAllowsRollback,
   runAllowsRollback,
+  RunStepNotTakenError,
   runStepMayStart,
   type RunStepState,
   planShapeRefusal,
@@ -385,6 +386,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
       outcome.status === 'prepared' && sourceEntry !== undefined && (sourcePlan !== undefined || sourceRun !== undefined)
         ? { source: sourceEntry, before: sourceEntry.record, plan: sourcePlan, processRun: sourceRun }
         : undefined;
+    if (outcome.status === 'prepared') {
+      if (sourceRun !== undefined && this.runs?.goesOn(sourceRun.id) === false) throw new RunStepNotTakenError('process_ended');
+      if (outcome.takesRunStep === true && sourceRun === undefined) throw new RunStepNotTakenError('source_not_prepared');
+    }
     // Check and apply synchronously (compare-and-set); undo if the audit append fails.
     const next: ChangeSetRecord =
       outcome.status === 'prepared'
@@ -408,14 +413,22 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
             ...(outcome.upstreamStatus === undefined ? {} : { errorStatus: outcome.upstreamStatus }),
             updatedAt: new Date(),
           };
+    const events = [audit];
     if (handover !== undefined) {
       const left: { -readonly [K in keyof ChangeSetRecord]: ChangeSetRecord[K] } = { ...handover.before, updatedAt: new Date() };
       delete left.plan;
       delete left.processRun;
+      if (handover.processRun !== undefined) {
+        // PRC-7, PRC-8: outside the run it would start with none of the run's checks; cancelled as by its requester.
+        left.status = 'cancelled';
+        events.unshift(
+          changesetTransitionEvent({ id: randomUUID(), actor: audit.actor, changeset: handover.before, from: 'prepared', to: 'cancelled', correlationId: audit.correlationId }),
+        );
+      }
       handover.source.record = left;
     }
     try {
-      await this.commit(entry, next, audit);
+      await this.commit(entry, next, ...events);
     } catch (error) {
       if (handover !== undefined) handover.source.record = handover.before;
       throw error;

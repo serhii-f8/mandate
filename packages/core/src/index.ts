@@ -190,7 +190,7 @@ export type {
   WorkflowProgress,
   WorkflowStarter,
 } from './changeset/ports.js';
-export { BatchFenced, ExecutorUnavailable } from './changeset/ports.js';
+export { BatchFenced, ExecutorUnavailable, RunStepNotTakenError } from './changeset/ports.js';
 export {
   changesetBatchEvent,
   coverBatch,

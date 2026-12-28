@@ -97,7 +97,8 @@ export function PreviewView({ data, actions, onData }: ViewProps<ChangeSetViewMo
     start();
     action.run('Not excluded: ', () => exclude({ exclude: toExclude, include: toInclude }), (value) => {
       clearSelection();
-      setNotice(`New change-set ${shortId(value.id)}; the previous one is unchanged.`);
+      // PRC-8: a step of a run is handed over to the new change-set, and the one shown until now is cancelled.
+      setNotice(`New change-set ${shortId(value.id)}; the previous one is ${data.run === undefined ? 'unchanged' : 'cancelled'}.`);
       onData(value);
     });
   };

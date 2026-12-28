@@ -22,7 +22,9 @@ export interface ExclusionDeps {
   readonly onStartFailure: (changesetId: string, error: unknown) => void;
 }
 
-/** deriveChangeSet, then on success starts the new change-set's workflow (EXE-1); a failed start is reported and ignored. */
+/** deriveChangeSet, then on success starts the new change-set's workflow (EXE-1); a failed start is reported and ignored. The workflow of a
+ * source that was cancelled because it was a step of a process run is not woken: it ends at the source's expiry, as after
+ * any cancel whose wake was lost. */
 export async function excludeItems(deps: ExclusionDeps, req: DeriveRequest): Promise<DeriveOutcome> {
   const outcome = await deriveChangeSet(deps, req);
   if (!outcome.ok) return outcome;
