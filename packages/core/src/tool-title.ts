@@ -8,7 +8,7 @@ export function titleFromId(id: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The configured title when a reader would see any of it, else the ID read as words. */
+/** The configured title when a reader would see any of it, else the ID read as words: white space, control and format characters show nothing. */
 export function servedTitle(configured: string | undefined, id: string): string {
-  return configured !== undefined && /[^\s\p{Cc}]/u.test(configured) ? configured : titleFromId(id);
+  return configured !== undefined && /[^\s\p{Cc}\p{Cf}]/u.test(configured) ? configured : titleFromId(id);
 }

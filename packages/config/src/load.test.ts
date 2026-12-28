@@ -1268,6 +1268,8 @@ describe('CFG-2 ADR 0085 warnings on what a tool is served as', () => {
     const expected = ['operations.yaml operations[0].id: operation_without_title: no title is configured; "Catalog search products" is served'];
     expect(found(await load())).toEqual(expected);
     expect(found(await load({ 'operations.yaml': titled.replace('title: Search products', "title: '   '") }))).toEqual(expected);
+    // Characters nobody sees are no title either; YAML reads the escape in double quotes.
+    expect(found(await load({ 'operations.yaml': titled.replace('title: Search products', 'title: "\\u200b\\u2060"') }))).toEqual(expected);
     expect(found(await load({ 'operations.yaml': titled }))).toEqual([]);
     // An override's title is the served one: it covers a missing title, and a blank one does not.
     const override = (title: string): string => `version: 1\noverrides:\n  - { operation: catalog.search_products, title: '${title}' }\n`;
