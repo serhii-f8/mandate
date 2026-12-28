@@ -343,6 +343,48 @@ describe('PRC-7 cancelling and looking at a run', () => {
     expect(again.result).toMatchObject({ isError: true, structuredContent: { reason: 'not_running' } });
   });
 
+  it('PRC-7 SEC-11 a step of a cancelled run is not started, on approval, by the requester or from the page: process_ended, still cancellable', async () => {
+    const ENDED = 'The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.';
+    const { view: started } = await start(alice, BY_HAND, 'acme');
+    const prepared = await stepChangeSet(alice, started.run_id, 'rename', 'prepared');
+    await call(alice, 'submit_for_approval', { changeset_id: prepared.id, hash: prepared.hash });
+    await call(alice, 'cancel_process_run', { run_id: started.run_id });
+    expect((await until(alice, started.run_id, (v) => v.status !== 'running')).status).toBe('cancelled');
+
+    // The approval is recorded; the start it leads to is refused.
+    const decided = await approve(prepared, 3);
+    expect(decided.result.isError).toBeUndefined();
+    expect(decided.result.structuredContent).toEqual({ changesetId: prepared.id, status: 'approved', start: { ok: false, reason: 'process_ended' } });
+    expect(decided.result.content[0]?.text).toContain(ENDED);
+
+    const submitted = await call(alice, 'submit_for_approval', { changeset_id: prepared.id, hash: prepared.hash });
+    expect(submitted.result.isError).toBe(true);
+    expect(submitted.result.content[0]?.text).toContain(ENDED);
+    const [row] = await auditRows(databaseUrl, "correlation_id = $1 AND action = 'tool.call'", [submitted.correlationId]);
+    expect(row?.details).toMatchObject({ errorCode: 'process_ended' });
+
+    const got = await call(alice, 'get_changeset', { changeset_id: prepared.id });
+    expect(got.result.structuredContent).toMatchObject({ changeset: { status: 'approved' }, run: { id: started.run_id, ended: true } });
+    expect(got.result.content[0]?.text).toContain(ENDED);
+
+    // The approver who could start it on its page is not offered the start, and a start sent anyway is a 409.
+    issuer.setLoginUser({ sub: 'dave-id', username: 'dave', groups: ['content-leads'] });
+    const { cookie, csrfToken } = await pageLogin(api.url, 'dave', 'unused');
+    const path = `${api.url}/api/v1/changesets/${prepared.id}`;
+    const detail = await (await fetch(path, { headers: { cookie } })).json();
+    expect(detail).toMatchObject({ status: 'approved', run: { ended: true }, viewer: { canStart: false } });
+    const sent = await fetch(`${path}/start`, {
+      method: 'POST',
+      headers: { cookie, origin: new URL(api.url).origin, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect({ status: sent.status, body: await sent.json() }).toEqual({ status: 409, body: { error: 'process_ended' } });
+
+    expect((await changeset(alice, prepared.id)).status).toBe('approved');
+    expect((await call(alice, 'cancel_changeset', { changeset_id: prepared.id })).result.isError).toBeUndefined();
+    expect((await changeset(alice, prepared.id)).status).toBe('cancelled');
+  });
+
   it('SEC-1 SEC-11 another starter, an unknown ID and a malformed one get the same not found, for looking and for cancelling', async () => {
     const { view: started } = await start(alice, BY_HAND, 'initech');
     const answers: ToolResult[] = [];

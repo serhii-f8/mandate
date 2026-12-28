@@ -440,6 +440,11 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
       `Change-set ${ID} cannot start yet: the step before it in its plan has not completed.`,
       'plan_blocked',
     ],
+    [
+      { ok: false, reason: 'process_ended' },
+      'The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.',
+      'process_ended',
+    ],
   ];
   for (const [outcome, expected, code] of refusals) {
     it(`MCP-8 POL-4 the refusal ${code} maps to a fixed text`, async () => {

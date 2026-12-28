@@ -270,7 +270,9 @@ export function changesetDetail(input: {
   files?: readonly FileRow[];
 }): ChangeSetDetail {
   const { viewer, now, ...rest } = input;
-  return changesetDetailWith({ ...rest, viewer: viewerBlock(input.changeset, input.approvals, viewer, now) });
+  const block = viewerBlock(input.changeset, input.approvals, viewer, now);
+  // PRC-7: the start of a step whose run has ended is refused, so it is not offered.
+  return changesetDetailWith({ ...rest, viewer: input.run?.ended === true ? { ...block, canStart: false } : block });
 }
 
 /** The change-set detail with a given viewer block, so pages and widgets build it alike (APR-5). */

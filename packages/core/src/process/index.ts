@@ -15,5 +15,5 @@ export type {
 export { guardSources, type RunGuardFailure } from './execution-guard.js';
 export { runVisibleTo, type RunListFilter, type RunVisibility } from './visibility.js';
 export { TriggerRunExistsError, type ProcessRunRepository, type RunStepChange } from './ports.js';
-export { PROCESS_LOOK_MS, PROCESS_RATE_RETRY_MS, processAuditEvent, runAllowsRollback, runStepMayStart, stepOutcomeOf, STOP_CODES, type ProcessRun, type ProcessTuning, type StepAdvance, type RunStarter, type RunStatus, type RunStep, type RunStepState, type StepStatus, type StopCode } from './run.js';
+export { PROCESS_LOOK_MS, PROCESS_RATE_RETRY_MS, processAuditEvent, runAllowsRollback, runGoesOn, runStepMayStart, stepOutcomeOf, STOP_CODES, type ProcessRun, type ProcessTuning, type StepAdvance, type RunStarter, type RunStatus, type RunStep, type RunStepState, type StepStatus, type StopCode } from './run.js';
 export { asReference, failedRequirement, referencedFields, resolveArgs, stepReferences, type ResolveContext, type Resolved } from './references.js';

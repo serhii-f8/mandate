@@ -140,6 +140,9 @@ describe('page adapters', () => {
     expect(toChangeSetModel({ ...requester, run: { ...run, visible: true } }, items).run).toEqual({ ...model, href: '/app/processes/3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b' });
     expect(toApprovalModel({ ...approver, run: { ...run, visible: false } }, items, sample, FRESH).run).toEqual(model);
     expect(toApprovalModel({ ...approver, run }, items, sample, FRESH).run).toEqual(model);
+    // PRC-7: the run ended before the change-set was started.
+    expect(toChangeSetModel({ ...requester, run: { ...run, ended: true } }, items).run).toEqual({ ...model, ended: true });
+    expect(toApprovalModel({ ...approver, run: { ...run, ended: true } }, items, sample, FRESH).run).toEqual({ ...model, ended: true });
     expect('run' in toChangeSetModel(requester, items)).toBe(false);
     expect('run' in toApprovalModel(approver, items, sample, FRESH)).toBe(false);
   });

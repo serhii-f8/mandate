@@ -13,6 +13,7 @@ import {
   guardSources,
   referencedFields,
   resolveArgs,
+  runGoesOn,
   type AuditLog,
   type ChangeSetRecord,
   type ChangeSetRepository,
@@ -79,9 +80,9 @@ function outcomeOf(stopCode: StopCode | undefined): RunGuardFailure | undefined 
   }
 }
 
-/** Whether a run may still start a write: once someone asked to cancel it, none starts; its workflow ends it. */
+/** Whether the run exists and may still start a write. */
 function goesOn(run: ProcessRun | undefined): run is ProcessRun {
-  return run?.status === 'running' && !run.cancelRequested;
+  return run !== undefined && runGoesOn(run);
 }
 
 export function createRunGuard(deps: RunGuardDeps): (configuration: LoadedConfiguration) => RunGuard {

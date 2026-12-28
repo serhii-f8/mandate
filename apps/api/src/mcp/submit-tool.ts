@@ -11,6 +11,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { createSchemaCompiler } from '@mandate/config';
 import { planBlockedText, TASK_TTL_MS, type ApprovalPlan, type ChangeSetRecord, type StartOutcome } from '@mandate/core';
+import { PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { planGateOf } from '../changesets/plan-view.js';
 import { pageLink } from '../changesets/links.js';
 import { SUBMIT_TOOL, SubmitService, type SubmitOutcome } from '../changesets/submit-service.js';
@@ -60,8 +61,9 @@ function refusalText(id: string, role: string, refusal: Exclude<StartOutcome, { 
       return `Execution refused: limit ${refusal.limit} of role ${role} reached.`;
     case 'plan_blocked':
       return planBlockedText(id, { kind: 'none' });
-    case 'process_blocked':
     case 'process_ended':
+      return PROCESS_ENDED_TEXT;
+    case 'process_blocked':
       return `Change-set ${id} is a step of a process run in which an earlier step did not complete or was rolled back; it cannot be executed.`;
   }
 }

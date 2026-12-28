@@ -183,8 +183,8 @@ export interface ChangeSetDetail {
     /** EXE-13: what this step waits for, worded by the server. */
     startLine?: string;
   };
-  /** APR-5: the process run this change-set is a step of; `visible` when the viewer may open the run's page. */
-  run?: { id: string; processId: string; title: string; step: string; position: number; of: number; visible?: boolean };
+  /** APR-5: the process run this change-set is a step of; `visible` when the viewer may open the run's page, `ended` when it will not be started any more (PRC-7). */
+  run?: { id: string; processId: string; title: string; step: string; position: number; of: number; visible?: boolean; ended?: boolean };
   operation: { id: string; title?: string; description?: string; risk?: string };
   connection: string;
   request: { args: Record<string, unknown>; requester: string; clientId?: string; createdAt: string; submittedAt?: string };

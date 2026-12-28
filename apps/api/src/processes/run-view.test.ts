@@ -121,11 +121,27 @@ describe('APR-5 UI-8 the run block of a change-set', () => {
     expect(await runBlock(deps, record, other)).toEqual({ ...block, visible: false });
   });
 
+  it('PRC-7 the block says when the run has ended, or was asked to cancel, while its change-set could still be started; never afterwards', async () => {
+    const t = await setup();
+    const deps = { ...access, runs: t.runs };
+    const processRun = { id: RUN, position: 1 };
+    expect(await runBlock(deps, { processRun, status: 'approved' })).not.toHaveProperty('ended');
+    await t.runs.requestCancel(RUN);
+    expect(await runBlock(deps, { processRun, status: 'approved' })).toMatchObject({ ended: true });
+    await t.runs.end(RUN, 'cancelled', undefined, event('e-5'));
+    for (const status of ['preparing', 'prepared', 'pending_approval', 'approved'] as const) {
+      expect(await runBlock(deps, { processRun, status }), status).toMatchObject({ ended: true });
+    }
+    for (const status of ['executing', 'completed', 'completed_with_errors', 'failed', 'rejected', 'expired', 'cancelled', 'rolling_back', 'rolled_back'] as const) {
+      expect(await runBlock(deps, { processRun, status }), status).not.toHaveProperty('ended');
+    }
+  });
+
   it('APR-5 a change-set outside a run, and one whose run cannot be read, have no block', async () => {
     const t = await setup();
     const record = await t.repository.get(CS);
     if (record === undefined) throw new Error('no change-set');
-    expect(await runBlock({ ...access, runs: t.runs }, {})).toBeUndefined();
+    expect(await runBlock({ ...access, runs: t.runs }, { status: 'prepared' })).toBeUndefined();
     expect(await runBlock({ ...access, runs: t.runs }, { ...record, processRun: { id: '99999999-9999-4999-8999-999999999999', position: 1 } })).toBeUndefined();
     expect(await runBlock({ ...access, runs: t.runs }, { ...record, processRun: { id: RUN, position: 7 } })).toBeUndefined();
   });

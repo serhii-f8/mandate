@@ -3,7 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '../audit.js';
 import type { ChangeSetStatus } from '../changeset/model.js';
-import { processAuditEvent, runAllowsRollback, runStepMayStart, stepOutcomeOf, STOP_CODES } from './run.js';
+import { processAuditEvent, runAllowsRollback, runGoesOn, runStepMayStart, stepOutcomeOf, STOP_CODES } from './run.js';
+
+describe('PRC-7 runGoesOn', () => {
+  it('PRC-7 only a running run nobody asked to cancel may start a write', () => {
+    expect(runGoesOn({ status: 'running', cancelRequested: false })).toBe(true);
+    expect(runGoesOn({ status: 'running', cancelRequested: true })).toBe(false);
+    for (const status of ['completed', 'stopped', 'cancelled'] as const) expect(runGoesOn({ status, cancelRequested: false }), status).toBe(false);
+  });
+});
 
 describe('PRC-7 stepOutcomeOf', () => {
   const expected: Record<ChangeSetStatus, 'wait' | 'completed' | 'stopped'> = {

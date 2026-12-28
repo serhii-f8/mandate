@@ -11,7 +11,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 import { allApprovalRules, createSchemaCompiler, type LoadedConfiguration } from '@mandate/config';
 import { callerKind, planBlockedText, rolesOf, type Approver, type Caller, type ChangeSetRepository, type DecisionRequest } from '@mandate/core';
 import type { DecideResult } from '../approvals/approval-service.js';
-import { DECISION_REFUSAL_TEXT } from '../approvals/texts.js';
+import { DECISION_REFUSAL_TEXT, PROCESS_ENDED_TEXT } from '../approvals/texts.js';
 import { planGateOf } from '../changesets/plan-view.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
@@ -62,6 +62,8 @@ async function startText(
       ? ` ${planBlockedText(id, gate)}`
       : ' The step is approved and will start when the step before it in its plan completes.';
   }
+  // PRC-7: the approval stands, and nothing will execute it.
+  if (start.reason === 'process_ended') return ` ${PROCESS_ENDED_TEXT}`;
   return ` Execution did not start: ${start.reason}.`;
 }
 

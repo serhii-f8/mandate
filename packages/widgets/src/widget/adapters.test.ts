@@ -92,6 +92,11 @@ describe('widget adapters', () => {
     const rv = review.structuredContent as { detail: Record<string, unknown> };
     const a = parseApprovalTrigger({ ...answer(review), structuredContent: { ...rv, detail: { ...rv.detail, run: { ...run, visible: true } } } });
     expect(a.kind === 'view' && a.model.run).toEqual(expected);
+    // PRC-7: the run ended before the change-set was started.
+    const e = parseChangeSetTrigger({ ...answer(getPrepared), structuredContent: { ...base, run: { ...run, ended: true } } });
+    expect(e.kind === 'view' && e.model.run).toEqual({ ...expected, ended: true });
+    const ea = parseApprovalTrigger({ ...answer(review), structuredContent: { ...rv, detail: { ...rv.detail, run: { ...run, visible: true, ended: true } } } });
+    expect(ea.kind === 'view' && ea.model.run).toEqual({ ...expected, ended: true });
     const old = parseChangeSetTrigger(answer(getPrepared));
     expect(old.kind === 'view' && 'run' in old.model).toBe(false);
   });

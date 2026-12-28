@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import type { AuditEventInput } from '@mandate/core';
 import { InMemoryAuditLog } from '@mandate/testing';
 import { pageRefuser, refuse, REFUSAL_STATUS } from './refusals.js';
+import { PROCESS_ENDED_TEXT } from './texts.js';
 
 const EVENT: AuditEventInput = {
   id: 'e1',
@@ -93,6 +94,13 @@ describe('AUD-1 refusal answers', () => {
       process_blocked: 409,
       process_ended: 409,
     });
+  });
+
+  it('PRC-7 SEC-11 process_ended is a 409 and is explained in one sentence', async () => {
+    const calls: string[] = [];
+    await refuse(fakeRes(calls), 'process_ended');
+    expect(calls).toEqual(['status:409', 'json:{"error":"process_ended"}']);
+    expect(PROCESS_ENDED_TEXT).toBe('The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.');
   });
 
   it('AUD-1 refuse adds extra fields to the answer', async () => {

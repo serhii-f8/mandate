@@ -22,7 +22,7 @@ import {
   type VerificationFilter,
   VERIFICATION_FILTERS,
 } from '@mandate/core';
-import { verificationTitlesOf } from '../approvals/texts.js';
+import { PROCESS_ENDED_TEXT, verificationTitlesOf } from '../approvals/texts.js';
 import { decodeCursor } from '../approvals/page-query.js';
 import { fileRows } from '../files/file-rows.js';
 import { executionSummaryText } from '../changesets/results.js';
@@ -213,7 +213,7 @@ function getChangeset(deps: ChangesetToolDeps): BuiltinTool {
       };
       const text =
         `Change-set ${record.id} (${record.operation}) is ${record.status}${verifyingText(record)}: ${String(record.stats.included)} change(s), ` +
-        `${String(excluded)} excluded. Showing ${String(items.length)} item(s)${nextCursor === undefined ? '' : '; more with cursor'}.${summary} ${READ_RESULT_TEXT.dataNote}`;
+        `${String(excluded)} excluded. Showing ${String(items.length)} item(s)${nextCursor === undefined ? '' : '; more with cursor'}.${summary}${run?.ended === true ? ` ${PROCESS_ENDED_TEXT}` : ''} ${READ_RESULT_TEXT.dataNote}`;
       return { content: [{ type: 'text', text }, { type: 'text', text: JSON.stringify(structured) }], structuredContent: structured };
     },
   };

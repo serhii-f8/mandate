@@ -39,8 +39,8 @@ const START_REFUSALS = {
   plan_blocked: false,
   // PRC-8: a step of a run does not start over an earlier step that is not completed.
   process_blocked: true,
-  // PRC-7: nothing refuses with it yet; the change that does adds its catalogue entry and makes this true.
-  process_ended: false,
+  // PRC-7: a step of a run that has ended does not start.
+  process_ended: true,
 } as const satisfies Record<StartRefusal, boolean>;
 const REQUIREMENTS = ['MCP-3', 'POL-1', 'POL-2', 'POL-3', 'POL-4', 'POL-5', 'POL-6', 'POL-7', 'POL-8', 'SEC-10'] as const;
 
@@ -144,6 +144,10 @@ describe('SEC-11 every denial path of SPEC 5.3 and every refusal of 5.13 to 5.16
 
   it('SEC-11 PRC-8 both refusals of the order of a run, a start and a rollback, have an entry', () => {
     expect(missing(['PRC-8'], ['process_blocked', 'process_order'])).toEqual([]);
+  });
+
+  it('SEC-11 PRC-7 the start of a step whose run has ended has an entry', () => {
+    expect(missing(['PRC-7'], ['process_ended'])).toEqual([]);
   });
 
   it('SEC-11 PRC-13 UI-11 the refusals of the list of runs, as a tool and on the page, have an entry', () => {

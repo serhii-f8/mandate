@@ -17,6 +17,9 @@ export const DECISION_REFUSAL_TEXT: Readonly<Record<DecisionRefusal, (id: string
   comment_invalid: () => 'The comment is longer than 2000 characters or contains control characters.',
 };
 
+/** PRC-7: why a step of a run that has ended is not started, and what is left to do. `RUN_ENDED_TEXT` of packages/widgets is the same sentence. */
+export const PROCESS_ENDED_TEXT = 'The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.';
+
 /** EXE-12: what the three fixed verification codes read as beside a "Not confirmed" item. */
 export const VERIFICATION_CODE_TEXT: Readonly<Record<string, string>> = {
   verify_read_failed: 'could not be read',

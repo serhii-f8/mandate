@@ -26,6 +26,7 @@ import type {
   NewNotification,
   PlanRecord,
   PlanStepState,
+  ProcessRun,
   RunStepState,
   PreparationCompletion,
   RollbackCounts,
@@ -45,6 +46,7 @@ import {
   isExpiryDue,
   planAllowsRollback,
   runAllowsRollback,
+  runGoesOn,
   runStepMayStart,
   planShapeRefusal,
   planStepMayStart,
@@ -869,9 +871,10 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
           // PRC-8: a step of a run starts only over completed earlier write steps, read under the run lock, which a
           // rollback request of an earlier step takes too. A membership that changed since the unlocked read is refused.
           if (record.processRun !== undefined) {
-            if (record.processRun.id !== lockedRun || !runStepMayStart(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) {
-              return { ok: false, reason: 'process_blocked' };
-            }
+            if (record.processRun.id !== lockedRun?.id) return { ok: false, reason: 'process_blocked' };
+            // PRC-7: read with the run lock, which the end of a run and a request to cancel it wait for.
+            if (!runGoesOn(lockedRun)) return { ok: false, reason: 'process_ended' };
+            if (!runStepMayStart(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) return { ok: false, reason: 'process_blocked' };
           }
           // Starts of one requester serialize here, before the usage is read (POL-4). At READ
           // COMMITTED each later statement sees the starts that committed while this one waited.
@@ -1259,7 +1262,7 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
           // PRC-8: the same rule over the write steps of a process run, read under the run lock. Membership is frozen
           // once a change-set left `prepared` (migration 0019); another run than the locked one is refused.
           if (record.processRun !== undefined) {
-            if (record.processRun.id !== lockedRun || !runAllowsRollback(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) {
+            if (record.processRun.id !== lockedRun?.id || !runAllowsRollback(record.processRun.position, await stepsOfRun(tx, record.processRun.id))) {
               return { ok: false, reason: 'process_order' };
             }
           }
@@ -1682,14 +1685,19 @@ async function lockPlanOf(tx: DbExecutor, changesetId: string): Promise<string |
 
 /**
  * PRC-8: locks the process run row of a change-set FOR NO KEY UPDATE, before the change-set's own lock, and answers
- * its ID; undefined, and nothing locked, outside a run. As `lockPlanOf`.
+ * its ID with whether it goes on (PRC-7), as read with the lock; undefined, and nothing locked, outside a run. As
+ * `lockPlanOf`.
  */
-async function lockRunOf(tx: DbExecutor, changesetId: string): Promise<string | undefined> {
+async function lockRunOf(tx: DbExecutor, changesetId: string): Promise<Pick<ProcessRun, 'id' | 'status' | 'cancelRequested'> | undefined> {
   const [unlocked] = await tx.select({ runId: changeSet.processRunId }).from(changeSet).where(eq(changeSet.id, changesetId));
   const runId = unlocked?.runId ?? null;
   if (runId === null) return undefined;
-  await tx.select({ id: processRun.id }).from(processRun).where(eq(processRun.id, runId)).for('no key update');
-  return runId;
+  const [run] = await tx
+    .select({ id: processRun.id, status: processRun.status, cancelRequested: processRun.cancelRequested })
+    .from(processRun)
+    .where(eq(processRun.id, runId))
+    .for('no key update');
+  return run;
 }
 
 /** PRC-8: the write steps of a process run that have a change-set, in position order, with what each wrote. */

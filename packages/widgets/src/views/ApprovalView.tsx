@@ -6,7 +6,7 @@ import { Notice } from '../components/Notice.js';
 import { FilesSection } from '../components/FilesSection.js';
 import { RawArguments } from '../components/RawArguments.js';
 import { PlanSection } from '../components/PlanSection.js';
-import { RunSection } from '../components/RunSection.js';
+import { RUN_ENDED_TEXT, RunSection } from '../components/RunSection.js';
 import { Pager } from '../components/Pager.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { formatDateTime, plural } from '../format.js';
@@ -141,14 +141,17 @@ function DecisionPanel(props: Props & { action: Action; origin: Origin | undefin
       </>
     );
   }
-  const canStart = viewer.canStart && start !== undefined;
+  // PRC-7: a step whose run has ended is not started; the reason takes the button's place.
+  const ended = data.run?.ended === true;
+  const canStart = viewer.canStart && start !== undefined && !ended;
   // Nothing to act on: say so plainly, and leave the panel unmarked.
   const open = body !== null || canStart;
-  if (!open) body = <p>{`Nothing to decide: this change-set is ${data.status}.`}</p>;
+  if (!open && !ended) body = <p>{`Nothing to decide: this change-set is ${data.status}.`}</p>;
   return (
     <section aria-label="Decision" className={open ? 'decision open' : 'decision'}>
       <h2>Decision</h2>
       {body}
+      {ended ? <p>{RUN_ENDED_TEXT}</p> : null}
       {canStart ? (
         <button
           type="button"
@@ -195,7 +198,7 @@ export function ApprovalView({ data, actions, onData }: Props): ReactElement {
           <Time iso={data.expiresAt} />
         </p>
         <PlanSection plan={data.plan} />
-      <RunSection run={data.run} />
+        <RunSection run={data.run} showEnd={false} />
       </section>
       <section aria-label="Request">
         <h2>Request</h2>

@@ -596,7 +596,7 @@ export type RollbackRequestOutcome =
 /**
  * `plan_blocked`: a plan step whose predecessor is not `completed` (EXE-13). `process_blocked`: a step
  * of a process run with an earlier write step that is not `completed` (PRC-8). `process_ended`: a step
- * of a process run that is no longer running (PRC-7).
+ * of a process run that has ended or was asked to cancel (PRC-7).
  */
 export type StartRefusal =
   | 'process_blocked'

@@ -9,6 +9,7 @@
  */
 import {
   canView,
+  runGoesOn,
   runVisibleTo,
   type ChangeSetRecord,
   type ChangeSetRepository,
@@ -78,6 +79,8 @@ export interface RunBlock {
   readonly position: number;
   readonly of: number;
   readonly visible?: boolean;
+  /** PRC-7: the run ended, or was asked to cancel, before the change-set was started, so it will not be. Absent otherwise. */
+  readonly ended?: true;
 }
 
 /** The rule is `runVisibleTo` of core, which the list of runs filters by as well (PRC-13). */
@@ -143,8 +146,11 @@ export async function runPage(
   };
 }
 
+/** The statuses of a change-set whose execution has not been asked for yet, so the end of its run still stops it. */
+const NOT_STARTED: readonly ChangeSetStatus[] = ['preparing', 'prepared', 'pending_approval', 'approved'];
+
 /** The run block of `record`; undefined outside a run and when the run or the step cannot be read. */
-export async function runBlock(deps: RunAccess, record: Pick<ChangeSetRecord, 'processRun'>, viewer?: RunViewer): Promise<RunBlock | undefined> {
+export async function runBlock(deps: RunAccess, record: Pick<ChangeSetRecord, 'processRun' | 'status'>, viewer?: RunViewer): Promise<RunBlock | undefined> {
   if (record.processRun === undefined) return undefined;
   const run = await deps.runs.get(record.processRun.id);
   const step = run?.definition.steps[record.processRun.position];
@@ -157,5 +163,6 @@ export async function runBlock(deps: RunAccess, record: Pick<ChangeSetRecord, 'p
     position: record.processRun.position + 1,
     of: run.definition.steps.length,
     ...(viewer === undefined ? {} : { visible: maySee(deps, run, viewer) }),
+    ...(NOT_STARTED.includes(record.status) && !runGoesOn(run) ? { ended: true as const } : {}),
   };
 }

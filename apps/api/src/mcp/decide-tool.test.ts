@@ -297,6 +297,16 @@ describe('APR-8 decide_changeset widget tool', () => {
     expect(answer.structuredContent).toEqual({ changesetId: ID, status: 'approved', start: { ok: false, reason: 'plan_blocked' } });
   });
 
+  it('PRC-7 an approval of a step whose run has ended is recorded, and the answer says that it will not be executed', async () => {
+    const s = await setup();
+    s.executor.refusal = { ok: false, reason: 'process_ended' };
+    const answer = await s.call(bob);
+    expect(text(answer)).toBe(
+      `Decision recorded for change-set ${ID}: approved. The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.`,
+    );
+    expect(answer.structuredContent).toEqual({ changesetId: ID, status: 'approved', start: { ok: false, reason: 'process_ended' } });
+  });
+
   it('the last widget approval reports an unavailable executor', async () => {
     const s = await setup();
     s.executor.unavailable = true;

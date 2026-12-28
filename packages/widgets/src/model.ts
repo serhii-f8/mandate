@@ -78,6 +78,8 @@ export interface RunModel {
   position: number;
   of: number;
   href?: string;
+  /** PRC-7: the run has ended and the change-set was not started, so it will not be; decided by the server. */
+  ended?: boolean;
 }
 /** APR-5, UI-2: a file a call sends, as the server's detail describes it. */
 export interface FileItem {

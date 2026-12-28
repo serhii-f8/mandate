@@ -40,8 +40,8 @@ export const statsSchema = z.object({
 
 const progressSchema = z.object({ total: z.number(), done: z.number(), failed: z.number(), skipped: z.number() });
 
-/** APR-5: the run block of `get_changeset` and of the review detail; `visible` is on the detail only and unused here. */
-const runSchema = z.object({ title: z.string(), step: z.string(), position: z.number(), of: z.number() });
+/** APR-5: the run block of `get_changeset` and of the review detail; `visible` is on the detail only and unused here. `ended` only when the run has ended (PRC-7). */
+const runSchema = z.object({ title: z.string(), step: z.string(), position: z.number(), of: z.number(), ended: z.boolean().optional() });
 
 /** CS-9, UI-4: the plan block of `get_changeset` and of the review detail; `visible` is on the detail only and unused here. */
 const planSchema = z.object({

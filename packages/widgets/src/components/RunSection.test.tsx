@@ -26,6 +26,11 @@ describe('APR-5 UI-8 the run section of a change-set', () => {
     expect(container.textContent).toContain('<img src=x onerror=alert(1)>');
   });
 
+  it('PRC-7 says that the change-set will not be executed when its run has ended', () => {
+    render(<RunSection run={{ ...run, ended: true }} />);
+    expect(screen.getByText('The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.')).toBeDefined();
+  });
+
   it('APR-5 nothing is rendered for a change-set outside a run', () => {
     const { container } = render(<RunSection run={undefined} />);
     expect(container.childElementCount).toBe(0);

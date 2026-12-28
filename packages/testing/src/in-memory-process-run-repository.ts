@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { runNotificationKind, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
+import { runGoesOn, runNotificationKind, runVisibleTo, TriggerRunExistsError, type AuditEventInput, type ProcessRun, type ProcessRunRepository, type RunListFilter, type RunStatus, type RunStep, type RunStepChange, type StepStatus, type StopCode } from '@mandate/core';
 import { InMemoryAuditLog } from './in-memory-audit-log.js';
 import { InMemoryNotificationOutbox } from './in-memory-notification-outbox.js';
 
@@ -30,6 +30,12 @@ export class InMemoryProcessRunRepository implements ProcessRunRepository {
   /** Whether a run with this ID exists; the in-memory change-set repository asks, as the foreign key does. */
   has(id: string): boolean {
     return this.entries.has(id);
+  }
+
+  /** Whether the run may still start a write (PRC-7); the in-memory change-set repository asks at a start. */
+  goesOn(id: string): boolean {
+    const run = this.entries.get(id)?.run;
+    return run !== undefined && runGoesOn(run);
   }
 
   async create(run: ProcessRun, audit: AuditEventInput): Promise<void> {

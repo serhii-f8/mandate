@@ -1980,6 +1980,52 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
             expect(await eventsOf(c, second)).toHaveLength(before);
           }));
 
+        it('PRC-7 a step of a run that has ended does not start: process_ended, nothing written', async () =>
+          withRepo(async (c) => {
+            for (const status of ['cancelled', 'stopped', 'completed'] as const) {
+              const run = contractRun();
+              await c.runs.create(run, runEvent(run, 'process.started'));
+              const id = await stepOf(c, run.id, 0);
+              const record = await c.repository.get(id);
+              if (record === undefined) throw new Error('missing change-set');
+              const submitted = await submitChangeSet(c.repository, record, { at: NOW });
+              expect(await c.runs.end(run.id, status, status === 'stopped' ? 'expired' : undefined, runEvent(run, 'process.ended'))).toBe(true);
+              // An approval of a step whose run ended is still recorded; only the start is refused.
+              expect((await recordApproval(c.repository, submitted, { approver: 'bob' })).status).toBe('approved');
+              const before = (await eventsOf(c, id)).length;
+              expect(await start(c, id), status).toEqual({ ok: false, reason: 'process_ended' });
+              const after = await c.repository.get(id);
+              expect(after?.status).toBe('approved');
+              expect(after).not.toHaveProperty('executionRequest');
+              expect(await eventsOf(c, id)).toHaveLength(before);
+              // It is still its requester's to cancel.
+              expect((await c.repository.transition(id, ['approved'], 'cancelled', auditEvent(id)))?.status).toBe('cancelled');
+            }
+          }));
+
+        it('PRC-7 a step of a run someone asked to cancel does not start, although the run has not ended yet: process_ended, nothing written', async () =>
+          withRepo(async (c) => {
+            const runId = await runOf(c);
+            const id = await stepOf(c, runId, 0);
+            expect(await c.runs.requestCancel(runId)).toBe('requested');
+            expect((await c.runs.get(runId))?.status).toBe('running');
+            const before = (await eventsOf(c, id)).length;
+            expect(await start(c, id)).toEqual({ ok: false, reason: 'process_ended' });
+            expect((await c.repository.get(id))?.status).toBe('prepared');
+            expect(await eventsOf(c, id)).toHaveLength(before);
+          }));
+
+        it('PRC-7 PRC-8 a step of an ended run over an earlier step that is not completed answers process_ended: waiting would not help', async () =>
+          withRepo(async (c) => {
+            const run = contractRun();
+            await c.runs.create(run, runEvent(run, 'process.started'));
+            await stepOf(c, run.id, 0);
+            const second = await stepOf(c, run.id, 1);
+            expect(await start(c, second)).toEqual({ ok: false, reason: 'process_blocked' });
+            await c.runs.end(run.id, 'cancelled', undefined, runEvent(run, 'process.ended'));
+            expect(await start(c, second)).toEqual({ ok: false, reason: 'process_ended' });
+          }));
+
         it('PRC-8 a start and a rollback request of the earlier step at once: never both', async () =>
           withRepo(async (c) => {
             const runId = await runOf(c);

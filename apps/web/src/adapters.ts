@@ -85,7 +85,7 @@ function filesOf(detail: ChangeSetDetail): { files?: FileItem[] } {
 function runOf(detail: ChangeSetDetail): { run?: RunModel } {
   const run = detail.run;
   if (run === undefined) return {};
-  return { run: { title: run.title, step: run.step, position: run.position, of: run.of, ...(run.visible === true ? { href: processRunPath(run.id) } : {}) } };
+  return { run: { title: run.title, step: run.step, position: run.position, of: run.of, ...(run.visible === true ? { href: processRunPath(run.id) } : {}), ...(run.ended === true ? { ended: true } : {}) } };
 }
 
 /** CS-9, UI-4: the plan; a step links to its page only when the server marked it `visible` (SEC-1). */

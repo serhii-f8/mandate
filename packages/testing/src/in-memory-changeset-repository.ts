@@ -106,13 +106,22 @@ type CreatePlanRequest = Parameters<ChangeSetRepository['createPlan']>[0];
 type CreatePlanResult = Awaited<ReturnType<ChangeSetRepository['createPlan']>>;
 type PlanStepsResult = Awaited<ReturnType<ChangeSetRepository['planSteps']>>;
 
+/** What the change-set repository asks of the runs; synchronous, as part of one transaction. */
+interface RunLookup {
+  has(id: string): boolean;
+  goesOn(id: string): boolean;
+}
+
 export interface InMemoryChangeSetRepositoryOptions {
   /** The clock `requestRollback` judges the window on and stamps `updatedAt` with (PostgreSQL: `statement_timestamp()`). */
   readonly now?: () => Date;
   /** CS-10: where `create` checks and records file links. Without it, `files` on a new change-set are refused. */
   readonly files?: InMemoryFileStore;
-  /** PRC-6: where `create` checks that a change-set's process run exists, as the foreign key does. Without it, any run ID is taken. */
-  readonly runs?: { has(id: string): boolean };
+  /**
+   * Where `create` checks that a change-set's process run exists, as the foreign key does (PRC-6), and `startExecution`
+   * that it goes on (PRC-7). Without it, any run ID is taken and no run ends.
+   */
+  readonly runs?: RunLookup;
 }
 
 function copyDate(d: Date): Date {
@@ -148,7 +157,7 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
 
   private readonly now: () => Date;
   private readonly fileStore: InMemoryFileStore | undefined;
-  private readonly runs: { has(id: string): boolean } | undefined;
+  private readonly runs: RunLookup | undefined;
 
   constructor(
     audit: InMemoryAuditLog = new InMemoryAuditLog(),
@@ -583,6 +592,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     // EXE-13: a plan step starts only after the step before it completed.
     if (record.plan !== undefined && !planStepMayStart(record.plan.step, this.stepsOf(record.plan.id))) {
       return { ok: false, reason: 'plan_blocked' };
+    }
+    // PRC-7: a step of a run that ended, or that somebody asked to cancel, does not start.
+    if (record.processRun !== undefined && this.runs !== undefined && !this.runs.goesOn(record.processRun.id)) {
+      return { ok: false, reason: 'process_ended' };
     }
     // PRC-8: a step of a run starts only over completed earlier write steps.
     if (record.processRun !== undefined && !runStepMayStart(record.processRun.position, this.runStepsOf(record.processRun.id))) {

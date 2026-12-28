@@ -123,6 +123,15 @@ export function runStepMayStart(position: number, steps: readonly RunStepState[]
   return steps.every((s) => s.position >= position || s.status === 'completed');
 }
 
+/**
+ * PRC-7: whether a run may still start a write. An ended run may not, nor one somebody asked to
+ * cancel: its workflow ends it at its next look, and until then no write starts. The start and the
+ * guard before the first write (PRC-15) both ask here, so they cannot disagree.
+ */
+export function runGoesOn(run: Pick<ProcessRun, 'status' | 'cancelRequested'>): boolean {
+  return run.status === 'running' && !run.cancelRequested;
+}
+
 /** PRC-9: an audit event of a run. Details are IDs, codes and counts; never an input or an argument value (SEC-3). */
 export function processAuditEvent(input: {
   readonly id: string;

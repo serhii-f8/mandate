@@ -204,7 +204,7 @@ describe('PRC-7 process workflow', () => {
       await expect(handle.result()).resolves.toEqual({ status: 'cancelled' });
       expect(await worker.runs.get(runId)).toMatchObject({ status: 'cancelled' });
       expect(await infra.repository.ofProcessStep(runId, 2)).toBeUndefined();
-      // The change-set is an ordinary one and stays the starter's to cancel or confirm.
+      // The change-set stays the starter's to cancel; it does not start any more (PRC-7, the repository contract).
       expect((await infra.repository.get(prepared.id))?.status).toBe('prepared');
     });
   });

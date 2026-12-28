@@ -355,6 +355,25 @@ describe('ApprovalView', () => {
     expect((await decision().findByRole('alert')).textContent).toBe('Not started: executor_unavailable');
   });
 
+  it('PRC-7 a step whose run has ended shows why it will not be executed in place of the start button, once', () => {
+    const run = { title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const data = { ...deciding({ canDecide: false, reason: 'not_pending' }), status: 'approved' };
+    setup({ ...data, run: { ...run, ended: true } });
+    expect(decision().getByText('The process run this change-set belongs to has ended, so it will not be executed. Cancel it, or start the process again.')).toBeDefined();
+    expect(screen.getAllByText(/has ended/)).toHaveLength(1);
+    expect(decision().queryByRole('button')).toBeNull();
+    expect(decision().queryByText(/Nothing to decide/)).toBeNull();
+    cleanup();
+    setup({ ...data, run });
+    expect(screen.queryByText(/has ended/)).toBeNull();
+  });
+
+  it('PRC-7 an approver who can still decide on a step of an ended run is told that it will not be executed', () => {
+    setup({ ...deciding({ canDecide: true }), run: { title: 'Close a release', step: 'rename', position: 2, of: 3, ended: true } });
+    expect(decision().getByText(/has ended/)).toBeDefined();
+    expect(decision().getByRole('button', { name: 'Reject' })).toBeDefined();
+  });
+
   it('APR-7 a started change-set replaces the data; without the start action no button shows', async () => {
     const started = detail({ status: 'executing' });
     const start = vi.fn((): Promise<ActionResult<ApprovalViewModel>> => Promise.resolve({ ok: true, value: started }));

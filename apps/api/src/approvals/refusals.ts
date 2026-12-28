@@ -70,6 +70,7 @@ export const REFUSAL_STATUS: Readonly<Record<PageRefusal, 400 | 403 | 404 | 409>
   // errors), this step can never start, which the plan block's line on the page says ("Blocked: ...").
   plan_blocked: 409,
   process_blocked: 409,
+  // PRC-7: the run ended or was asked to cancel; the change-set keeps its status and can still be cancelled.
   process_ended: 409,
 };
 

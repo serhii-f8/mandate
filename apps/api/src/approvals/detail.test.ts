@@ -423,6 +423,15 @@ describe('viewerBlock', () => {
     const approved = pending({ status: 'approved' });
     expect(viewerBlock(approved, [daveApproved], erin, NOW)).toMatchObject({ canStart: true, canDecide: false, reason: 'not_pending' });
   });
+
+  it('PRC-7 viewer.canStart is false for a step whose run has ended, and the detail says that it has', () => {
+    const run = { id: '44444444-4444-4444-8444-444444444444', processId: 'release.close', title: 'Close a release', step: 'rename', position: 2, of: 3 };
+    const input = { changeset: pending({ status: 'approved' }), approvals: [daveApproved], viewer: erin, now: NOW, rollback: NO_ROLLBACK };
+    expect(changesetDetail({ ...input, run }).viewer.canStart).toBe(true);
+    const ended = changesetDetail({ ...input, run: { ...run, ended: true } });
+    expect(ended.viewer).toStrictEqual({ ...viewerBlock(input.changeset, input.approvals, erin, NOW), canStart: false });
+    expect(ended.run).toEqual({ ...run, ended: true });
+  });
 });
 
 describe('checkPageStart', () => {
