@@ -4,6 +4,16 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
+## 1.6.0
+
+The platform is additive: the configuration schema and the extension kit are 1.6.0, the connector
+SDK stays 1.5.0, and a configuration that loaded on 1.5.0 loads, with warnings where a new check
+found something. It adds reports over Mandate's own record with CSV download, a list of process
+runs, notifications when a run ends, triggers for packaged processes, loader warnings and a kit
+check of a package against the presets it is bound to.
+**The three tracker presets are 2.0.0 and breaking:** a configuration that pins one with `^1.0.0`
+does not load until it is moved. See [Upgrading](docs/guide/upgrading.md#upgrading-to-160).
+
 ### Added
 
 - Reports over what went through Mandate. A report source can be `records: changesets` or `records: approvals` with a `window`, read from the installation's own tables: changes per week or by operation, the average time to a decision (`avg`, new beside `count` and `sum`), decisions by outcome, what was rolled back. Such a report is for roles with `view_audit`, on the trusted pages only, and shows no argument, item value or comment. `examples/reports/activity.yaml` (RPT-7, ADR 0093).

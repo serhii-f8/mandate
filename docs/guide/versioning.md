@@ -1,7 +1,7 @@
 # Versioning
 
 This page says what you can rely on when you upgrade, and how breaking changes are announced.
-The product follows [semantic versioning](https://semver.org). The current release is 1.5.0; the next is 1.6.0.
+The product follows [semantic versioning](https://semver.org). The current release is 1.6.0.
 
 ## What is versioned
 
