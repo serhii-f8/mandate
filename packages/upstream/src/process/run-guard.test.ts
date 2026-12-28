@@ -419,6 +419,39 @@ describe('PRC-15 PRC-7 a change-set that is not the waiting step of a running ru
     expect(t.rows('process.ended')).toHaveLength(1);
   });
 
+  it('PRC-15 the run was asked to cancel: process_ended, nothing read, and the run is left to its workflow to end', async () => {
+    const t = await setup();
+    await t.runs.requestCancel(RUN);
+    expect(await t.check()).toEqual(ENDED);
+    expect(t.calls).toHaveLength(0);
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'running', cancelRequested: true });
+    expect(t.rows('process.ended')).toHaveLength(0);
+  });
+
+  it('PRC-15 the run is asked to cancel while the guard reads and every requirement holds: process_ended, the run not ended here', async () => {
+    const t = await setup();
+    t.state.answer = (operationId, args) => {
+      void t.runs.requestCancel(RUN);
+      return upstream()(operationId, args);
+    };
+    expect(await t.check()).toEqual(ENDED);
+    expect(t.calls.length).toBeGreaterThan(0);
+    expect(await t.runs.get(RUN)).toMatchObject({ status: 'running' });
+    expect(t.rows('process.ended')).toHaveLength(0);
+  });
+
+  it('PRC-15 the run ends while the guard reads and every requirement holds: process_ended', async () => {
+    const t = await setup();
+    let ended: Promise<boolean> | undefined;
+    t.state.answer = (operationId, args) => {
+      ended ??= t.runs.end(RUN, 'cancelled', undefined, t.event('x', 'process.ended'));
+      return upstream()(operationId, args);
+    };
+    expect(await t.check()).toEqual(ENDED);
+    expect(await ended).toBe(true);
+    expect(t.rows('process.ended')).toHaveLength(1);
+  });
+
   it('PRC-15 the run stopped with one of the codes of the guard at another step: process_ended', async () => {
     const t = await setup();
     await t.runs.end(RUN, 'stopped', 'policy_denied', t.event('x', 'process.ended'), { stepId: 'open', from: ['read_done'], change: { status: 'stopped', code: 'no_grant' } });

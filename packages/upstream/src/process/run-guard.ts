@@ -79,6 +79,11 @@ function outcomeOf(stopCode: StopCode | undefined): RunGuardFailure | undefined 
   }
 }
 
+/** Whether a run may still start a write: once someone asked to cancel it, none starts; its workflow ends it. */
+function goesOn(run: ProcessRun | undefined): run is ProcessRun {
+  return run?.status === 'running' && !run.cancelRequested;
+}
+
 export function createRunGuard(deps: RunGuardDeps): (configuration: LoadedConfiguration) => RunGuard {
   const { runs, repository, heartbeat } = deps;
 
@@ -93,7 +98,7 @@ export function createRunGuard(deps: RunGuardDeps): (configuration: LoadedConfig
     // An earlier attempt stopped the run here and died before its answer was recorded: the same answer again.
     if (run.status === 'stopped' && row?.status === 'stopped') return { ended: outcomeOf(run.stopCode) ?? 'process_ended' };
     const step = run.definition.steps[position];
-    if (run.status !== 'running' || row?.status !== 'waiting' || step === undefined) return { ended: 'process_ended' };
+    if (!goesOn(run) || row?.status !== 'waiting' || step === undefined) return { ended: 'process_ended' };
     if ((await repository.ofProcessStep(runId, position))?.id !== changesetId) return { ended: 'process_ended' };
     return { run, row, step, rows };
   };
@@ -171,7 +176,9 @@ export function createRunGuard(deps: RunGuardDeps): (configuration: LoadedConfig
         results.set(source.id, result);
       }
       const failed = failedRequirement(step.require, { input: run.input, results });
-      return failed === undefined ? { ok: true } : stop(refusal('requirement_failed', failed));
+      if (failed !== undefined) return stop(refusal('requirement_failed', failed));
+      // The reads take time: one more look narrows the window in which a cancel is missed; it cannot close it.
+      return goesOn(await runs.get(runId)) ? { ok: true } : { ok: false, outcome: 'process_ended' };
     },
   });
 }
