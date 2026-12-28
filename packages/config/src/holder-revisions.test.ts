@@ -176,6 +176,7 @@ describe('CFG-4 AUD-1 configuration from revisions', () => {
       '    upstream: { method: GET, path: /extra, query: { page: { arg: page } } }',
       '    input_schema: { type: object, properties: { page: { type: integer } } }',
       '    paging: { page_arg: page, page_size_arg: page }',
+      '    title: Extra search',
       '',
     ].join('\n');
     await writeFile(join(dir, 'zz-warn.yaml'), yaml);

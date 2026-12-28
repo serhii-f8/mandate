@@ -16,6 +16,7 @@ import { toFileSettings } from './files.js';
 import { pathToString, sortIssues, type ConfigIssue } from './issues.js';
 import { bindPackagedContent, type PackagedCall } from './package-content.js';
 import { checkReports } from './reports.js';
+import { instructionWarning, toolNameWarning, untitledWarning } from './tool-warnings.js';
 import type { ReportConfig } from './report-schema.js';
 import { checkProcesses, toProcessRunSettings, type OperationPaging, type ProcessRunSettings } from './processes.js';
 import type { ProcessConfig, TriggerConfig } from './process-schema.js';
@@ -673,6 +674,26 @@ export async function loadConfigurationSources(sources: readonly { file: string;
   const added = { names: new Set(TOOL_NAMES_ADDED), message: TOOL_NAME_ADDED_WARNING };
   for (const { definition, located } of registry.all.values()) {
     if (added.names.has(definition.toolName)) warn(located.source, [...located.path, 'id'], added.message);
+  }
+
+  // MCP-12, MCP-13, SEC-6 (ADR 0085): what an operation's tool would be served as.
+  const overrideById = new Map(overrides.map((o) => [o.value.operation, o]));
+  for (const { definition, located, enabled } of registry.all.values()) {
+    if (!enabled) continue;
+    const override = overrideById.get(definition.id);
+    const id = [...located.path, 'id'];
+    const untitled = untitledWarning(definition.title, definition.id);
+    if (untitled !== undefined) warn(located.source, id, untitled);
+    const tooLong = toolNameWarning(definition.toolName);
+    if (tooLong !== undefined) {
+      if (override?.value.tool_name === undefined) warn(located.source, id, tooLong);
+      else warn(override.source, [...override.path, 'tool_name'], tooLong);
+    }
+    const instructs = instructionWarning(definition.description);
+    if (instructs !== undefined) {
+      if (override?.value.description === undefined) warn(located.source, id, instructs);
+      else warn(override.source, [...override.path, 'description'], instructs);
+    }
   }
 
   const processPass = checkProcesses({

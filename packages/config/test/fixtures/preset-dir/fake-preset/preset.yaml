@@ -21,6 +21,7 @@ operations:
       response: { items: items, total: total, fields_from_arg: fields }
   - id: fake.get_item
     risk: read
+    title: Get item
     description: Get one item by SKU.
     input_schema:
       type: object

@@ -146,7 +146,8 @@ describe('CFG-3 CFG-4 the api follows applied revisions', () => {
       ['system:api', 'ok', 'notify'],
     ]);
     const notify = rows[1];
-    expect(notify?.details).toEqual({ revision: appliedRevision?.id, hash: appliedRevision?.hash, service: 'api', trigger: 'notify', presets: [], warnings: 0 });
+    // MCP-12: one operation of the fixture configures no title, so the load counts one warning.
+    expect(notify?.details).toEqual({ revision: appliedRevision?.id, hash: appliedRevision?.hash, service: 'api', trigger: 'notify', presets: [], warnings: 1 });
     expect(notify?.subject).toBeNull();
   });
 

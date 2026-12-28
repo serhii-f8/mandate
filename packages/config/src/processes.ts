@@ -10,6 +10,7 @@
 import { asReference, type ArgTemplate, type ProcessDefinition, type ProcessPredicate, type ProcessReference, type ProcessStep, type TriggerDefinition } from '@mandate/core';
 import type { ArgumentValidator } from './argument-validators.js';
 import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig, type TriggerConfig } from './process-schema.js';
+import { instructionWarning } from './tool-warnings.js';
 import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
 import { pathToString } from './issues.js';
 import type { Located } from './registry.js';
@@ -224,6 +225,9 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
     // A granted process is offered as a tool named by its ID (PRC-4).
     if (toolNames.has(process.id) || input.reserved.has(process.id)) at(source, [...path, 'id'], 'is the name of an operation or a built-in tool');
     else if (input.added?.names.has(process.id) === true) input.warn(source, [...path, 'id'], input.added.message);
+    // SEC-6: the description is served as the tool's, like an operation's.
+    const instructs = instructionWarning(process.description);
+    if (instructs !== undefined) input.warn(source, [...path, 'id'], instructs);
 
     let validator: ArgumentValidator | undefined;
     if (process.input_schema.type !== 'object') at(source, [...path, 'input_schema'], 'must have type: object at its root');

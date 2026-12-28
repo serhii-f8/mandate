@@ -12,6 +12,7 @@ operations:
   - id: issues.search
     connection: tracker
     risk: read
+    title: Issues
     description: Search issues.
     upstream: { method: GET, path: /issues, query: { milestone: { arg: milestone }, state: { arg: state }, page: { arg: page }, limit: { arg: limit } }, response: { items: $, fields_from_arg: fields } }
     input_schema:
@@ -24,6 +25,7 @@ operations:
   - id: issues.closed_fields
     connection: tracker
     risk: read
+    title: Issues
     description: Search issues, closed field list.
     upstream: { method: GET, path: /closed, response: { items: $, fields_from_arg: fields } }
     input_schema: { type: object, properties: { fields: { type: array, items: { type: string, enum: [id, title] } } }, required: [fields] }
@@ -32,12 +34,14 @@ operations:
   - id: issues.unpaged
     connection: tracker
     risk: read
+    title: Issues
     description: Search issues, paging not declared.
     upstream: { method: GET, path: /unpaged }
     input_schema: { type: object, properties: { state: { type: string } } }
   - id: issues.comment
     connection: tracker
     risk: write_opaque
+    title: Issues
     description: Comment on issues.
     upstream: { method: POST, path: /comments }
     input_schema: { type: object, properties: { ids: { type: array, items: { type: string } }, body: { type: string } }, required: [ids] }

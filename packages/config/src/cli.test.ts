@@ -29,7 +29,13 @@ describe('CFG-3 validate command', () => {
   it('says when spec checks were skipped', async () => {
     expect(await run(['validate', DERIVED_DIR])).toEqual({
       code: 0,
-      lines: ['Configuration valid: 1 connections, 2 operations, 0 roles', 'Spec checks skipped: run "mandate validate" in the api for the full check'],
+      // MCP-12: the fixture configures no title.
+      lines: [
+        'warning: config.yaml:8:5 operations[0].id: operation_without_title: no title is configured; "Shop list items" is served',
+        'warning: config.yaml:13:5 operations[1].id: operation_without_title: no title is configured; "Shop get item" is served',
+        'Configuration valid: 1 connections, 2 operations, 0 roles',
+        'Spec checks skipped: run "mandate validate" in the api for the full check',
+      ],
     });
   });
 
@@ -86,6 +92,7 @@ operations:
     upstream: { method: GET, path: /issues, query: { page: { arg: page } } }
     input_schema: { type: object, properties: { page: { type: integer } } }
     paging: { page_arg: page, page_size_arg: page }
+    title: Search issues
 `;
 const WARNING_LINE = 'warning: config.yaml:11:31 operations[0].paging.page_size_arg: names the same argument as page_arg: a read of this operation cannot be paged';
 

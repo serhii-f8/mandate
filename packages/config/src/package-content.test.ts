@@ -135,11 +135,18 @@ describe('EXT-4 processes and reports in a package', () => {
     ]);
   });
 
+  it('CFG-2 MCP-13 a packaged ID that id_prefix takes over 64 characters is refused by the schema, so no warning stands for it', async () => {
+    const prefix = 'p'.repeat(31);
+    const long = `items.${'r'.repeat(30)}`;
+    const result = await load(config(`, bind: { shop: shop }, id_prefix: ${prefix}`).replace('processes: [items.review]', 'processes: []'), { processes: PROCESSES.replace('items.review', long) });
+    expect(result.ok ? [] : result.issues.map((i) => i.path)).toContain('processes[0].id');
+  });
+
   it('EXT-4 an operation the bound connection does not offer is refused where the package names it', async () => {
     const connection = `  - { id: other, adapter: openapi, base_url: https://other.example.test/api, credential_ref: other-token, auth: { scheme: bearer } }
 `;
     const other = `operations:
-  - { id: other.list, connection: other, risk: read, description: List., upstream: { method: GET, path: /list }, input_schema: { type: object, properties: {} } }
+  - { id: other.list, connection: other, risk: read, title: List, description: List., upstream: { method: GET, path: /list }, input_schema: { type: object, properties: {} } }
 `;
     expect(await messages(config(', bind: { shop: other }', other, '', connection))).toEqual([
       '@acme/kit/processes.yaml processes[0].steps[0].call: fake.search_items is not an operation of connection other, which slot "shop" is bound to',

@@ -3,6 +3,7 @@ operations:
   - id: catalog.search_products
     connection: shop
     risk: read
+    title: Catalog search products
     description: Search the catalog by brand.
     upstream:
       method: GET
@@ -20,6 +21,7 @@ operations:
   - id: erp.list_suppliers
     connection: erp
     risk: read
+    title: Erp list suppliers
     description: List suppliers.
     upstream:
       method: GET

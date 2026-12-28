@@ -5,6 +5,7 @@ operations:
   - id: support.lookup_order
     connection: magento
     risk: read
+    title: Look up an order
     description: Look up an order by its number.
     upstream:
       method: GET

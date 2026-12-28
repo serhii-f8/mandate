@@ -9,6 +9,7 @@ import type { ArgumentValidator } from './argument-validators.js';
 import { pathToString } from './issues.js';
 import { checkStepArguments, templateReferences } from './processes.js';
 import type { ReportConfig } from './report-schema.js';
+import { instructionWarning } from './tool-warnings.js';
 import type { CodeOperation } from '@mandate/connector-sdk';
 import { closedFieldNames, propertiesOf, type Located, type OperationBinding, type RegisteredOperation } from './registry.js';
 import type { SourceDocument } from './yaml-source.js';
@@ -75,6 +76,9 @@ export function checkReports(input: ReportPassInput): ReportPassResult {
     // A granted report is offered as a tool named by its ID (RPT-6).
     if (toolNames.has(report.id) || input.reserved.has(report.id)) at(source, [...path, 'id'], 'is the name of an operation, a process or a built-in tool');
     else if (input.added?.names.has(report.id) === true) input.warn(source, [...path, 'id'], input.added.message);
+    // SEC-6: the description is served as the tool's, like an operation's.
+    const instructs = instructionWarning(report.description);
+    if (instructs !== undefined) input.warn(source, [...path, 'id'], instructs);
 
     if (report.input_schema.type !== 'object') at(source, [...path, 'input_schema'], 'must have type: object at its root');
     else {

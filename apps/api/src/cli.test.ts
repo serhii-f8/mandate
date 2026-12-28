@@ -238,6 +238,7 @@ operations:
   - id: audit.get_by_sku
     connection: shop
     risk: read
+    title: Audit get by sku
     description: Products by SKU.
     upstream: { method: GET, path: /V1/products, query: { skus: { arg: skus, join: ',' }, brand: { arg: brand }, fields: { arg: fields, join: ',' } }, response: { items: items, fields_from_arg: fields } }
     input_schema:
@@ -248,6 +249,7 @@ operations:
   - id: audit.search
     connection: shop
     risk: read
+    title: Audit search
     description: Search.
     upstream: { method: GET, path: /V1/products/search, query: { brand: { arg: brand }, current_page: { arg: current_page }, page_size: { arg: page_size }, fields: { arg: fields, join: ',' } }, response: { items: items, fields_from_arg: fields } }
     input_schema:
@@ -258,6 +260,7 @@ operations:
   - id: audit.update_content
     connection: shop
     risk: write
+    title: Audit update content
     description: Update content.
     upstream: { method: POST, path: /async/bulk/V1/products }
     input_schema:
@@ -316,6 +319,7 @@ operations:
     upstream: { method: GET, path: /issues, query: { page: { arg: page } } }
     input_schema: { type: object, properties: { page: { type: integer } } }
     paging: { page_arg: page, page_size_arg: page }
+    title: Search issues
 `;
 const WARNING_LINE = 'warning: config.yaml:11:31 operations[0].paging.page_size_arg: names the same argument as page_arg: a read of this operation cannot be paged';
 

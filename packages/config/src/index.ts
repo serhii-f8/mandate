@@ -49,6 +49,7 @@ export {
   type LoadResult,
 } from './load.js';
 export { presetMandateSchema } from './preset-package.js';
+export { INSTRUCTION_PHRASES } from './tool-warnings.js';
 export { INTEGRITY, packageIntegrity, type PackageIntegrity } from './preset-integrity.js';
 export { bindPackagedContent, type BindContentInput, type BoundContent, type PackagedFile } from './package-content.js';
 export { presetDocumentSchema, resolvePreset, type LoadedPreset, type PresetEntryLocation, type PresetResult } from './presets.js';

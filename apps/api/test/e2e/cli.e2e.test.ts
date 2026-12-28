@@ -193,6 +193,7 @@ operations:
   - id: tools.lookup
     connection: tools
     risk: read
+    title: Look up a record
     description: Look up a record by key.
     upstream: { tool: lookup, pin: 'sha256:${'0'.repeat(64)}' }
 roles:
