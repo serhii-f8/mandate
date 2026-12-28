@@ -249,10 +249,15 @@ delivered.
 The starter may stop a run with `cancel_process_run`. It stops before its next step, and at once
 when it is waiting at a wait step.
 
-A change-set of a run that has ended is never executed, whether the run was cancelled or stopped. A
-start is refused with `process_ended`, from the moment somebody asks to cancel the run. The
-change-set keeps its status: cancel it, or let it expire. Its page and `get_changeset` say why it
-will not be executed. An approver can still approve it; the approval is recorded and starts nothing.
+A change-set that has not been started when its run ends is not executed, whether the run was
+cancelled or stopped. Its start is refused with `process_ended`, from the moment somebody asks to
+cancel the run. The change-set keeps its status: cancel it, or let it expire. Its page and
+`get_changeset` say why it will not be executed. An approver can still approve it; the approval is
+recorded and starts nothing.
+
+Cancelling a run does not stop a change-set that is already writing: it goes on to its end. To stop
+it, its requester cancels the change-set itself with `cancel_changeset`; it then stops after the
+current batch, and what was written stays written until it is rolled back.
 
 ## Wait
 

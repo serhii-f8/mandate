@@ -75,7 +75,7 @@ For notifications:
   a five-step process reads as one piece of work.
 - A 1.5.0 worker that claims a run row cannot render it: it retries with the usual backoff (eight
   attempts, about an hour) and then marks it failed. A 1.6.0 worker that claims it in between
-  delivers it. Upgrade every worker within the hour, workers first, as the upgrade guide says.
+  delivers it. Upgrade every worker within the hour, in the order the upgrade guide gives.
 - A model can now enumerate the caller's runs. Rows carry no input and nothing a step read.
 
 ## Verified

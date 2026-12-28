@@ -17,12 +17,14 @@ docker compose up -d --wait
   by digest (see [Production hardening](production.md)), change the digests instead of building.
 - `docker compose up -d --wait` replaces the containers whose image changed and waits for their
   health checks.
-- Database migrations run when the `api` and `worker` start, and they take a lock, so starting several
-  instances at once is safe. You run nothing by hand.
-- When you replace instances one after another instead of all at once, replace the workers first
-  and the `api` after them. The `api` accepts a configuration as soon as it runs the new version,
-  and a worker that is still old does not know what the new version added: it stops a process run
-  at a step kind it has never heard of (`operation_missing`).
+- Database migrations run when the `api` starts, under a lock, so starting several instances at once
+  is safe. You run nothing by hand. The `worker` does not migrate: with a migration of its version
+  missing it refuses to start (`database schema is not migrated … start api first`).
+- When you replace instances one after another instead of all at once, use this order: one `api`,
+  which applies the migrations; then every worker; then the other `api` instances. Do not apply a
+  configuration that uses something new before every worker is replaced. The new `api` accepts it
+  at once, and a worker that is still old stops a process run at a step kind it has never heard of
+  (`operation_missing`).
 
 Then check the version and readiness:
 
@@ -82,8 +84,10 @@ therefore end `failed` with `requirement_failed`, and its run `stopped`, because
 while it waited. The second reads count against the starter's `calls_per_minute`; raise a limit that
 is only just enough for one pass.
 
-**A change-set of a run that has ended is never executed.** Its start is refused with
-`process_ended`. Two things that worked on 1.6.0 no longer do:
+**A change-set of a run that has ended is not started any more.** Its start is refused with
+`process_ended`, also from the moment somebody asks to cancel the run. A change-set that is already
+writing when its run ends goes on, as on 1.6.0; its requester stops it with `cancel_changeset`. Two
+things that worked on 1.6.0 no longer do:
 
 - The starter of a cancelled run could still carry a prepared change-set through. Now it can only be
   cancelled, or left to expire. Start the process again instead.
@@ -99,10 +103,15 @@ account's role now hear that a firing was skipped or refused, once a day per tri
 ([Be told when a run ends](processes.md#be-told-when-a-run-ends)). A schedule that regularly fires
 behind its own previous run sends one message a day.
 
-Workers first, as always. A 1.6.0 worker does not check guards again and sends no notice of a
-firing, so both hold only once every worker is replaced. While the `api` is still on 1.6.0 it can
-start a change-set of an ended run; a 1.7.0 worker then ends it `failed` with `process_ended`,
-nothing written.
+To replace instances one after another, start one 1.7.0 `api` first: it applies migration 0025, and
+a 1.7.0 worker does not start without it. Then replace every worker, then the other `api`
+instances. In between:
+
+- A 1.6.0 worker beside a new `api` does not check guards again and sends no notice of a firing.
+  Both hold only once every worker is replaced.
+- An `api` still on 1.6.0 can start a change-set of an ended run. A 1.7.0 worker then ends it
+  `failed` with nothing written: with `process_ended`, or, when the run was stopped at that same
+  step by a failed requirement or a denied or cut-short read, with the code of that stop.
 
 Migration 0025 adds a table, `trigger_notification`, and changes no existing one. It is safe beside
 running workflows and beside instances still on 1.6.0, which do not read it.
@@ -174,7 +183,8 @@ table is rewritten once; it is small), and 0023 lets a row of `notification_outb
 process run. Both are safe beside running workflows and beside instances still on 1.5.0, with one
 limit: **upgrade every worker within the hour.** A 1.5.0 worker that picks up the notification of
 an ended run cannot render it, retries for about an hour and then marks it failed; a 1.6.0 worker
-that picks it up in between delivers it. Workers first, as always.
+that picks it up in between delivers it. Start one 1.6.0 `api` first, because only the `api` applies
+migrations, then replace the workers.
 
 Migration 0024 adds an index by time to `change_set` and to `approval`, for reports over the
 installation's own record. It is a plain `CREATE INDEX` and both are built in one transaction:

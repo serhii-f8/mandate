@@ -142,7 +142,7 @@ after every execution that could have passed them has closed. The binding rules 
 [CONTRIBUTING.md](../../CONTRIBUTING.md#temporal-workflow-versioning); for what this means when you
 upgrade, see [Upgrading](upgrading.md).
 
-Database migrations are forward-only and run when the `api` and `worker` start. Never edit one. To go
+Database migrations are forward-only and run when the `api` starts. Never edit one. To go
 back, restore a backup (see [Backup and restore](backup-and-restore.md)).
 
 ## Background

@@ -55,8 +55,8 @@ flowchart LR
 | Temporal | Infrastructure | Durable execution: a workflow survives restarts of `api`, `worker` and Temporal itself |
 | Keycloak | Identity provider | Login, groups, tokens bound to the MCP URL. Bundled as the default; any OIDC provider that issues the same claims can replace it |
 
-Both processes are stateless and can run in several instances. Migrations are forward-only and
-run on start under a lock.
+Both processes are stateless and can run in several instances. Migrations are forward-only;
+the `api` runs them on start under a lock, and a `worker` does not start before they are applied.
 
 ## The path of a read
 

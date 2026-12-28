@@ -133,7 +133,8 @@ its role gets one message per run, with a link to the run's page:
 The message never carries the requirement's code or a number; the run's page does.
 
 A firing that became no run is told to the same channel, once a day per reason, as
-`…: scheduled start did not happen` with the reason: `previous_run_running` (the previous night's
+`Scheduled start of "…" (nightly-release-check) did not happen: …` with the reason:
+`previous_run_running` (the previous night's
 run is still running), `policy_denied` (the role no longer grants an operation of the process) or
 `invalid_input` (the trigger's input no longer fits). **No message is sent** when the role no
 longer lists the process (audit log only, `trigger.refused`) or when the firing was missed while the
@@ -205,8 +206,9 @@ write may take days, so what the second depends on is read again after it.
 | `unconfirmed_write` | `close_code`, `close_plan` | Only when a schedule starts this process and no approval can be asked for: the role asks for none, or the approval cannot be routed | Nothing by this step: its change-set stays prepared and can no longer be started; at `close_plan` **the milestone is closed** | Give the role an approval rule |
 | `invalid_arguments`, `policy_denied`, `read_failed`, `read_truncated`, `operation_missing`, `expired`, cancelled | any | As in the check | Nothing before `close_code` completed; **the milestone is closed** after | As in the check; after `close_code`, see "Half-closed" |
 
-A change-set of a run that was cancelled or stopped is not executed any more, also when somebody
-approves it (`process_ended`). The starter cancels it, or it expires.
+A change-set that has not been started when its run is cancelled or stopped is not executed, also
+when somebody approves it later (`process_ended`). The starter cancels it, or it expires. A close
+already being sent when the run is cancelled is not held back.
 
 **Half-closed.** After `close_code` completed and before `close_plan` did, the milestone is
 closed and the version is open. Starting `release.close` again does not finish it: it stops with

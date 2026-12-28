@@ -69,7 +69,13 @@ For the change-set of an ended run:
 - Two uses of 1.6.0 end. The starter of a cancelled run can no longer carry its change-set through.
   The change-set of a triggered run stopped `unconfirmed_write` can no longer be confirmed by the
   service account over MCP (ADR 0081 left it that way out). The rule has no exception.
-- A 1.6.0 worker does not ask the guards again. Workers are upgraded first.
+- What is refused is the start. A change-set that is already writing when its run is cancelled or
+  stopped goes on: no batch looks at the run. Its requester stops it with `cancel_changeset`
+  (EXE-7).
+- A 1.6.0 worker does not ask the guards again, so the guarantee holds once every worker is
+  replaced. The workers cannot come first: only the `api` migrates, and a worker refuses to start
+  without migration 0025 (ADR 0095). One `api` is replaced, then the workers, then the other `api`
+  instances.
 
 Known limits:
 
