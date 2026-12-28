@@ -89,7 +89,7 @@ describe('MCP-11 list_staged_files', () => {
     const { tool } = await setup();
     expect(tool.name).toBe(LIST_STAGED_FILES_TOOL);
     expect(tool.name).toBe('list_staged_files');
-    expect(tool.readOnlyHint).toBe(true);
+    expect(tool.hints.readOnlyHint).toBe(true);
     expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
     expect(tool.validate({}).ok).toBe(true);
     expect(tool.validate({ x: 1 }).ok).toBe(false);

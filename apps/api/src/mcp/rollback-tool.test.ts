@@ -125,7 +125,7 @@ describe('MCP-8 rollback_changeset', () => {
     for (const bad of [{ changeset_id: ID }, { hash: HASH }, { changeset_id: 'nope', hash: HASH }, { changeset_id: ID, hash: 'sha256:xyz' }, { changeset_id: ID, hash: HASH, extra: 1 }]) {
       expect(tool.validate(bad).ok, JSON.stringify(bad)).toBe(false);
     }
-    expect(tool).toMatchObject({ name: ROLLBACK_TOOL, widget: 'changeset', readOnlyHint: false });
+    expect(tool).toMatchObject({ name: ROLLBACK_TOOL, widget: 'changeset', hints: { readOnlyHint: true } });
     expect(ROLLBACK_TOOL).toBe('rollback_changeset');
     // Listed to every caller, like cancel_changeset (SEC-1: the handler decides per change-set).
     expect('visibleTo' in tool).toBe(false);

@@ -3,7 +3,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import type { Caller } from '@mandate/core';
-import { pingTool } from './builtin-tools.js';
+import { createBuiltinTools, pingTool, type BuiltinToolDeps, type ExclusionWiring } from './builtin-tools.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 
 /** Narrows an answer to a plain tool result; these tests never ask for a task. */
@@ -37,5 +37,28 @@ describe('ping built-in tool', () => {
 
   it('publishes a JSON Schema with an object root', () => {
     expect(pingTool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
+  });
+});
+
+describe('MCP-12 MCP-13 SEC-6 what the built-in tools say of themselves', () => {
+  // Nothing of the dependencies is used before a call but the public URL.
+  const tools = createBuiltinTools({ publicUrl: new URL('https://mandate.example.test'), processRuns: {} } as unknown as BuiltinToolDeps, {} as ExclusionWiring);
+
+  it('MCP-12 MCP-13 every built-in tool has a title, three boolean hints, a name of at most 64 and a description of at most 2000 that does not address the reader', () => {
+    expect(tools).toHaveLength(14);
+    for (const tool of tools) {
+      expect(tool.title.trim(), tool.name).not.toBe('');
+      expect(Object.entries(tool.hints).map(([hint, value]) => [hint, typeof value]).sort(), tool.name).toEqual([
+        ['destructiveHint', 'boolean'],
+        ['openWorldHint', 'boolean'],
+        ['readOnlyHint', 'boolean'],
+      ]);
+      expect(tool.name.length, tool.name).toBeLessThanOrEqual(64);
+      expect(tool.description.length, tool.name).toBeGreaterThan(0);
+      expect(tool.description.length, tool.name).toBeLessThanOrEqual(2000);
+      expect(tool.description, tool.name).not.toMatch(/you must/i);
+      expect(tool.description, tool.name).not.toMatch(/(?:^|[.!?:;]\s+)(?:Pass|Call|Use|Always)\b/i);
+    }
+    expect(new Set(tools.map((tool) => tool.title)).size).toBe(tools.length);
   });
 });

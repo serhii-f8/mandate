@@ -123,7 +123,7 @@ describe('MCP-2 RPT-2 reports in the tool list', () => {
       title: 'Release status',
       description: 'Release status. Open and closed issues of a milestone.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['milestone'], properties: { milestone: { type: 'string', maxLength: 50 } } },
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     });
     expect((await listTools(t.deps, t.req(bob))).map((tool) => tool.name)).not.toContain(REPORT);
   });

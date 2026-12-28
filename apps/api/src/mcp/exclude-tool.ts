@@ -13,6 +13,7 @@ import { excludableIn, excludeItems, type ExclusionDeps } from '../changesets/ex
 import { preparedAnswer, toCallToolResult } from '../changesets/results.js';
 import { notFound } from './changeset-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
 export const EXCLUDE_TOOL = 'exclude_changeset_items';
 
@@ -66,12 +67,12 @@ function refusal(id: string, r: DeriveRefusal): { code: string; result: CallTool
 export function excludeChangesetItemsTool(deps: ExclusionDeps): BuiltinTool {
   return {
     name: EXCLUDE_TOOL,
+    title: 'Remove items from a change-set',
+    hints: CHANGES_OWN_RECORD,
     description:
       'Remove items from a change-set you prepared (or put back items you removed) before submitting it: this creates a new change-set with its own ID and hash; the original stays unchanged, or is cancelled when it is a step of a process run.',
     inputSchema: EXCLUDE_SCHEMA,
     widget: 'changeset',
-    // It creates a change-set, so clients must not treat it as a pure read.
-    readOnlyHint: false,
     validate: createSchemaCompiler()(EXCLUDE_SCHEMA),
     async handler(args, { caller, correlationId, report, snapshot }): Promise<CallToolResult> {
       // `validate` guarantees the shape.

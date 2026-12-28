@@ -73,7 +73,7 @@ describe('MCP-8 rollback_changeset end to end', () => {
       const client = await connectClient({ era: 'modern', baseUrls: [api.url], token });
       try {
         const tool = (await client.listTools()).tools.find((t) => t.name === 'rollback_changeset');
-        expect(tool?.annotations?.readOnlyHint).toBe(false);
+        expect(tool?.annotations?.readOnlyHint).toBe(true);
         expect(tool?.inputSchema.required).toEqual(['changeset_id', 'hash']);
       } finally {
         await client.close();

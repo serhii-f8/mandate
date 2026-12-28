@@ -414,6 +414,8 @@ describe('MCP-7 AUD-1 task answers', () => {
   it('a built-in task answer for a non-declaring request is a tool failure', async () => {
     const rogue: BuiltinTool = {
       name: 'rogue',
+      title: 'Rogue',
+      hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       description: 'rogue',
       inputSchema: { type: 'object' },
       validate: () => ({ ok: true }),
@@ -438,6 +440,8 @@ describe('MCP-7 AUD-1 task answers', () => {
     const seen: boolean[] = [];
     const probe: BuiltinTool = {
       name: 'probe',
+      title: 'Probe',
+      hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       description: 'probe',
       inputSchema: { type: 'object' },
       validate: () => ({ ok: true }),
@@ -609,7 +613,7 @@ describe('APR-8 MCP-2 decide_changeset visibility', () => {
     const { deps, req, audit } = widgetSetup();
     const forDave = await listTools(deps, req(dave));
     expect(forDave.map((t) => t.name)).toEqual(['ping', DECIDE_TOOL]);
-    expect(forDave[1]).toMatchObject({ _meta: { ui: { visibility: ['app'] } }, annotations: { readOnlyHint: false } });
+    expect(forDave[1]).toMatchObject({ _meta: { ui: { visibility: ['app'] } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true } });
     expect(forDave[0]).not.toHaveProperty('_meta');
     // A step role of a rule without allow_widget, and the requester role itself, do not see it.
     expect((await listTools(deps, req(erin))).map((t) => t.name)).toEqual(['ping']);
@@ -659,6 +663,8 @@ function linkSetup(widgets: WidgetCatalog, ops: readonly OperationDefinition[], 
 const LINKED = { ui: { resourceUri: URIS.changeset }, 'ui/resourceUri': URIS.changeset };
 const widgetTool = (name: string, widget?: WidgetKind): BuiltinTool => ({
   name,
+  title: `Title of ${name}`,
+  hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   description: name,
   inputSchema: { type: 'object' },
   ...(widget === undefined ? {} : { widget }),
@@ -711,6 +717,94 @@ describe('MCP-5 tools link their widget', () => {
     const { deps, req } = widgetSetup();
     const tools = await listTools({ ...deps, widgets: catalog() }, req(dave));
     expect(tools.find((t) => t.name === DECIDE_TOOL)?._meta).toEqual({ ui: { visibility: ['app'] } });
+  });
+});
+
+/** Two operations, processes and reports, none in alphabetical order, and titles of spaces. */
+const ORDERED_SOURCE = `version: 1
+connections:
+  - { id: shop, adapter: openapi, base_url: https://shop.example.test/rest, credential_ref: shop, auth: { scheme: bearer } }
+operations:
+  - id: shop.search
+    connection: shop
+    risk: read
+    title: '  '
+    description: Search the shop.
+    upstream: { method: GET, path: /items, response: { items: $, fields_from_arg: fields } }
+    input_schema: { type: object, additionalProperties: false, required: [fields], properties: { fields: { type: array, items: { type: string } } } }
+    fields_arg: fields
+    paging: none
+  - id: shop.add_note
+    connection: shop
+    risk: write_opaque
+    title: Add a note
+    description: Add a note.
+    upstream: { method: POST, path: /notes }
+    input_schema: { type: object, additionalProperties: false, properties: {} }
+processes:
+  - id: shop.walk
+    title: ' '
+    input_schema: { type: object, additionalProperties: false, properties: {} }
+    steps: [{ id: read, call: shop.search, args: { fields: [id] } }]
+  - id: shop.annotate
+    title: Annotate
+    input_schema: { type: object, additionalProperties: false, properties: {} }
+    steps: [{ id: note, call: shop.add_note, args: {} }]
+reports:
+  - id: shop.totals
+    title: ' '
+    input_schema: { type: object, additionalProperties: false, properties: {} }
+    sources: [{ id: found, call: shop.search, args: { fields: [id] } }]
+    blocks: [{ stat: { title: Items, source: found, count: true } }]
+  - id: shop.overview
+    title: Overview
+    input_schema: { type: object, additionalProperties: false, properties: {} }
+    sources: [{ id: found, call: shop.search, args: { fields: [id] } }]
+    blocks: [{ stat: { title: Items, source: found, count: true } }]
+roles:
+  - id: keeper
+    grants: [{ operation: shop.add_note }, { operation: shop.search }]
+    processes: [shop.annotate, shop.walk]
+    reports: [shop.overview, shop.totals]
+    approval: { required: never }
+role_mapping:
+  - { group: keepers, roles: [keeper] }
+`;
+
+describe('MCP-12 MCP-13 what tools/list says of every tool', () => {
+  const listed = async () => {
+    const result = await loadConfigurationSources([{ file: 'config.yaml', text: ORDERED_SOURCE }]);
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    const { deps, req } = setupWith(result.configuration, new FakeInvoker());
+    const never = (): never => {
+      throw new Error('listing starts nothing');
+    };
+    return listTools({ ...deps, builtins: [widgetTool('zeta'), widgetTool('alpha')], processes: { start: never }, reports: { run: never } }, req({ subject: 'kim-id', groups: ['keepers'] }));
+  };
+
+  it('MCP-13 tools/list answers built-in tools, then operations, processes and reports, each in configuration order', async () => {
+    expect((await listed()).map((tool) => tool.name)).toEqual(['zeta', 'alpha', 'shop.search', 'shop.add_note', 'shop.walk', 'shop.annotate', 'shop.totals', 'shop.overview']);
+  });
+
+  it('MCP-12 a configured title of spaces is not served', async () => {
+    const tools = await listed();
+    expect(tools.map((tool) => tool.title)).toEqual(['Title of zeta', 'Title of alpha', 'Shop search', 'Add a note', 'Shop walk', 'Annotate', 'Shop totals', 'Overview']);
+    expect(tools.find((tool) => tool.name === 'shop.walk')?.description).toBe('Shop walk');
+    expect(tools.find((tool) => tool.name === 'shop.totals')?.description).toBe('Shop totals');
+  });
+
+  it('MCP-12 every kind of tool is listed with its three hints', async () => {
+    const hints = (readOnlyHint: boolean, destructiveHint: boolean, openWorldHint: boolean) => ({ readOnlyHint, destructiveHint, openWorldHint });
+    expect(Object.fromEntries((await listed()).map((tool) => [tool.name, tool.annotations]))).toEqual({
+      zeta: hints(true, false, false),
+      alpha: hints(true, false, false),
+      'shop.search': hints(true, false, true),
+      'shop.add_note': hints(false, true, true),
+      'shop.walk': hints(false, false, true),
+      'shop.annotate': hints(false, true, true),
+      'shop.totals': hints(true, false, true),
+      'shop.overview': hints(true, false, true),
+    });
   });
 });
 

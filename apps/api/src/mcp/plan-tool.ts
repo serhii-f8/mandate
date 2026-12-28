@@ -21,6 +21,7 @@ import {
   type PlanRecord,
 } from '@mandate/core';
 import type { BuiltinTool } from './tool-catalog.js';
+import { CHANGES_OWN_RECORD } from './tool-hints.js';
 
 export const PLAN_TOOL = 'create_plan';
 
@@ -86,11 +87,11 @@ export function createPlanTool(deps: PlanToolDeps): BuiltinTool {
 
   return {
     name: PLAN_TOOL,
+    title: 'Put change-sets in order',
+    hints: CHANGES_OWN_RECORD,
     description:
       'Put 2 to 20 change-sets you prepared in an order. Each keeps its own approval; a step starts only after the one before it completed.',
     inputSchema: PLAN_SCHEMA,
-    // It writes the plan, so clients must not treat it as a pure read.
-    readOnlyHint: false,
     validate,
     async handler(args, { caller, correlationId, report }): Promise<CallToolResult> {
       // Parsed again so the handler's types come from the schema; `validate` already admitted the shape.

@@ -157,6 +157,8 @@ describe('MCP-7 server factory', () => {
 
   const probe = (seen: boolean[]): BuiltinTool => ({
     name: 'probe',
+    title: 'Probe',
+    hints: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description: 'probe',
     inputSchema: { type: 'object' },
     validate: () => ({ ok: true }),

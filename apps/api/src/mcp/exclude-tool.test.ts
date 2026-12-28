@@ -93,7 +93,7 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
     const targets = { type: 'array', maxItems: 1000, items: { type: 'string', minLength: 1, maxLength: 512 } };
     expect(tool.name).toBe(EXCLUDE_TOOL);
     expect(EXCLUDE_TOOL).toBe('exclude_changeset_items');
-    expect(tool.readOnlyHint).toBe(false);
+    expect(tool.hints.readOnlyHint).toBe(false);
     expect(tool.description).toBe(
       'Remove items from a change-set you prepared (or put back items you removed) before submitting it: this creates a new change-set with its own ID and hash; the original stays unchanged, or is cancelled when it is a step of a process run.',
     );

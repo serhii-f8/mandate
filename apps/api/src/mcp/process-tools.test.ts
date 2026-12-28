@@ -104,7 +104,7 @@ describe('PRC-13 list_process_runs', () => {
 
   it('PRC-13 is a read-only built-in, listed like the other run tools, that takes a status, a limit of 1 to 50 and a cursor', () => {
     expect(tool.name).toBe(LIST_PROCESS_RUNS_TOOL);
-    expect(tool.readOnlyHint ?? true).toBe(true);
+    expect(tool.hints.readOnlyHint).toBe(true);
     expect(tool.visibleTo?.({ subject: 'bob-id', groups: [] }, { processes: new Map(), reports: new Map(), processGrants: new Map(), policy: { roles: [], operations: [], roleMapping: [], serviceAccounts: [] } } as unknown as LoadedConfiguration)).toBe(false);
     const cursor = encodeRunCursor({ createdAt: new Date('2026-12-26T10:00:00.000Z'), id: RUN });
     for (const good of [{}, { status: 'running' }, { limit: 1 }, { limit: 50 }, { status: 'stopped', limit: 5, cursor }]) expect(tool.validate(good).ok, JSON.stringify(good)).toBe(true);
@@ -164,7 +164,7 @@ describe('PRC-7 get_process_run', () => {
 
   it('PRC-7 is a read-only built-in that takes one run ID', () => {
     expect(tool.name).toBe(GET_PROCESS_RUN_TOOL);
-    expect(tool.readOnlyHint ?? true).toBe(true);
+    expect(tool.hints.readOnlyHint).toBe(true);
     expect(tool.validate({ run_id: RUN }).ok).toBe(true);
     expect(tool.validate({}).ok).toBe(false);
     expect(tool.validate({ run_id: RUN, extra: 1 }).ok).toBe(false);
@@ -204,7 +204,7 @@ describe('PRC-7 cancel_process_run', () => {
 
   it('PRC-7 changes state, so it is not announced read-only', () => {
     expect(tool('requested').name).toBe(CANCEL_PROCESS_RUN_TOOL);
-    expect(tool('requested').readOnlyHint).toBe(false);
+    expect(tool('requested').hints.readOnlyHint).toBe(false);
   });
 
   it('PRC-7 a requested cancel says what happens next', async () => {

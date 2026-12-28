@@ -25,6 +25,7 @@ export type {
   NewConfigRevision,
 } from './config-revision.js';
 export { ANONYMOUS_CALLER, type Caller } from './caller.js';
+export { servedTitle, titleFromId } from './tool-title.js';
 export { toolCallAuditEvent, type ToolCallRecord } from './tool-call-audit.js';
 export type {
   CheckLiteral,

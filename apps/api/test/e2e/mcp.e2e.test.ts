@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestIssuer, type StartedPostgres, type TestIssuer } from '@mandate/testing';
 import type { ConfigurationHolder } from '@mandate/config';
 import {
   auditRows,
   connectClient,
+  FIXTURE_CONFIG,
   modernRequest,
   rawPost,
+  reloadConfiguration,
   startApi,
   startDatabase,
   text,
@@ -84,6 +89,35 @@ describe('MCP-1 stateless Streamable HTTP endpoint at protocol 2026-07-28', () =
     const client = await connectClient({ era: 'legacy', baseUrls: [api.url], token: aliceToken });
     expect(text(await client.callTool({ name: 'ping', arguments: { message: 'old' } }))).toBe('pong: old');
     await client.close();
+  });
+});
+
+describe('MCP-12 the hints follow the configuration', () => {
+  it('MCP-12 a risk class changed by a reload is in the next tools/list', async () => {
+    const configDir = await mkdtemp(join(tmpdir(), 'mandate-hints-e2e-'));
+    await cp(FIXTURE_CONFIG, configDir, { recursive: true });
+    const own = await startApi(databaseUrl, { issuer, configDir });
+    try {
+      const client = await connectClient({ era: 'modern', baseUrls: [own.url], token: await tokenFor(issuer, own, 'bob-id', ['support']) });
+      const lookup = async () => (await client.listTools()).tools.find((tool) => tool.name === 'support.lookup_order');
+      expect(await lookup()).toMatchObject({ title: 'Support lookup order', annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } });
+      const edit = async (name: string, from: RegExp, to: string): Promise<void> => {
+        const file = join(configDir, name);
+        const before = await readFile(file, 'utf8');
+        expect(before).toMatch(from);
+        await writeFile(file, before.replace(from, to));
+      };
+      await edit('operations.yaml', /(- id: support\.lookup_order\n\s+connection: magento\n\s+risk: )read/, '$1write_opaque');
+      await edit('operations.yaml', /method: GET, path: \/V1\/orders/, 'method: POST, path: /V1/orders');
+      // An operation that writes needs an approval rule of the role that has it.
+      await edit('roles.yaml', /- id: support_agent\n/, '- id: support_agent\n    approval: { required: never }\n');
+      expect(await reloadConfiguration(own)).toMatchObject({ ok: true });
+      expect((await lookup())?.annotations).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
+      await client.close();
+    } finally {
+      await own.close();
+      await rm(configDir, { recursive: true });
+    }
   });
 });
 

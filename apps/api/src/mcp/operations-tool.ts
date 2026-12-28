@@ -4,6 +4,7 @@ import { createSchemaCompiler, type PinState } from '@mandate/config';
 import { rolesOf, type GrantDefinition } from '@mandate/core';
 import type { UpstreamToolView } from '@mandate/upstream';
 import type { BuiltinTool } from './tool-catalog.js';
+import { READS_OWN_RECORD } from './tool-hints.js';
 
 const SCHEMA = { type: 'object', properties: {}, additionalProperties: false } as const;
 const validate = createSchemaCompiler()(SCHEMA);
@@ -16,6 +17,8 @@ const validate = createSchemaCompiler()(SCHEMA);
 export function createListMyOperationsTool(upstreamTools?: UpstreamToolView): BuiltinTool {
   return {
     name: 'list_my_operations',
+    title: 'List my operations',
+    hints: READS_OWN_RECORD,
     description: 'List the operations you may use, with your scope and field restrictions.',
     inputSchema: SCHEMA,
     validate,

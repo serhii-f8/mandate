@@ -173,7 +173,7 @@ describe('APR-8 review_changeset approver tool', () => {
       expect(tool.validate(bad).ok, JSON.stringify(bad)).toBe(false);
     }
     expect(tool).toMatchObject({ name: REVIEW_TOOL, widget: 'approval' });
-    expect(tool.readOnlyHint ?? true).toBe(true);
+    expect(tool.hints.readOnlyHint).toBe(true);
   });
 
   it('MCP-2 APR-8 review_changeset is visible to holders of any approval step role and to nobody else', async () => {

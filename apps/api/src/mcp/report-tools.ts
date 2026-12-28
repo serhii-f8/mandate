@@ -8,8 +8,9 @@
  */
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 import type { LoadedConfiguration } from '@mandate/config';
-import { rolesOf, usesActivity, type Caller, type ReportBlockResult, type ReportDefinition, type ReportResult } from '@mandate/core';
+import { rolesOf, servedTitle, usesActivity, type Caller, type ReportBlockResult, type ReportDefinition, type ReportResult } from '@mandate/core';
 import type { RunReportOutcome } from '@mandate/upstream';
+import { reportHints } from './tool-hints.js';
 
 /**
  * The reports a role of the caller lists (RPT-2): what the page or `tools/list` shows and what a
@@ -33,13 +34,14 @@ export function listedReports(
 
 /** A report as a tool: its ID is its name. It only reads. Linked to the report widget when its bundle is present (MCP-5, MCP-6). */
 export function reportTool(definition: ReportDefinition, widgetUri?: string): Tool {
+  const title = servedTitle(definition.title, definition.id);
   return {
     ...(widgetUri === undefined ? {} : { _meta: { ui: { resourceUri: widgetUri }, 'ui/resourceUri': widgetUri } }),
     name: definition.id,
-    title: definition.title,
-    description: definition.description === undefined ? definition.title : `${definition.title}. ${definition.description}`,
+    title,
+    description: definition.description === undefined ? title : `${title}. ${definition.description}`,
     inputSchema: definition.inputSchema as Tool['inputSchema'],
-    annotations: { readOnlyHint: true },
+    annotations: { ...reportHints(definition) },
   };
 }
 

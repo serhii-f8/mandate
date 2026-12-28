@@ -4,6 +4,7 @@ import type { ArgumentCheck, LoadedConfiguration } from '@mandate/config';
 import type { Caller } from '@mandate/core';
 import type { AuditDetails } from './audited-tool.js';
 import type { ToolAnswer } from './tasks/task-result.js';
+import type { ToolHints } from './tool-hints.js';
 import type { Snapshot } from './tool-pipeline.js';
 import type { WidgetKind } from './widget-bundles.js';
 
@@ -25,11 +26,13 @@ export interface BuiltinContext {
  */
 export interface BuiltinTool {
   readonly name: string;
+  /** What a client shows for the tool (MCP-12). */
+  readonly title: string;
   readonly description: string;
   /** JSON Schema published in `tools/list`. */
   readonly inputSchema: Readonly<Record<string, unknown>>;
-  /** Announced in `tools/list`; a built-in that changes state declares false. Default true. */
-  readonly readOnlyHint?: boolean;
+  /** Announced in `tools/list` (MCP-12). */
+  readonly hints: ToolHints;
   /** Published as the tool's `_meta` in `tools/list` (for example MCP Apps `ui.visibility`). */
   readonly meta?: Readonly<Record<string, unknown>>;
   /** The widget whose `ui://` resource `tools/list` links from this tool's `_meta` (MCP-5); not linked when its bundle is absent (MCP-6). */

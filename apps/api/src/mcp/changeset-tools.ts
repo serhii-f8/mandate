@@ -30,6 +30,7 @@ import { planBlock } from '../changesets/plan-view.js';
 import { runBlock } from '../processes/run-view.js';
 import { rollbackBlock } from '../changesets/rollback.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { CHANGES_OWN_RECORD, READS_OWN_RECORD } from './tool-hints.js';
 
 export interface ChangesetToolDeps {
   readonly repository: ChangeSetRepository;
@@ -141,6 +142,8 @@ function verifyingText(record: ChangeSetRecord): string {
 function getChangeset(deps: ChangesetToolDeps): BuiltinTool {
   return {
     name: 'get_changeset',
+    title: 'Show a change-set',
+    hints: READS_OWN_RECORD,
     description: 'Show a change-set you prepared: its status, counts and one page of items.',
     inputSchema: GET_SCHEMA,
     widget: 'changeset',
@@ -222,10 +225,10 @@ function getChangeset(deps: ChangesetToolDeps): BuiltinTool {
 function cancelChangeset(deps: ChangesetToolDeps): BuiltinTool {
   return {
     name: 'cancel_changeset',
+    title: 'Cancel a change-set',
+    hints: CHANGES_OWN_RECORD,
     description: 'Cancel a change-set you prepared, before it is executed.',
     inputSchema: CANCEL_SCHEMA,
-    // It changes a change-set's status, so clients must not treat it as a pure read.
-    readOnlyHint: false,
     validate: compile(CANCEL_SCHEMA),
     async handler(args, { caller, correlationId }) {
       // `validate` guarantees the shape.

@@ -11,6 +11,7 @@ import { processStartCheck, reportViewCheck, type ArgumentCheck, type LoadedConf
 import { authorizeOperationCall, snapshotOf, type RunReportInput, type RunReportOutcome, type Snapshot, type UpstreamToolView } from '@mandate/upstream';
 import {
   rolesOf,
+  servedTitle,
   toolCallAuditEvent,
   type AuditLog,
   type Caller,
@@ -35,6 +36,7 @@ import { listedProcesses, processTool, runAnswer, startFailedAnswer } from './pr
 import { listedReports, reportAnswer, reportFailedAnswer, reportTool } from './report-tools.js';
 import type { ProcessRuns } from '../processes/process-runs.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { operationHints } from './tool-hints.js';
 import type { WidgetCatalog } from './widget-bundles.js';
 
 export interface PipelineDeps {
@@ -102,10 +104,10 @@ function operationTool(op: OperationDefinition, widgets: WidgetCatalog, inputSch
   const uri = linksChangeset(op) ? widgets.uriFor('changeset') : undefined;
   return {
     name: op.toolName,
-    ...(op.title === undefined ? {} : { title: op.title }),
+    title: servedTitle(op.title, op.id),
     description: op.description,
     inputSchema: inputSchema as Tool['inputSchema'],
-    annotations: { readOnlyHint: op.risk === 'read', destructiveHint: op.risk === 'destructive' },
+    annotations: { ...operationHints(op) },
     ...(uri === undefined ? {} : { _meta: uiMeta(undefined, uri) }),
   };
 }
@@ -115,9 +117,10 @@ function builtinTool(tool: BuiltinTool, widgets: WidgetCatalog): Tool {
   const meta = uri === undefined ? tool.meta : uiMeta(tool.meta, uri);
   return {
     name: tool.name,
+    title: tool.title,
     description: tool.description,
     inputSchema: tool.inputSchema as Tool['inputSchema'],
-    annotations: { readOnlyHint: tool.readOnlyHint ?? true },
+    annotations: { ...tool.hints },
     ...(meta === undefined ? {} : { _meta: { ...meta } }),
   };
 }
@@ -162,13 +165,18 @@ function callableReports(deps: PipelineDeps, configuration: LoadedConfiguration,
   return deps.reports === undefined ? [] : listedReports(configuration, caller, 'tool');
 }
 
+/**
+ * The caller's tools, always in this order (MCP-13): built-in tools, operations, processes, reports,
+ * each in configuration order.
+ */
 export async function listTools(deps: PipelineDeps, req: PipelineRequest): Promise<Tool[]> {
   const granted = req.snapshot.engine.grantedOperations(req.caller);
   const builtins = visibleBuiltins(deps.builtins, req.caller, req.snapshot.configuration);
+  const operations = new Map(req.snapshot.configuration.policy.operations.map((op) => [op.id, op]));
   const tools = [
     ...builtins.map((t) => builtinTool(t, deps.widgets)),
     ...operationTools(deps, req.snapshot.configuration, granted),
-    ...callableProcesses(deps, req.snapshot.configuration, req.caller).map(processTool),
+    ...callableProcesses(deps, req.snapshot.configuration, req.caller).map((definition) => processTool(definition, operations)),
     ...callableReports(deps, req.snapshot.configuration, req.caller).map((definition) => reportTool(definition, deps.widgets.uriFor('report'))),
   ];
   try {

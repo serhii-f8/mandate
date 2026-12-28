@@ -118,7 +118,7 @@ describe('MCP-2 PRC-3 processes in the tool list', () => {
       title: 'Audit a brand',
       description: 'Audit a brand. Reads the products of a brand.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['brand'], properties: { brand: { type: 'string', maxLength: 50 } } },
-      annotations: { readOnlyHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     });
     expect((await listTools(t.deps, t.req(bob))).map((tool) => tool.name)).not.toContain(PROCESS);
   });

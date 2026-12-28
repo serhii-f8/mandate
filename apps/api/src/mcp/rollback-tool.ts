@@ -14,6 +14,7 @@ import { pageLink } from '../changesets/links.js';
 import { eligibilityDeps } from '../changesets/rollback.js';
 import { notFound } from './changeset-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { READS_OWN_RECORD } from './tool-hints.js';
 
 export const ROLLBACK_TOOL = 'rollback_changeset';
 
@@ -61,12 +62,12 @@ function refusalText(id: string, r: RollbackRefusal, status: string): string {
 export function rollbackChangesetTool(deps: RollbackToolDeps): BuiltinTool {
   return {
     name: ROLLBACK_TOOL,
+    title: 'Check a rollback',
+    hints: READS_OWN_RECORD,
     description:
       'Check whether a change-set you executed can be rolled back, and how many items it would restore until when. Nothing is changed here: you confirm the rollback on the change-set page.',
     inputSchema: ROLLBACK_SCHEMA,
     widget: 'changeset',
-    // It leads to a write the user confirms on the page, so clients must not treat it as a pure read.
-    readOnlyHint: false,
     validate: createSchemaCompiler()(ROLLBACK_SCHEMA),
     async handler(args, { caller, snapshot, report }): Promise<CallToolResult> {
       // `validate` guarantees the shape.

@@ -16,6 +16,7 @@ import { submitForApprovalTool } from './submit-tool.js';
 import type { ProcessRuns } from '../processes/process-runs.js';
 import { cancelProcessRunTool, getProcessRunTool, listProcessRunsTool } from './process-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { READS_OWN_RECORD } from './tool-hints.js';
 
 const PING_SCHEMA = {
   type: 'object',
@@ -28,6 +29,8 @@ const validatePing = createSchemaCompiler()(PING_SCHEMA);
 /** Checks that Mandate is reachable (Phase 1, kept as a built-in; ADR 0016). */
 export const pingTool: BuiltinTool = {
   name: 'ping',
+  title: 'Check the connection',
+  hints: READS_OWN_RECORD,
   description: 'Check that Mandate is reachable.',
   inputSchema: PING_SCHEMA,
   validate: validatePing,

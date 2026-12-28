@@ -11,11 +11,12 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ArgumentCheck, LoadedConfiguration } from '@mandate/config';
-import { rolesOf, type Caller, type ProcessDefinition } from '@mandate/core';
+import { rolesOf, servedTitle, type Caller, type OperationDefinition, type ProcessDefinition } from '@mandate/core';
 import { runPageLink } from '../changesets/links.js';
 import type { ProcessRuns, RunView } from '../processes/process-runs.js';
 import { decodeRunCursor, parseRunListQuery } from '../processes/run-list.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { CHANGES_OWN_RECORD, processHints, READS_OWN_RECORD } from './tool-hints.js';
 
 export const GET_PROCESS_RUN_TOOL = 'get_process_run';
 export const CANCEL_PROCESS_RUN_TOOL = 'cancel_process_run';
@@ -30,14 +31,15 @@ export function listedProcesses(configuration: Pick<LoadedConfiguration, 'proces
   return [...configuration.processes.values()].filter((definition) => listed.has(definition.id));
 }
 
-/** A process as a tool: its ID is its name. Starting a run changes state, so it is never announced read-only. */
-export function processTool(definition: ProcessDefinition): Tool {
+/** A process as a tool: its ID is its name. `operations` holds the operations its steps may call, by ID (MCP-12). */
+export function processTool(definition: ProcessDefinition, operations: ReadonlyMap<string, Pick<OperationDefinition, 'risk'>>): Tool {
+  const title = servedTitle(definition.title, definition.id);
   return {
     name: definition.id,
-    title: definition.title,
-    description: definition.description === undefined ? definition.title : `${definition.title}. ${definition.description}`,
+    title,
+    description: definition.description === undefined ? title : `${title}. ${definition.description}`,
     inputSchema: definition.inputSchema as Tool['inputSchema'],
-    annotations: { readOnlyHint: false },
+    annotations: { ...processHints(definition, operations) },
   };
 }
 
@@ -119,6 +121,8 @@ const runIdOf = (args: Readonly<Record<string, unknown>>): string => RUN_ARGS.pa
 export function getProcessRunTool(runs: Pick<ProcessRuns, 'view'>, publicUrl: URL): BuiltinTool {
   return {
     name: GET_PROCESS_RUN_TOOL,
+    title: 'Show a process run',
+    hints: READS_OWN_RECORD,
     description: 'Show a process run: one you started, or a triggered run of a process one of your roles lists. Its status, each step and the change-set a step waits on.',
     inputSchema: RUN_SCHEMA,
     visibleTo: listsAProcess,
@@ -152,6 +156,8 @@ const LIST_SCHEMA: Readonly<Record<string, unknown>> = z.toJSONSchema(LIST_ARGS)
 export function listProcessRunsTool(runs: Pick<ProcessRuns, 'list'>, publicUrl: URL): BuiltinTool {
   return {
     name: LIST_PROCESS_RUNS_TOOL,
+    title: 'List process runs',
+    hints: READS_OWN_RECORD,
     description: 'List process runs you may see, newest first: those you started and the triggered runs of processes one of your roles lists. Each with its status, when it started and last moved, and the address of its page.',
     inputSchema: LIST_SCHEMA,
     // NFR-18: 1.6.0 added the name. A configuration whose operation, process or report already
@@ -194,9 +200,10 @@ export function listProcessRunsTool(runs: Pick<ProcessRuns, 'list'>, publicUrl: 
 export function cancelProcessRunTool(runs: Pick<ProcessRuns, 'cancel' | 'view'>): BuiltinTool {
   return {
     name: CANCEL_PROCESS_RUN_TOOL,
+    title: 'Cancel a process run',
+    hints: CHANGES_OWN_RECORD,
     description: 'Cancel a process run you may see: one you started, or a triggered run of a process one of your roles lists. It stops before its next step; a change-set it already prepared is cancelled separately.',
     inputSchema: RUN_SCHEMA,
-    readOnlyHint: false,
     visibleTo: listsAProcess,
     validate,
     async handler(args, ctx) {

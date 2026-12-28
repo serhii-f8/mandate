@@ -10,6 +10,7 @@ import { createSchemaCompiler } from '@mandate/config';
 import { rolesOf, type FileStore } from '@mandate/core';
 import { fileView, mayStageFiles } from '../files/access.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { READS_OWN_RECORD } from './tool-hints.js';
 
 export const LIST_STAGED_FILES_TOOL = 'list_staged_files';
 
@@ -28,9 +29,10 @@ export interface ListStagedFilesDeps {
 export function createListStagedFilesTool(deps: ListStagedFilesDeps): BuiltinTool {
   return {
     name: LIST_STAGED_FILES_TOOL,
-    description: 'Show where to upload a file and the files you have staged, with their IDs. Pass an ID to an operation that takes a file.',
+    title: 'List staged files',
+    hints: READS_OWN_RECORD,
+    description: 'Show where to upload a file and the files you have staged, with their IDs. An operation that takes a file takes such an ID.',
     inputSchema: SCHEMA,
-    readOnlyHint: true,
     validate,
     visibleTo: (caller, configuration) => mayStageFiles(rolesOf(caller, configuration.policy), configuration),
     async handler(_args, { caller, snapshot }): Promise<CallToolResult> {

@@ -22,6 +22,7 @@ import { DECISION_REFUSAL_TEXT } from '../approvals/texts.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import { isSummarised, notFound, progressOf } from './changeset-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { READS_OWN_RECORD } from './tool-hints.js';
 
 export const REVIEW_TOOL = 'review_changeset';
 
@@ -73,9 +74,10 @@ const inputError = (text: string): CallToolResult => ({ isError: true, content: 
 export function reviewChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
   return {
     name: REVIEW_TOOL,
+    title: 'Review a change-set',
+    hints: READS_OWN_RECORD,
     description: 'Review a change-set you are asked to approve: its request, policy, approval steps, one page of changes and a random sample.',
     inputSchema: REVIEW_SCHEMA,
-    readOnlyHint: true,
     widget: 'approval',
     visibleTo: holdsStepRole,
     validate: createSchemaCompiler()(REVIEW_SCHEMA),

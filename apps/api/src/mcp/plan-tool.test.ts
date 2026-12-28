@@ -183,7 +183,7 @@ describe('MCP-10 create_plan', () => {
     const { tool } = await setup();
     expect(tool.name).toBe(PLAN_TOOL);
     expect(PLAN_TOOL).toBe('create_plan');
-    expect(tool.readOnlyHint).toBe(false);
+    expect(tool.hints.readOnlyHint).toBe(false);
     expect(tool.inputSchema).toMatchObject({
       type: 'object',
       required: ['title', 'changesets'],

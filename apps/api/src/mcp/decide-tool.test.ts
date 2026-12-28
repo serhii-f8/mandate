@@ -205,7 +205,7 @@ describe('APR-8 decide_changeset widget tool', () => {
     ]) {
       expect(tool.validate(bad).ok, JSON.stringify(bad)).toBe(false);
     }
-    expect(tool).toMatchObject({ name: DECIDE_TOOL, readOnlyHint: false, meta: { ui: { visibility: ['app'] } } });
+    expect(tool).toMatchObject({ name: DECIDE_TOOL, hints: { readOnlyHint: false }, meta: { ui: { visibility: ['app'] } } });
   });
 
   it('AUTH-4 APR-8 decide_changeset is neither listed nor callable for a service caller holding a widget role', async () => {

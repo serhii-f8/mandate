@@ -15,6 +15,7 @@ import { DECISION_REFUSAL_TEXT, PROCESS_ENDED_TEXT } from '../approvals/texts.js
 import { planGateOf } from '../changesets/plan-view.js';
 import type { BuiltinToolDeps } from './builtin-tools.js';
 import type { BuiltinTool } from './tool-catalog.js';
+import { RELEASES_CHANGES } from './tool-hints.js';
 
 export const DECIDE_TOOL = 'decide_changeset';
 
@@ -70,9 +71,10 @@ async function startText(
 export function decideChangesetTool(deps: BuiltinToolDeps): BuiltinTool {
   return {
     name: DECIDE_TOOL,
+    title: 'Decide a change-set',
+    hints: RELEASES_CHANGES,
     description: 'Approve, reject or return the change-set step you are asked to decide, by its ID, hash and number of changes.',
     inputSchema: DECIDE_SCHEMA,
-    readOnlyHint: false,
     meta: { ui: { visibility: ['app'] } },
     visibleTo: holdsWidgetRole,
     validate: createSchemaCompiler()(DECIDE_SCHEMA),

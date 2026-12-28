@@ -201,7 +201,7 @@ describe('CS-1 CS-2 CS-4 write calls prepare change-sets', () => {
     const client = await connectClient({ era: 'modern', baseUrls: [api.url], token: alice });
     try {
       const tool = (await client.listTools()).tools.find((t) => t.name === 'shop.update_content');
-      expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+      expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
     } finally {
       await client.close();
     }

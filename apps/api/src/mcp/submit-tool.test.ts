@@ -302,7 +302,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
   it('MCP-8 publishes a write tool with a strict input schema', async () => {
     const { tool } = await setup();
     expect(tool.name).toBe('submit_for_approval');
-    expect(tool.readOnlyHint).toBe(false);
+    expect(tool.hints.readOnlyHint).toBe(false);
     expect(tool.inputSchema).toEqual({
       type: 'object',
       properties: { changeset_id: { type: 'string', format: 'uuid' }, hash: { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' } },

@@ -21,6 +21,7 @@ import { notFound } from './changeset-tools.js';
 import { deniedResult } from './policy-answers.js';
 import { createTaskResult, type ToolAnswer } from './tasks/task-result.js';
 import type { BuiltinContext, BuiltinTool } from './tool-catalog.js';
+import { RELEASES_CHANGES } from './tool-hints.js';
 
 export { SUBMIT_TOOL };
 
@@ -175,10 +176,11 @@ export function submitForApprovalTool(deps: BuiltinToolDeps): BuiltinTool {
 
   return {
     name: SUBMIT_TOOL,
+    title: 'Submit a change-set',
+    hints: RELEASES_CHANGES,
     description: 'Submit a change-set you prepared, by its ID and hash: it is executed, or sent for approval when your role requires it.',
     inputSchema: SUBMIT_SCHEMA,
     widget: 'changeset',
-    readOnlyHint: false,
     validate: createSchemaCompiler()(SUBMIT_SCHEMA),
     async handler(args, { caller, snapshot, correlationId, tasks, report }) {
       // `validate` guarantees the shape.
