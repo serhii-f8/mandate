@@ -1017,6 +1017,18 @@ export function describeChangeSetRepositoryContract(label: string, setup: () => 
         expect(await c.repository.claimBatch(randomUUID(), 0, 1, 2)).toEqual({ kind: 'empty' });
       }));
 
+    it('EXE-3 PRC-15 hasBatches is true from the first claim on, before anything is written', async () =>
+      withRepo(async (c) => {
+        await preparedSet(c, c.id, 2);
+        expect((await start(c, c.id)).ok).toBe(true);
+        expect(await c.repository.hasBatches(c.id)).toBe(false);
+        expect((await c.repository.claimBatch(c.id, 0, 1, 1)).kind).toBe('claimed');
+        expect((await c.repository.stats(c.id)).written).toBe(0);
+        expect(await c.repository.hasBatches(c.id)).toBe(true);
+        expect(await c.repository.hasBatches(randomUUID())).toBe(false);
+        expect(await c.repository.hasBatches('not-a-uuid')).toBe(false);
+      }));
+
     it('EXE-3 claimBatch fences: an equal or lower attempt is refused, a higher attempt takes over with the same items', async () =>
       withRepo(async (c) => {
         await preparedSet(c, c.id, 3);

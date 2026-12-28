@@ -75,7 +75,7 @@ const BY_INDEX = await configuration(ROLE_RULE, `      - { operation: catalog.ge
 const BY_ID = await configuration(ROLE_RULE, `      - { operation: catalog.update, id: prices, ${GRANT_RULE} }`);
 
 const NOW = new Date('2026-11-22T10:00:00.000Z');
-const noItems = { itemsPage: () => Promise.resolve([]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]) };
+const noItems = { itemsPage: () => Promise.resolve([]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]), hasBatches: () => Promise.resolve(false) };
 
 async function record(args: Record<string, unknown>): Promise<ChangeSetRecord> {
   const base = { id: 'cs-1', operation: 'catalog.update', args };
@@ -141,18 +141,20 @@ describe('PRC-8 PRC-15 POL-6 execution guard and a step of a process run', () =>
     });
     return { asked, guard };
   }
-  async function guardOver(earlier: 'completed' | 'rolled_back', deps: { readonly runGuard?: RunGuardFor; readonly groups?: string[]; readonly audit?: InMemoryAuditLog } = {}) {
-    const sealed = await record({ skus: ['a'], changes: { name: 'N' } });
+  async function guardOver(earlier: 'completed' | 'rolled_back', deps: { readonly runGuard?: RunGuardFor; readonly groups?: string[]; readonly audit?: InMemoryAuditLog; readonly stored?: Partial<ChangeSetRecord>; readonly claimed?: boolean } = {}) {
+    const base = { ...(await record({ skus: ['a'], changes: { name: 'N' } })), ...deps.stored };
+    const sealed = { ...base, hash: await hashStoredItems(noItems, base) };
     const executionRequest = { actor: 'alice', groups: deps.groups ?? ['content'], correlationId: 'c', startedAt: NOW };
     const changeset = { ...sealed, executionRequest, processRun: { id: RUN_ID, position: 1 } };
     const repository = {
       ...noItems,
-      approvals: () => Promise.resolve([approvedBy('content_lead', changeset.hash ?? '')]),
+      approvals: () => Promise.resolve([approvedBy('content_lead', changeset.hash)]),
       processRunSteps: () =>
         Promise.resolve([
           { position: 0, changesetId: 'cs-0', status: earlier, written: stats.written },
           { position: 1, changesetId: 'cs-1', status: 'executing' as const, written: 0 },
         ]),
+      hasBatches: () => Promise.resolve(deps.claimed ?? false),
     };
     return createExecutionGuard({
       repository,
@@ -188,6 +190,28 @@ describe('PRC-8 PRC-15 POL-6 execution guard and a step of a process run', () =>
   it('PRC-15 a guard read that failed is no answer: the error reaches the activity, which is retried', async () => {
     const failing: RunGuardFor = () => ({ check: () => Promise.reject(new RunGuardReadError('timeout')) });
     await expect(guardOver('completed', { runGuard: failing })).rejects.toThrow(RunGuardReadError);
+  });
+
+  it.each([
+    ['stored as another action', { hashVersion: 2 as const, action: 'create' as const }],
+    ['with files the operation no longer takes', { hashVersion: 3 as const, files: [{ pointer: '/doc', fileId: RUN_ID }] }],
+  ])('PRC-15 a step %s is refused by the local checks: the run guard is not asked, so it reads nothing and stops nothing', async (_, stored) => {
+    const { asked, guard } = runGuard({ ok: true });
+    expect(await guardOver('completed', { runGuard: guard, stored })).toEqual({ ok: false, outcome: 'policy_denied' });
+    expect(asked).toEqual([]);
+  });
+
+  it('PRC-15 a change-set that claimed a batch is not asked its guards again: its own writes may have changed them', async () => {
+    const { asked, guard } = runGuard({ ok: false, outcome: 'requirement_failed' });
+    expect(await guardOver('completed', { runGuard: guard, claimed: true })).toEqual({ ok: true });
+    expect(asked).toEqual([]);
+  });
+
+  it('PRC-15 PRC-8 after a claimed batch every other check still holds: an earlier step rolled back, or a lost grant, refuses', async () => {
+    const { guard } = runGuard({ ok: true });
+    expect(await guardOver('rolled_back', { runGuard: guard, claimed: true })).toEqual({ ok: false, outcome: 'policy_denied' });
+    expect(await guardOver('completed', { runGuard: guard, claimed: true, groups: ['nobody'] })).toEqual({ ok: false, outcome: 'policy_denied' });
+    expect(await guardOver('completed', { claimed: true })).toEqual({ ok: false, outcome: 'policy_denied' });
   });
 
   it('PRC-15 SEC-11 without a run guard a step of a run is refused policy_denied', async () => {
@@ -369,7 +393,7 @@ ${files}`;
   /** A prepared, approved opaque change-set, sealed as `version` over its single `call` item. */
   async function sealedOpaque(args: Record<string, unknown>, files: boolean): Promise<{ changeset: ChangeSetRecord; repository: Parameters<typeof createExecutionGuard>[0]['repository'] }> {
     const item: ChangeItemRecord = { targetId: 'call', status: 'pending', before: null, after: args };
-    const items = { itemsPage: () => Promise.resolve([item]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]) };
+    const items = { itemsPage: () => Promise.resolve([item]), planSteps: () => Promise.resolve(undefined), processRunSteps: () => Promise.resolve([]), hasBatches: () => Promise.resolve(false) };
     const base = {
       ...(await record(args)),
       operation: 'media.upload',

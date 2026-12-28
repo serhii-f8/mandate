@@ -296,6 +296,42 @@ describe('PRC-15 the guards of a step are asked again before its first write', (
     });
   });
 
+  it('PRC-15 NFR-2 a fresh workflow of a change-set that already wrote does not ask the guards again: its own writes made them false, and it goes on', async () => {
+    const { state, reader } = changingUpstream();
+    const writer = new ScriptedWriter();
+    let batches = 0;
+    // The first worker writes batch 0 and then fails every attempt at batch 1, before it is claimed.
+    const spy = (activity: string): void => {
+      if (activity !== 'executeBatch') return;
+      batches += 1;
+      if (batches > 1) throw new Error('worker lost');
+    };
+    const first = await startTestWorker(infra, { configuration, reader, writer, spy, tuning: { batchMaxAttempts: 1000 } });
+    let runId: string;
+    let handle: Awaited<ReturnType<typeof startRun>>['handle'];
+    let id: string;
+    try {
+      ({ runId, handle } = await startRun(first, configuration, [FOUND, CLOSED, GUARDED], [APPROVING_RELEASE_GROUP]));
+      const approved = await recordApproval(infra.repository, await stepChangeSet(infra, runId, 2, 'pending_approval'), { approver: 'rita' });
+      id = approved.id;
+      expect((await first.executor.start(reviewerStart(approved))).ok).toBe(true);
+      await waitFor('the second batch attempted', () => Promise.resolve(batches > 1));
+      expect((await infra.repository.stats(id)).written).toBe(2);
+      await infra.client.workflow.getHandle(id).terminate('operator reset');
+    } finally {
+      await first.stop();
+    }
+    // What the change-set wrote is what its own guard was asked about.
+    state.closed = [{ id: 'sku-1' }, { id: 'sku-2' }];
+    const searches = state.searches;
+    await withWorker({ reader, writer, taskQueue: first.taskQueue }, async (worker) => {
+      await infra.client.workflow.signalWithStart<typeof changesetWorkflow>(CHANGESET_WORKFLOW, { workflowId: id, taskQueue: worker.taskQueue, args: [{ changesetId: id }], signal: 'wake', signalArgs: [] });
+      await expect(handle.result()).resolves.toEqual({ status: 'completed' });
+    });
+    expect(state.searches).toBe(searches);
+    expect(await infra.repository.get(id)).toMatchObject({ status: 'completed', stats: { written: 3 } });
+  });
+
   it('PRC-15 a guard read that fails is tried again, and the change-set executes once the guard was seen to hold', async () => {
     const { state, reader } = changingUpstream();
     const writer = new ScriptedWriter();

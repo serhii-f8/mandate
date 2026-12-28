@@ -283,6 +283,12 @@ export interface ChangeSetRepository {
   /** Included records of the requester's executions started at or after `since`, and its executing count (POL-4). */
   usage(requester: string, since: Date): Promise<ExecutionUsage>;
   /**
+   * Whether a batch of the change-set was ever claimed (EXE-3): something may have been written, also when no
+   * item is recorded yet. False for an unknown change-set. Rollback batches do not count.
+   */
+  hasBatches(changesetId: string): Promise<boolean>;
+
+  /**
    * Claims batch `batchNo` for `attempt` (EXE-3, size 1..1000). A new batch takes the next `size`
    * pending items after the highest existing batch's last target; `empty` when none. A done batch
    * answers its stored counts; an equal or higher stored attempt answers `fenced`, and so does a new

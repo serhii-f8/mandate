@@ -57,7 +57,7 @@ export function storedActionMatches(
 }
 
 export interface ExecutionGuardDeps {
-  readonly repository: Pick<ChangeSetRepository, 'itemsPage' | 'approvals' | 'planSteps' | 'processRunSteps'>;
+  readonly repository: Pick<ChangeSetRepository, 'itemsPage' | 'approvals' | 'planSteps' | 'processRunSteps' | 'hasBatches'>;
   readonly audit: AuditLog;
   readonly newId: () => string;
   /** Called once per stored-items page while hashing, so a long hash keeps its activity alive. */
@@ -85,9 +85,8 @@ export interface ExecutionGuardDeps {
  * moved since the start, so a step that may no longer start is refused as `policy_denied` (EXE-13, fail closed).
  * It is not a policy decision and is not audited as one.
  *
- * Likewise a step of a process run needs its earlier write steps `completed` (PRC-8), and then its own guards
- * are asked again (PRC-15, ADR 0094): the run guard's failure is the outcome, and by then it has stopped the
- * run. A read of it that fails throws, so the activity is retried. Without a run guard: `policy_denied`.
+ * Likewise a step of a process run needs its earlier write steps `completed` (PRC-8); without a run guard it is
+ * refused `policy_denied`.
  *
  * Also before 2, the files (CS-10): the operation's `files` under the current configuration must equal the
  * stored links and each stored argument at a path must be the descriptor of the linked file (`policy_denied`:
@@ -101,6 +100,12 @@ export interface ExecutionGuardDeps {
  * call nor an opaque call re-checked and written as a diff (EXE-4, SEC-9, APR-5). Likewise the
  * stored `action` (none counts as `update`) must equal the operation's: an update is never run as a
  * create or a delete, and neither is a copy that lost its action (OPS-2, ADR 0071).
+ *
+ * After those local checks and before 2, the guards of a run step are asked again (PRC-15, ADR 0094). This reads
+ * upstream and may stop the run, so whatever can be refused without it is refused first. The run guard's failure is
+ * the outcome: it stopped the run, or, for `process_ended`, found it ended or being cancelled and changed nothing.
+ * A read of it that fails throws, so the activity is retried. Once a batch of the change-set was claimed they are
+ * not asked: a reset or fresh workflow comes back here, and the change-set's own writes may have made them false.
  */
 export function createExecutionGuard(deps: ExecutionGuardDeps): (configuration: LoadedConfiguration) => ExecutionGuard {
   const { heartbeat } = deps;
@@ -195,8 +200,6 @@ export function createExecutionGuard(deps: ExecutionGuardDeps): (configuration: 
       if (changeset.processRun !== undefined) {
         const steps = await deps.repository.processRunSteps(changeset.processRun.id);
         if (!runStepMayStart(changeset.processRun.position, steps) || deps.runGuard === undefined) return { ok: false, outcome: 'policy_denied' };
-        const guarded = await deps.runGuard(configuration).check(changeset);
-        if (!guarded.ok) return guarded;
       }
       const operation = configuration.policy.operations.find((o) => o.id === changeset.operation);
       if (changesetKind(operation) !== (await storedKind(changeset))) return { ok: false, outcome: 'policy_denied' };
@@ -204,6 +207,11 @@ export function createExecutionGuard(deps: ExecutionGuardDeps): (configuration: 
       if (!storedActionMatches(configuration.policy.operations, changeset, 'execute')) return { ok: false, outcome: 'policy_denied' };
       if (!storedFilesMatch(operation?.files, changeset)) return { ok: false, outcome: 'policy_denied' };
       if (!(await storedFilesIntact(changeset))) return { ok: false, outcome: 'hash_mismatch' };
+      // PRC-15: before the first write only. A claimed batch counts, not a written item: a batch in flight may have written.
+      if (changeset.processRun !== undefined && deps.runGuard !== undefined && !(await deps.repository.hasBatches(changeset.id))) {
+        const guarded = await deps.runGuard(configuration).check(changeset);
+        if (!guarded.ok) return guarded;
+      }
       const caller: Caller = {
         subject: request.actor,
         groups: request.groups,

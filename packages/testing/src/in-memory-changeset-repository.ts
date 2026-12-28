@@ -727,6 +727,10 @@ export class InMemoryChangeSetRepository implements ChangeSetRepository {
     return Promise.resolve(this.usageOf(requester, since));
   }
 
+  hasBatches(changesetId: string): Promise<boolean> {
+    return Promise.resolve((this.batches.get(changesetId)?.size ?? 0) > 0);
+  }
+
   claimBatch(changesetId: string, batchNo: number, attempt: number, size: number): Promise<ClaimResult> {
     if (!Number.isInteger(size) || size < 1 || size > MAX_BATCH) {
       return Promise.reject(new Error(`batch size must be between 1 and ${MAX_BATCH}`));

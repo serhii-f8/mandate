@@ -1054,6 +1054,14 @@ export class PostgresChangeSetRepository implements ChangeSetRepository {
     return guarded('execution usage', () => usageOf(this.db, requester, since));
   }
 
+  async hasBatches(changesetId: string): Promise<boolean> {
+    if (!UUID.test(changesetId)) return false;
+    return guarded('batch lookup', async () => {
+      const rows = await this.db.select({ batchNo: changeBatch.batchNo }).from(changeBatch).where(eq(changeBatch.changesetId, changesetId)).limit(1);
+      return rows.length > 0;
+    });
+  }
+
   async claimBatch(changesetId: string, batchNo: number, attempt: number, size: number): Promise<ClaimResult> {
     if (!Number.isInteger(size) || size < 1 || size > MAX_BATCH) {
       throw new Error(`batch size must be between 1 and ${MAX_BATCH}`);
