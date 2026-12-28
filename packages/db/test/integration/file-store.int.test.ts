@@ -166,7 +166,7 @@ describe('CS-10 staged file schema', () => {
       creation.catch(() => undefined);
       // Wait on observable state: the creation's locked read is blocked behind the purge.
       for (let i = 0; i < 200; i += 1) {
-        const waiting = await pool().query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%for share%' AND query ILIKE '%staged_file%'");
+        const waiting = await pool().query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%for share%' AND query ILIKE '%staged_file%'");
         if (waiting.rowCount !== 0) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }

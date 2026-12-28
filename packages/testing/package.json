@@ -10,6 +10,11 @@
       "@mandate/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./postgres-global-setup": {
+      "@mandate/source": "./src/postgres-global-setup.ts",
+      "types": "./dist/postgres-global-setup.d.ts",
+      "default": "./dist/postgres-global-setup.js"
     }
   },
   "files": [
@@ -22,7 +27,8 @@
     "test": "vitest run --project unit --passWithNoTests"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0"
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/pg": "8.23.1"
   },
   "dependencies": {
     "@mandate/connector-sdk": "workspace:*",
@@ -31,6 +37,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@testcontainers/postgresql": "12.2.1",
     "jose": "6.2.18",
+    "pg": "8.23.1",
     "testcontainers": "12.2.1"
   }
 }

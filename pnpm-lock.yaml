@@ -446,6 +446,9 @@ importers:
       jose:
         specifier: 6.2.18
         version: 6.2.18
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       testcontainers:
         specifier: 12.2.1
         version: 12.2.1(bare-buffer@3.7.2)(supports-color@8.1.1)
@@ -453,6 +456,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
 
   packages/upstream:
     dependencies:

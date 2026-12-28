@@ -9,6 +9,7 @@
  * Workspace packages resolve to their TypeScript sources through the
  * `@mandate/source` export condition (ADR 0010).
  */
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { defaultServerConditions, type PluginOption } from 'vite';
 
@@ -20,6 +21,9 @@ import { defaultServerConditions, type PluginOption } from 'vite';
  * picks in production (here the CommonJS `default`).
  */
 const conditions = ['@mandate/source', ...defaultServerConditions.filter((c) => c !== 'module')];
+
+/** One PostgreSQL server for the files of an integration or e2e run. A path, so no package needs the dependency. */
+const postgresGlobalSetup = fileURLToPath(new URL('./packages/testing/src/postgres-global-setup.ts', import.meta.url));
 
 export interface PackageConfigOptions {
   /** Extra Vite plugins, e.g. SWC for decorator metadata in `apps/api`. */
@@ -50,6 +54,7 @@ export function packageConfig(options: PackageConfigOptions = {}): ViteUserConfi
             include: ['test/integration/**/*.int.test.ts'],
             testTimeout: 120_000,
             hookTimeout: 180_000,
+            globalSetup: [postgresGlobalSetup],
           },
         },
         {
@@ -59,6 +64,7 @@ export function packageConfig(options: PackageConfigOptions = {}): ViteUserConfi
             include: ['test/e2e/**/*.e2e.test.ts'],
             testTimeout: 120_000,
             hookTimeout: 180_000,
+            globalSetup: [postgresGlobalSetup],
           },
         },
       ],
