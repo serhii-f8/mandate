@@ -523,4 +523,20 @@ describe('MCP-14 AUTH-2 documentation address environment', () => {
       expect((error as EnvError).message).not.toContain(bad);
     }
   });
+
+  it('MCP-14 SEC-3 MANDATE_DOCUMENTATION_URL with user information is refused, and the message holds none of it', () => {
+    for (const bad of ['https://reader:hunter2@docs.example.test/', 'https://reader@docs.example.test/', 'https://:hunter2@docs.example.test/']) {
+      let error: unknown;
+      try {
+        parseApiEnv({ ...API, MANDATE_DOCUMENTATION_URL: bad });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(EnvError);
+      expect((error as EnvError).issues).toEqual([{ variable: 'MANDATE_DOCUMENTATION_URL', reason: 'must not contain user information' }]);
+      for (const part of [bad, 'reader', 'hunter2', 'docs.example.test']) expect((error as EnvError).message).not.toContain(part);
+    }
+    // The collector's address keeps what it accepts: it is served to nobody.
+    expect(parseApiEnv({ ...API, OTEL_EXPORTER_OTLP_ENDPOINT: 'https://collector:key@otel.example.test' }).otlpEndpoint?.username).toBe('collector');
+  });
 });

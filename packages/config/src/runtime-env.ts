@@ -157,6 +157,17 @@ const optionalHttpUrl = z
   })
   .optional();
 
+/** `optionalHttpUrl` for an address that is served to anyone: user information in it would be too (MCP-14, SEC-3). */
+const optionalPublicHttpUrl = optionalHttpUrl.refine(
+  (v) => {
+    // An address that does not parse is already reported.
+    if (v === undefined || !URL.canParse(v)) return true;
+    const u = new URL(v);
+    return u.username === '' && u.password === '';
+  },
+  { message: 'must not contain user information' },
+);
+
 const SMTP_URL = /^smtps?:\/\/[^/?#\s]+(:\d{1,5})?\/?$/;
 
 /**
@@ -189,7 +200,7 @@ const apiSchema = z.object({
   OIDC_ISSUER: httpUrl,
   OIDC_JWKS_URL: httpUrl,
   MANDATE_PUBLIC_URL: originUrl,
-  MANDATE_DOCUMENTATION_URL: optionalHttpUrl,
+  MANDATE_DOCUMENTATION_URL: optionalPublicHttpUrl,
   OIDC_WEB_CLIENT_ID: nonEmpty('mandate-web'),
   OIDC_WEB_CLIENT_SECRET: z.string().min(1),
   OIDC_AUTHORIZATION_URL: httpUrl.optional(),
