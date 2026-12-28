@@ -1,6 +1,6 @@
 {
   "name": "@mandate-examples/release",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "An extension package without code: check and close a release across a code tracker and a planning tracker, and a report of where the release stands, for presets that follow the tracker profile.",
   "license": "Apache-2.0",

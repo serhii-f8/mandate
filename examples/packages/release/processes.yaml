@@ -94,10 +94,21 @@ processes:
             require: [{ in: { input: plan_version }, of: { from: plan_version, items: title } }]
         args: { scope: { input: plan_scope }, milestone: { input: plan_version }, open: true, fields: [id] }
       # The first write. It runs only when both hold: nothing is closed for half a release.
+      # What ties each title to its ID is required here too, before the counts: only the
+      # requirements of the write itself are asked again after its approval (PKG-1), and a
+      # milestone renamed meanwhile would count no open issue under its old title.
       - id: close_code
         call: { slot: code, operation: issues.close_milestone }
         submit: auto
         require:
+          - code: code_milestone_not_open
+            require: [{ equals: [{ from: code_milestone, count: true }, { value: 1 }] }]
+          - code: code_title_is_not_the_milestone
+            require: [{ in: { input: code_milestone }, of: { from: code_milestone, items: title } }]
+          - code: plan_version_not_open
+            require: [{ equals: [{ from: plan_version, count: true }, { value: 1 }] }]
+          - code: plan_title_is_not_the_version
+            require: [{ in: { input: plan_version }, of: { from: plan_version, items: title } }]
           - code: open_issues
             require: [{ equals: [{ from: code_open, count: true }, { value: 0 }] }]
           - code: open_items
@@ -127,11 +138,18 @@ processes:
           - code: plan_version_renamed
             require: [{ in: { input: plan_version }, of: { from: plan_version_again, items: title } }]
         args: { scope: { input: plan_scope }, milestone: { input: plan_version }, open: true, fields: [id] }
-      # The second write.
+      # The second write, with what ties the titles to the IDs repeated as on the first, over the
+      # reads made after it: the milestone is closed now and is only required to keep its title.
       - id: close_plan
         call: { slot: plan, operation: issues.close_milestone }
         submit: auto
         require:
+          - code: code_milestone_renamed
+            require: [{ in: { input: code_milestone }, of: { from: code_milestone_again, items: title } }]
+          - code: plan_version_not_open_anymore
+            require: [{ equals: [{ from: plan_version_again, count: true }, { value: 1 }] }]
+          - code: plan_version_renamed
+            require: [{ in: { input: plan_version }, of: { from: plan_version_again, items: title } }]
           - code: issues_opened_meanwhile
             require: [{ equals: [{ from: code_open_again, count: true }, { value: 0 }] }]
           - code: items_opened_meanwhile

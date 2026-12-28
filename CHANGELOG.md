@@ -17,7 +17,7 @@ Two uses of a change-set whose process run has ended no longer work; see
 ### Changed
 
 - **A change-set of a process run that has ended, or that somebody asked to cancel, is not started any more.** Its start is refused with the new code `process_ended`; an approval is still recorded, and the change-set can be cancelled. A change-set already writing when its run ends goes on; its requester stops it with `cancel_changeset`. The starter of a cancelled run can no longer carry a prepared change-set through, and the change-set of a scheduled run stopped `unconfirmed_write` can no longer be confirmed over MCP. The page and `get_changeset` say why it will not be executed (PRC-7, PRC-8, SEC-11, ADR 0094).
-- `examples/packages/release`: its README says that the guards of each write are asked again after the approval, and what they still do not cover.
+- `examples/packages/release` 1.1.0: the two closing steps repeat what ties each title to its ID, so a milestone or version renamed or closed while its close waits for approval is not closed (`code_title_is_not_the_milestone`, `plan_version_renamed` and their neighbours, now also at `close_code` and `close_plan`). Its README says when the guards are asked and what they do not cover. The content hash changes: pin the new one (PRC-15, EXT-4).
 - Integration and end-to-end tests start one PostgreSQL container per package and test run instead of one per test file (NFR-15).
 
 ### Fixed

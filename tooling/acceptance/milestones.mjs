@@ -3,22 +3,23 @@
 // What a tracker sandbox itself says of one milestone (Gitea) or version (OpenProject), read
 // through the tracker's own API and not through Mandate: what scripts/acceptance/release.sh
 // compares the release package with, and how it opens a milestone again.
-// Usage: TRACKER_TOKEN=<token> node tooling/acceptance/milestones.mjs <gitea|openproject> <base-url> <command> <scope> <title>
+// Usage: TRACKER_TOKEN=<token> node tooling/acceptance/milestones.mjs <gitea|openproject> <base-url> <command> <scope> <title> [<new title>]
 //   state   {"scope":"<the scope Mandate takes>","id":"<id>","title":"<title>","open":true|false,"openItems":n,"closedItems":n}
 //           scope is owner/repo (Gitea) or the project's identifier (OpenProject; answered as its ID)
 //   reopen  opens the milestone or version again; then as state
 //   open-issue    (gitea) opens the milestone's closed issue with the lowest number, as somebody
 //                 who finds the work unfinished; then as state
+//   rename  (gitea) gives the milestone the new title; then as state
 //   close-issues  (gitea) closes every open issue of the milestone; then as state
 // On a failure it prints {"error":"…"} and exits 0, so the caller's comparison fails with the reason.
 // The token comes from the environment only (argv shows in `ps`) and is never printed.
 import { request } from 'node:http';
 
-const [tracker, baseArg, command, scope, title] = process.argv.slice(2);
+const [tracker, baseArg, command, scope, title, newTitle] = process.argv.slice(2);
 const token = process.env.TRACKER_TOKEN;
-const COMMANDS = { gitea: ['state', 'reopen', 'open-issue', 'close-issues'], openproject: ['state', 'reopen'] };
-if (!Object.hasOwn(COMMANDS, tracker ?? '') || !COMMANDS[tracker].includes(command) || scope === undefined || title === undefined || !token) {
-  console.error('usage: TRACKER_TOKEN=<token> milestones.mjs <gitea|openproject> <base-url> <state|reopen|open-issue|close-issues> <scope> <title>');
+const COMMANDS = { gitea: ['state', 'reopen', 'open-issue', 'close-issues', 'rename'], openproject: ['state', 'reopen'] };
+if (!Object.hasOwn(COMMANDS, tracker ?? '') || !COMMANDS[tracker].includes(command) || scope === undefined || title === undefined || (command === 'rename') !== (newTitle !== undefined) || !token) {
+  console.error('usage: TRACKER_TOKEN=<token> milestones.mjs <gitea|openproject> <base-url> <state|reopen|open-issue|close-issues|rename> <scope> <title> [<new title, for rename>]');
   process.exit(2);
 }
 const base = baseArg.replace(/\/+$/, '');
@@ -73,6 +74,7 @@ async function gitea(command) {
     milestone = await read(); // the milestone counts its issues
   }
   if (command === 'reopen' && milestone.state !== 'open') milestone = await call('PATCH', `${repo}/milestones/${milestone.id}`, { state: 'open' });
+  if (command === 'rename') milestone = await call('PATCH', `${repo}/milestones/${milestone.id}`, { title: newTitle });
   return { scope, id: String(milestone.id), title: milestone.title, open: milestone.state === 'open', openItems: milestone.open_issues, closedItems: milestone.closed_issues };
 }
 

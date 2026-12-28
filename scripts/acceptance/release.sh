@@ -20,6 +20,10 @@
 #                     worker goes on: the change-set ends failed (`requirement_failed`) without a
 #                     write, Gitea's own API shows the milestone still open, and the run is stopped
 #                     with the package's code `open_issues` (PRC-15);
+#   guard-rename-at-execution  the same with the milestone renamed in Gitea instead: the change-set
+#                     ends failed (`requirement_failed`) without a write, the milestone is still
+#                     open, and the run is stopped with `code_title_is_not_the_milestone`; the
+#                     milestone gets its title back (PRC-15);
 #   close-first       on the release without open work the run stops at a change-set for exactly
 #                     the milestone; dave approves it; Gitea's own API shows the milestone closed
 #                     while OpenProject's version is still open (PRC-6, PRC-7);
@@ -87,9 +91,16 @@ compose() {
     -f scripts/acceptance/triggers.compose.yaml "$@"
 }
 # The trackers' own APIs, with the token in the environment of node only.
-code_milestone() { TRACKER_TOKEN="$GSEED" node "$REPO/tooling/acceptance/milestones.mjs" gitea "$GITEA" "$1" "$CODE_SCOPE" "$2"; }
+code_milestone() { TRACKER_TOKEN="$GSEED" node "$REPO/tooling/acceptance/milestones.mjs" gitea "$GITEA" "$1" "$CODE_SCOPE" "${@:2}"; }
 plan_version() { TRACKER_TOKEN="$OTOKEN" node "$REPO/tooling/acceptance/milestones.mjs" openproject "$OPENPROJECT" "$1" "$PLAN_PROJECT" "$2"; }
+# The title the milestone without open issues has for a moment in guard-rename-at-execution.
+RENAMED_MILESTONE="$DONE_MILESTONE renamed by release.sh"
+# The milestone has its other title only when a run stopped half-way; `state` finds none otherwise.
+title_back() {
+  if [[ -n "$GSEED" && "$(code_milestone state "$RENAMED_MILESTONE")" == *'"id"'* ]]; then code_milestone rename "$RENAMED_MILESTONE" "$DONE_MILESTONE"; fi
+}
 reopen_all() {
+  title_back
   [[ -n "$GSEED" ]] && code_milestone reopen "$DONE_MILESTONE" && code_milestone close-issues "$DONE_MILESTONE"
   [[ -n "$OTOKEN" ]] && plan_version reopen "$DONE_VERSION"
 }
@@ -214,6 +225,7 @@ PIN="$(node -e '
 sandbox_up() {
   bash "$REPO/deploy/sandbox/gitea/up.sh" &&
     GSEED="$(bash "$REPO/deploy/sandbox/gitea/token.sh" write:organization,write:repository,write:issue)" &&
+    title_back && # before the seed, which would create the milestone it does not find
     GITEA_SANDBOX_TOKEN="$GSEED" node "$REPO/deploy/sandbox/gitea/seed.mjs" "$GITEA" &&
     GTOKEN="$(bash "$REPO/deploy/sandbox/gitea/token.sh" write:issue)" &&
     bash "$REPO/deploy/sandbox/openproject/up.sh" && OTOKEN="$(bash "$REPO/deploy/sandbox/openproject/token.sh")" &&
@@ -348,7 +360,7 @@ CREDENTIALS_AT="$(psql_q "select now()")"
 
 # ---- bound (EXT-3, EXT-4) --------------------------------------------------------------------------
 validated="$(cli validate /etc/mandate/config 2>&1 || true)"
-if grep -qxF "preset release: $PACKAGE 1.0.0, declarative, pinned ($PIN)" <<<"$validated" &&
+if grep -qxF "preset release: $PACKAGE 1.1.0, declarative, pinned ($PIN)" <<<"$validated" &&
   grep -qE '^preset gitea-issues: @mandate/gitea-issues 2\.' <<<"$validated" && grep -qE '^preset openproject-work-packages: @mandate/openproject-work-packages 2\.' <<<"$validated"; then
   pass bound "validate: $(grep '^preset ' <<<"$validated" | grep -E 'release|gitea|openproject' | tr '\n' ';')"
 else
@@ -447,6 +459,39 @@ if [[ "$late_before" == pending_approval && "$late_approved" == 200\ * && "$late
   pass guard-at-execution "alice: release.close → run $late; dave approved change-set $latecs ($late_approved) and it was $late_started when an issue of milestone $DONE_MILESTONE was opened; change-set $late_row (status|code|written); Gitea's own API: $late_code; run stopped, requirement_failed, step close_code: open_issues"
 else
   fail guard-at-execution "start: ${started:0:300}; run: ${RUN:0:700}; change-set '$latecs' was '$late_before', approve '$late_approved', then '$late_started', now '$late_row'; issue opened: $late_opened; Gitea $late_code; restored: $late_restored"; diagnose
+fi
+
+# ---- guard-rename-at-execution (PRC-15) --------------------------------------------------------------
+# As above, and what changes under the approved close is the title that ties the input to the ID.
+started="$(user_mcp alice release.close "$DONE_INPUT")"
+named="$(json "$started" '.structuredContent.run_id')"
+namedcs=""
+POLL_STATUS=""
+if [[ -n "$named" ]] && poll_run "$named" "r.steps.some((s)=>s.id==='close_code'&&s.changeset_id)||r.status!=='running'" 180; then
+  namedcs="$(step_of "$RUN" close_code | cut -d'|' -f3)"
+  [[ -n "$namedcs" ]] && { poll_cs "$namedcs" '^(pending_approval|failed|cancelled|expired)$' 180 || true; }
+fi
+named_before="$POLL_STATUS"
+named_approved="" named_started="" named_renamed=""
+if [[ "$named_before" == pending_approval ]] && compose pause worker >/dev/null 2>&1; then
+  named_approved="$(approve "$namedcs")"
+  named_started="$(psql_q "select status from change_set where id = '$namedcs'" 2>/dev/null || true)"
+  named_renamed="$(code_milestone rename "$DONE_MILESTONE" "$RENAMED_MILESTONE")"
+  compose unpause worker >/dev/null 2>&1 || true
+  poll_cs "$namedcs" "$TERMINAL" 300 || true
+  poll_run "$named" "r.status !== 'running'" 120 || true
+fi
+named_row="$(psql_q "select status || '|' || coalesce(error_code,'') || '|' || (stats->>'written') from change_set where id = '${namedcs:-00000000-0000-0000-0000-000000000000}'" 2>/dev/null || true)"
+named_code="$(code_milestone state "$RENAMED_MILESTONE")"
+named_restored="$(code_milestone rename "$RENAMED_MILESTONE" "$DONE_MILESTONE")"
+if [[ "$named_before" == pending_approval && "$named_approved" == 200\ * && "$named_started" == executing && "$(json "$named_renamed" '.id')" == "$(json "$DONE_CODE" '.id')" &&
+  "$named_row" == "failed|requirement_failed|0" && "$(json "$named_code" '.open')" == true && "$(json "$named_code" '.id')" == "$(json "$DONE_CODE" '.id')" &&
+  "$(json "$RUN" '.structuredContent.run_id')" == "$named" && "$(json "$RUN" '.structuredContent.status')" == stopped && "$(json "$RUN" '.structuredContent.stop_code')" == requirement_failed &&
+  "$(step_of "$RUN" close_code)" == "stopped|code_title_is_not_the_milestone|$namedcs" && "$(changesets_of "$named")" == 1 &&
+  "$(json "$named_restored" '.title')" == "$DONE_MILESTONE" && "$(json "$named_restored" '.open')" == true ]]; then
+  pass guard-rename-at-execution "alice: release.close → run $named; dave approved change-set $namedcs ($named_approved) and it was $named_started when milestone $DONE_MILESTONE was renamed; change-set $named_row (status|code|written); Gitea's own API: $named_code; run stopped, requirement_failed, step close_code: code_title_is_not_the_milestone; the title is back"
+else
+  fail guard-rename-at-execution "start: ${started:0:300}; run: ${RUN:0:700}; change-set '$namedcs' was '$named_before', approve '$named_approved', then '$named_started', now '$named_row'; renamed: $named_renamed; Gitea $named_code; restored: $named_restored"; diagnose
 fi
 
 # ---- close-first (PRC-6, PRC-7) --------------------------------------------------------------------
