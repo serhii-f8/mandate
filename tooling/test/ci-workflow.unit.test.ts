@@ -75,7 +75,12 @@ describe('NFR-21 CI proves the demo', () => {
     expect(checkout?.with?.['fetch-depth']).toBe(0);
     expect(steps.find((s) => s.run === RUN)?.env?.MANDATE_ACCEPT_LOG_DIR).toBe('${{ runner.temp }}/acceptance-logs');
     expect(steps.find((s) => s.if === 'failure()')?.run).toContain('acceptance-logs');
-    expect(readFileSync(join(root, 'scripts/acceptance/demo.sh'), 'utf8')).toContain('"$MANDATE_ACCEPT_LOG_DIR/demo.log"');
+    const script = readFileSync(join(root, 'scripts/acceptance/demo.sh'), 'utf8');
+    expect(script).toContain('"$MANDATE_ACCEPT_LOG_DIR/$1"');
+    // At the end, and of the first stack before the script removes it.
+    expect(script).toContain('\n  keep_logs demo.log\n');
+    expect(script.indexOf('\nkeep_logs demo-first.log\n')).toBeGreaterThan(0);
+    expect(script.indexOf('\nkeep_logs demo-first.log\n')).toBeLessThan(script.indexOf('\nif compose down -v '));
   });
 });
 

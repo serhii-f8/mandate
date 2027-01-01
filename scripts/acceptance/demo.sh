@@ -19,6 +19,7 @@
 #   demo-rolled-back  alice rolls each back on the page after a fresh login; Gitea has the old labels;
 #   demo-audit        carol reads all of it on the audit page's API; alice gets 403;
 #   demo-up-again     a second `up` changes nothing: no second token, the credential still works;
+#   demo-token-kept   after all of it the Gitea token is in no line of the api and worker logs (SEC-3);
 #   demo-down-up      `down -v` and `up`: a new token, and a connection without a credential;
 #   demo-guide        the commands this script stands for are in docs/guide/quickstart.md, word for
 #                     word. SKIP while that page does not exist.
@@ -29,8 +30,9 @@
 # Prints one PASS/FAIL line per check and `# RESULT: PASS|FAIL`; exits non-zero if any fails.
 # Runs in CI (job `demo`).
 # Secrets: access tokens, the Gitea token and password and session cookies travel through variables,
-# stdin and the environment of node only, never argv. They are never printed, and the logs kept in
-# MANDATE_ACCEPT_LOG_DIR have them replaced.
+# stdin and the environment of node only, never argv, and are never printed. In the logs kept in
+# MANDATE_ACCEPT_LOG_DIR (`demo.log`, and `demo-first.log` of the stack before `demo-down-up`) every value
+# of 40 hex digits and the password of Gitea's administrator are replaced, and nothing else.
 # Needs: docker with compose v2, git, node, curl, and `pnpm install` in this checkout.
 set -euo pipefail
 
@@ -82,9 +84,15 @@ redact() {
     lines.on("line", (l) => console.log(l.replace(/(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/g, "<redacted>").replaceAll(process.env.GITEA_PASSWORD, "<redacted>")));'
 }
 
+# A CI job names a directory to keep the stack's logs in: after `down -v` nothing else is left of them.
+# Keeps the logs of the running stack there, redacted, in the file $1.
+keep_logs() {
+  [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]] || return 0
+  (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color 2>&1 | redact >"$MANDATE_ACCEPT_LOG_DIR/$1") || true
+}
+
 cleanup() {
-  # A CI job names a directory to keep the stack's logs in: after the trap nothing else is left of it.
-  if [[ -n "${MANDATE_ACCEPT_LOG_DIR:-}" ]]; then (cd "$WORK/mandate" 2>/dev/null && mkdir -p "$MANDATE_ACCEPT_LOG_DIR" && compose logs --no-color 2>&1 | redact >"$MANDATE_ACCEPT_LOG_DIR/demo.log") || true; fi
+  keep_logs demo.log
   (cd "$WORK/mandate" 2>/dev/null && compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$WORK"
 }
@@ -386,7 +394,21 @@ else
   fail demo-up-again "see compose output below"; tail -40 "$WORK/up-again.log"
 fi
 
+# ---- demo-token-kept (SEC-3) -----------------------------------------------------------------------
+# By now the token was stored, used for reads and writes, and tested.
+compose logs --no-color api worker >"$WORK/processes.log" 2>&1 || true
+token_logged="$(grep -cF -f /dev/fd/3 "$WORK/processes.log" 3<<<"$TOKEN" || true)"
+# Both processes logged something, so an empty or cut file does not pass for a clean one.
+api_lines="$(grep -cE '^api-1 +\|' "$WORK/processes.log" || true)" worker_lines="$(grep -cE '^worker-1 +\|' "$WORK/processes.log" || true)"
+if [[ "$token_logged" == 0 ]] && ((api_lines > 0 && worker_lines > 0)); then
+  pass demo-token-kept "the Gitea token is in none of the $api_lines lines of the api log and the $worker_lines of the worker log"
+else
+  fail demo-token-kept "lines with the Gitea token: ${token_logged:-not counted} (want 0), of $api_lines api lines and $worker_lines worker lines (want some of each)"
+fi
+rm -f "$WORK/processes.log"
+
 # ---- demo-down-up (NFR-21, NFR-5) ------------------------------------------------------------------
+keep_logs demo-first.log
 start=$SECONDS
 if compose down -v >"$WORK/down-up.log" 2>&1 && compose up -d --wait >>"$WORK/down-up.log" 2>&1; then
   took=$((SECONDS - start))
