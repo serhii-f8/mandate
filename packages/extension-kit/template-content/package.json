@@ -17,6 +17,6 @@
     "test": "mandate-kit check ."
   },
   "devDependencies": {
-    "@mandate/extension-kit": "^1.7.0"
+    "@mandate/extension-kit": "^1.8.0"
   }
 }

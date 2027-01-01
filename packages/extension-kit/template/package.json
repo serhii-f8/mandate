@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "@mandate/connector-sdk": "^1.5.0",
-    "@mandate/extension-kit": "^1.7.0",
+    "@mandate/extension-kit": "^1.8.0",
     "@types/node": "^22.20.5",
     "typescript": "^6.0.3",
     "vitest": "^5.1.1"

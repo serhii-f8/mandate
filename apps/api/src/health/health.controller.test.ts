@@ -116,6 +116,6 @@ describe('NFR-21 api readiness of a demo installation', () => {
 
 describe('NFR-10 api liveness', () => {
   it('NFR-10 /healthz reports the product version', () => {
-    expect(new HealthController(dbOk(), active, null, REAL).live()).toEqual({ ok: true, version: '1.7.0' });
+    expect(new HealthController(dbOk(), active, null, REAL).live()).toEqual({ ok: true, version: '1.8.0' });
   });
 });

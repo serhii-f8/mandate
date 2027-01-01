@@ -60,7 +60,7 @@ services:
   # address, user and password and nothing of Mandate. The image is the one that `api` pulls or builds: a
   # second `build` under the same tag would collide with the first, and a second pull is not needed.
   demo-seed:
-    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.7.0}
+    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.8.0}
     pull_policy: never
     depends_on:
       demo-gitea-admin:

@@ -154,8 +154,8 @@ services:
       dockerfile: deploy/Dockerfile
       target: api
       args:
-        MANDATE_VERSION: 1.7.0
-    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.7.0}
+        MANDATE_VERSION: 1.8.0
+    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.8.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -223,8 +223,8 @@ services:
       dockerfile: deploy/Dockerfile
       target: worker
       args:
-        MANDATE_VERSION: 1.7.0
-    image: ${MANDATE_IMAGE_WORKER:-ghcr.io/serhii-f8/mandate-worker:1.7.0}
+        MANDATE_VERSION: 1.8.0
+    image: ${MANDATE_IMAGE_WORKER:-ghcr.io/serhii-f8/mandate-worker:1.8.0}
     depends_on:
       postgres:
         condition: service_healthy

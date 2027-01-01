@@ -1,4 +1,4 @@
-// @mandate/extension-kit 1.7.0 public API report — generated, do not edit
+// @mandate/extension-kit 1.8.0 public API report — generated, do not edit
 
 // file: extension-kit/src/index.d.ts
 export { contractRead, contractWrite, presetConnectionYaml, recordingsFreeOf, replayRecordings, type ContractBinding, type RecordedExchange, } from '../../testing/src/preset-contract.js';
@@ -86,7 +86,7 @@ export declare function loadBoundContent(input: {
 }): Promise<BoundContentResult>;
 
 // file: extension-kit/src/version.d.ts
-export declare const EXTENSION_KIT_VERSION = "1.7.0";
+export declare const EXTENSION_KIT_VERSION = "1.8.0";
 
 // file: testing/src/fake-upstream.d.ts
 export interface RecordedRequest {

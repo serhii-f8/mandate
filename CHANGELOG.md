@@ -4,6 +4,8 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
+The version in development is 1.8.0, and so is the extension kit.
+
 ### Fixed
 
 - A tool call that names a `cancelled` change-set ends with "Call it again with other arguments." and no longer says "Prepare the change-set again.", so a client is not led to prepare a second change-set that holds excluded items again. This closes the known issue of 1.7.0. `failed` and `expired` change-sets are answered as before (SEC-11, ADR 0096).
