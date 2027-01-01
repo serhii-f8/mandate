@@ -2,12 +2,13 @@
 // Copyright 2026 The Mandate Authors
 import { randomUUID } from 'node:crypto';
 import { createAdapters } from '@mandate/adapters';
-import { ConfigurationError, ConfigurationHolder, formatIssue, parseApiEnv, startConfigurationSync } from '@mandate/config';
+import { ConfigurationError, ConfigurationHolder, developmentSecrets, developmentSecretsWarning, formatIssue, parseApiEnv, startConfigurationSync } from '@mandate/config';
 import { createDb, DrizzleAuditLog, parseMasterKeys, PostgresConfigRevisionStore, PostgresCredentialVault, runMigrations } from '@mandate/db';
 import { createApp } from './app.js';
 import { createLogger } from './logger.js';
 import { enableShutdown } from './shutdown.js';
 import { startApiTelemetry } from './telemetry.js';
+import type { Installation } from './tokens.js';
 import { configurationLoadOptions, connectionCredential, createUpstreamInstrumentation } from '@mandate/upstream';
 
 /**
@@ -24,6 +25,8 @@ async function main(): Promise<void> {
   const telemetry = startApiTelemetry({ serviceName: 'mandate-api', register: true, ...(env.otlpEndpoint === undefined ? {} : { otlpEndpoint: env.otlpEndpoint }) });
   // Parsed before any pool, so a malformed key set stops the start; messages name no key material.
   const masterKeys = parseMasterKeys(env.masterKeys);
+  const installation: Installation = { demo: false, developmentSecrets: developmentSecrets(env) };
+  if (installation.developmentSecrets.length > 0) logger.warn(developmentSecretsWarning(installation.developmentSecrets));
   const { applied } = await runMigrations(env.databaseUrl);
   logger.info({ applied }, 'database migrations applied');
   // The configuration's own handle: it is closed after the app's pool, once the sync has stopped.
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
   const app = await createApp({
     env,
     configuration,
+    installation,
     logger,
     telemetry,
     overrides: {

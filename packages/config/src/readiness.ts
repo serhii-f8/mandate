@@ -9,6 +9,8 @@ export interface ReadinessReport {
   readonly database: Probe;
   readonly configuration: { readonly revision: string | null; readonly hash: string } | 'none' | 'configuration_mismatch';
   readonly temporal: Probe;
+  /** Present only when a shipped development secret is in use (NFR-22); it does not change the status. */
+  readonly development_secrets?: true;
 }
 
 /** 200 when every required part is ready (NFR-10); `requireTemporal` is false for api, true for worker. */

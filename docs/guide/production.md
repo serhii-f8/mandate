@@ -19,6 +19,12 @@ localhost. Work through this checklist before real users or real data reach it. 
   Each entry is `<id>:<that value>`, for example `1:<value>`. Keep these keys outside the repository and
   back them up separately from the database: without them credentials and workflow history cannot be
   read.
+- `/readyz` of `api` and `worker` must not answer `development_secrets`. While it does, the process still
+  runs on a shipped secret, and its log names the variables at start (see
+  [Operations](operations.md#health-and-readiness)). The check covers only what these two processes hold:
+  their database password, both key lists and the web client secret. It cannot see the Keycloak
+  administrator's password, the PostgreSQL superuser's password or the passwords of the Temporal and
+  Keycloak databases: check those by hand.
 - Keep `.env` out of version control and readable by the deploying account only. Backups never contain
   it.
 

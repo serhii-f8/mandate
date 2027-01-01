@@ -15,6 +15,13 @@ export const DATABASE = Symbol('Database');
 export const MCP_HANDLER = Symbol('McpHttpHandler');
 /** The staged-file store (CS-10). */
 export const FILE_STORE = Symbol('FileStore');
+/** What kind of installation this is, built once in `main.ts` (NFR-22). It decides nothing about what is allowed. */
+export interface Installation {
+  readonly demo: boolean;
+  /** Names of the variables that hold a shipped development secret; never a value (SEC-3). */
+  readonly developmentSecrets: readonly string[];
+}
+export const INSTALLATION = Symbol('Installation');
 export const LOGGER = Symbol('Logger');
 export const OIDC_CLIENT = Symbol('OidcClient');
 /** The caller's shutdown step, run after the api's own resources closed (`AppOverrides.onShutdown`). */

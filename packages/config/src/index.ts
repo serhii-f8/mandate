@@ -4,6 +4,7 @@
 export { EnvError, parseApiEnv, parseWorkerEnv, type ApiEnv, type EnvIssue, type LogLevel, type WorkerEnv } from './runtime-env.js';
 export { CONFIG_SCHEMA_VERSION } from './schema-version.js';
 export { PRODUCT_VERSION } from './product-version.js';
+export { developmentSecrets, developmentSecretsWarning, type SecretValues } from './development-secrets.js';
 export { REDACT_PATHS } from './log-redaction.js';
 export { formatIssue, formatWarning, pathToString, type ConfigIssue } from './issues.js';
 export { parseYamlSource, type SourceDocument } from './yaml-source.js';

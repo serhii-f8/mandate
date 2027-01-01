@@ -74,6 +74,7 @@ import {
   CREDENTIAL_VAULT,
   DATABASE,
   FILE_STORE,
+  INSTALLATION,
   LOGGER,
   MCP_HANDLER,
   OIDC_CLIENT,
@@ -92,6 +93,7 @@ import {
   TRACER,
   WIDGET_BUNDLES,
   WORKFLOW_STARTER,
+  type Installation,
 } from './tokens.js';
 import { createApiTemporalClient } from './temporal-client.js';
 import type { ApiTelemetry } from './telemetry.js';
@@ -226,7 +228,7 @@ class Resources implements OnApplicationShutdown {
 
 @Module({})
 class AppModule {
-  static forRoot(env: ApiEnv, logger: Logger, configuration: ConfigurationHolder, overrides: AppOverrides, telemetry: ApiTelemetry | undefined): DynamicModule {
+  static forRoot(env: ApiEnv, logger: Logger, configuration: ConfigurationHolder, overrides: AppOverrides, telemetry: ApiTelemetry | undefined, installation: Installation): DynamicModule {
     // Parsed eagerly so a malformed key set stops the start (SEC-2); the message names no key material.
     const keys = overrides.vault === undefined ? parseMasterKeys(env.masterKeys) : undefined;
     // Likewise the Temporal payload keys (SEC-4), whenever a Temporal client is built.
@@ -270,6 +272,7 @@ class AppModule {
       controllers: [ReportPagesController, McpController, ServerCardController, ProtectedResourceController, HealthController, AuthController, SessionController, CredentialsController, ConnectionsController, ApprovalsController, ChangeSetPagesController, ChangeSetExportController, ChangeSetActionsController, AuditController, FilesController, ChangeSetFilesController, WebAppController, ProcessPagesController, ProcessCatalogController],
       providers: [
         { provide: API_ENV, useValue: env },
+        { provide: INSTALLATION, useValue: installation },
         { provide: LOGGER, useValue: logger },
         { provide: CONFIGURATION, useValue: configuration },
         { provide: ON_SHUTDOWN, useValue: overrides.onShutdown ?? null },
@@ -580,6 +583,8 @@ export interface CreateAppOptions {
   readonly env: ApiEnv;
   /** The active configuration (CFG-2); loaded by the caller so a bad one stops the start. */
   readonly configuration: ConfigurationHolder;
+  /** Required, so that no start can leave it out unnoticed (NFR-22). */
+  readonly installation: Installation;
   readonly overrides?: AppOverrides;
   readonly logger?: Logger;
   /** Tracer and meter of the api (NFR-11, NFR-12); the app shuts it down last. Without it: `NO_TELEMETRY` and the global tracer. */
@@ -598,7 +603,7 @@ export async function createApp(options: CreateAppOptions): Promise<INestApplica
   if (options.configuration.state().status === 'active') assertFullyChecked(options.configuration.current);
   const logger = options.logger ?? createLogger(options.env.logLevel);
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.forRoot(options.env, logger, options.configuration, options.overrides ?? {}, options.telemetry),
+    AppModule.forRoot(options.env, logger, options.configuration, options.overrides ?? {}, options.telemetry, options.installation),
     // NestFactory types its options as a class; a plain object is what Nest documents.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
     { logger: new PinoNestLogger(logger), bodyParser: false },

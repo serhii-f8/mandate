@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import type { Connection } from '@temporalio/client';
 import { configurationProbe, PRODUCT_VERSION, probeWithin, readinessStatus, type ConfigurationStateSource, type ReadinessReport } from '@mandate/config';
 import type { Database } from '@mandate/db';
-import { CONFIGURATION, DATABASE, TEMPORAL } from '../tokens.js';
+import { CONFIGURATION, DATABASE, INSTALLATION, TEMPORAL, type Installation } from '../tokens.js';
 import { Public } from '../web/access.js';
 
 const PROBE_MS = 2000;
@@ -20,6 +20,7 @@ export class HealthController {
     @Inject(DATABASE) private readonly database: Database,
     @Inject(CONFIGURATION) private readonly configuration: ConfigurationStateSource,
     @Inject(TEMPORAL) private readonly temporal: { readonly connection: Connection } | null,
+    @Inject(INSTALLATION) private readonly installation: Installation,
   ) {}
 
   @Get('healthz')
@@ -34,7 +35,13 @@ export class HealthController {
       probeWithin(() => this.database.pool.query('SELECT 1'), PROBE_MS),
       this.temporalProbe(),
     ]);
-    const report: ReadinessReport = { database, configuration: configurationProbe(this.configuration.state()), temporal };
+    const report: ReadinessReport = {
+      database,
+      configuration: configurationProbe(this.configuration.state()),
+      temporal,
+      // The fact only: the route is public, and the names are in the start log (NFR-22).
+      ...(this.installation.developmentSecrets.length === 0 ? {} : { development_secrets: true }),
+    };
     // The api does not require Temporal: it starts and serves while Temporal is down (ADR 0029).
     res.status(readinessStatus(report, false)).set('cache-control', 'no-store').json(report);
   }

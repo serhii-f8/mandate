@@ -16,6 +16,12 @@ Both processes answer two probes.
 - `/readyz` answers 200 when it can do its work and a JSON body that names each dependency. The `api`
   needs the database and an active configuration; it serves while Temporal is down and reports it.
   The `worker` also needs Temporal. A failing dependency gives a non-200 answer.
+- `development_secrets: true` in the `/readyz` body means that the process runs on a secret shipped for
+  development; without one the key is absent. It does not change the status. The process also warns once at
+  start: `development secrets in use: <names>. Not for real data.` The names are those the process reads.
+  In `.env`, `DATABASE_URL` is set through `MANDATE_DB_PASSWORD` and `OIDC_WEB_CLIENT_SECRET` through
+  `MANDATE_WEB_CLIENT_SECRET`. To replace them see
+  [Production hardening](production.md#1-replace-every-development-secret).
 
 ```bash
 curl -fsS "http://localhost:${MANDATE_API_PORT:-8400}/readyz"

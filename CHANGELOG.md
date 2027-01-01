@@ -19,6 +19,7 @@ Two uses of a change-set whose process run has ended no longer work; see
 - Loader warnings `operation_without_title`, `tool_name_too_long` (with its `operation_prefix` the operation has an ID over 64 characters, which no grant can name) and `description_reads_as_instruction` (CFG-2, MCP-12, MCP-13, SEC-6).
 - Guide: [Connecting Claude and ChatGPT](docs/guide/connecting-clients.md).
 - Released images: `ghcr.io/serhii-f8/mandate-api` and `ghcr.io/serhii-f8/mandate-worker` for `linux/amd64` and `linux/arm64`, published from the release's tag as `<version>`, `<major>.<minor>` and `latest`, with provenance, an SBOM and a signed attestation. `MANDATE_IMAGE_API` and `MANDATE_IMAGE_WORKER` name others, or the same by digest (NFR-20, ADR 0097).
+- `api` and `worker` say when they run on a secret shipped for development: a warning at start that names the variables, and `development_secrets: true` on `/readyz`, whose status does not change. A list of keys counts when any of its keys is one (NFR-22, NFR-10).
 
 ### Changed
 

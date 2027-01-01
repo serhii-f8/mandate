@@ -76,6 +76,20 @@ describe('NFR-10 NFR-12 worker HTTP server', () => {
     }
   });
 
+  it('NFR-22 NFR-10 /readyz carries development_secrets: true on defaults and no such key otherwise, with the same status', async () => {
+    for (const [report, status] of [
+      [READY, 200],
+      [{ ...READY, temporal: 'unavailable' }, 503],
+    ] as const) {
+      const real = await send(await serve({ readiness: () => Promise.resolve(report) }), 'GET', '/readyz');
+      const defaults = await send(await serve({ readiness: () => Promise.resolve({ ...report, development_secrets: true }) }), 'GET', '/readyz');
+      expect(real.status).toBe(status);
+      expect(defaults.status).toBe(status);
+      expect(JSON.parse(real.body)).not.toHaveProperty('development_secrets');
+      expect(JSON.parse(defaults.body)).toEqual({ ...report, development_secrets: true });
+    }
+  });
+
   it('NFR-12 /metrics is served by the metrics handler', async () => {
     const port = await serve({
       metrics: (_req, res) => {

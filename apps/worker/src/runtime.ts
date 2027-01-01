@@ -6,6 +6,8 @@ import {
   ConfigurationError,
   ConfigurationHolder,
   configurationProbe,
+  developmentSecrets,
+  developmentSecretsWarning,
   formatIssue,
   probeWithin,
   startConfigurationSync,
@@ -277,6 +279,8 @@ export async function startWorkerRuntime(
   // Parsed before the pool and the listener so a malformed key set stops the start; messages name no key material.
   const masterKeys = parseMasterKeys(env.masterKeys);
   const temporalKeys = parseTemporalKeys(env.temporalKeys);
+  const secretsInUse = developmentSecrets(env);
+  if (secretsInUse.length > 0) logger.warn(developmentSecretsWarning(secretsInUse));
 
   const database = createDb(env.databaseUrl, {
     onError: (error) => {
@@ -322,6 +326,7 @@ export async function startWorkerRuntime(
         configuration: holder === undefined ? 'none' : configurationProbe(holder.state()),
         // Only a polling worker is ready; no worker yet, draining or stopped is not (Worker.getState, 1.25.0).
         temporal: worker?.getState() === 'RUNNING' ? 'ok' : 'unavailable',
+        ...(secretsInUse.length === 0 ? {} : { development_secrets: true }),
       }),
       metrics: metricsHandler,
     });

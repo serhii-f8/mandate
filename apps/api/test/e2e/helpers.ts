@@ -242,6 +242,7 @@ async function startApiOn(databaseUrl: string, options: StartApiOptions, port: n
     app = await createApp({
     env,
     configuration,
+    installation: { demo: false, developmentSecrets: [] },
     overrides: {
       adapter,
       executor,

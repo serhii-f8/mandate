@@ -55,7 +55,7 @@ describe('MCP-7 EXE-11 production Temporal wiring while Temporal is down', () =>
     await withFreePort(async (port) => {
     const env: ApiEnv = { ...testApiEnv(databaseUrl, port, { issuer, configDir }), temporalAddress: UNREACHABLE };
     const { adapter, configuration } = await load(env);
-    const app = await createApp({ env, configuration, overrides: { adapter } });
+    const app = await createApp({ env, configuration, installation: { demo: false, developmentSecrets: [] }, overrides: { adapter } });
     let closed = false;
     try {
       await app.listen(port, '127.0.0.1');
@@ -104,7 +104,7 @@ describe('MCP-7 EXE-11 production Temporal wiring while Temporal is down', () =>
     const exporter = new InMemorySpanExporter();
     // register: true installs the context manager, so the active span crosses the SDK's node handler.
     const telemetry = startApiTelemetry({ serviceName: 'mandate-api', spanProcessor: new SimpleSpanProcessor(exporter), register: true });
-    const app = await createApp({ env, configuration, telemetry, overrides: { adapter } });
+    const app = await createApp({ env, configuration, installation: { demo: false, developmentSecrets: [] }, telemetry, overrides: { adapter } });
     let closed = false;
     try {
       await app.listen(port, '127.0.0.1');
@@ -163,7 +163,7 @@ describe('MCP-7 EXE-11 production Temporal wiring while Temporal is down', () =>
     const port = await freePort();
     const env: ApiEnv = { ...testApiEnv(databaseUrl, port, { issuer, configDir }), temporalAddress: UNREACHABLE, temporalKeys: 'garbage' };
     const { adapter, configuration } = await load(env);
-    const error: unknown = await createApp({ env, configuration, overrides: { adapter } }).then(
+    const error: unknown = await createApp({ env, configuration, installation: { demo: false, developmentSecrets: [] }, overrides: { adapter } }).then(
       async (app) => {
         await app.close();
         return undefined;

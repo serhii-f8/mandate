@@ -394,6 +394,7 @@ A package extends an installation with operations, processes and reports. The in
 - **NFR-12** Metrics cover tool calls, policy denials, change-set counts by status, batch latency, upstream error rates.
 - **NFR-13** Backup and restore of PostgreSQL is documented, including the Temporal database.
 - **NFR-20** Each release publishes the `api` and `worker` images for `linux/amd64` and `linux/arm64`, built by a workflow from the release's tag, with build provenance, an SBOM and a signed attestation. Nothing is published unless the tag, the product version, the version the image answers and its version label, the default image tags of the Compose file and the top released heading of the changelog agree. The Compose file of a release names the images of that release and can still build them from the checkout. The job that may publish runs no script of the repository (ADR 0097).
+- **NFR-22** `api` and `worker` report that they run on a development secret the repository ships: one warning at start that names the variables, and `development_secrets: true` in the readiness answer. Neither carries a value, and neither changes the readiness status or what is allowed. Every shipped default of `DATABASE_URL`, `MANDATE_MASTER_KEYS`, `MANDATE_TEMPORAL_KEYS` and `OIDC_WEB_CLIENT_SECRET` carries the marker `dev-only-`, by which it is recognised.
 
 ### 6.5 Quality
 

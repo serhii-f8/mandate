@@ -212,6 +212,7 @@ describe('NTF-1 NFR-10 NFR-12 a running worker runtime', () => {
   let database: ReturnType<typeof createDb> | undefined;
   let runtime: Awaited<ReturnType<typeof startWorkerRuntime>> | undefined;
   let running: Promise<void> | undefined;
+  const warnings: string[] = [];
 
   function started(): { database: ReturnType<typeof createDb>; sink: Awaited<ReturnType<typeof startSmtpSink>>; runtime: Awaited<ReturnType<typeof startWorkerRuntime>> } {
     if (database === undefined || sink === undefined || runtime === undefined) throw new Error('the fixture did not start');
@@ -246,7 +247,7 @@ describe('NTF-1 NFR-10 NFR-12 a running worker runtime', () => {
       MANDATE_SMTP_URL: smtp.url,
       MANDATE_WORKER_HTTP_PORT: '0',
     });
-    const rt = await startWorkerRuntime(env, pino({ level: 'silent' }), new EventEmitter());
+    const rt = await startWorkerRuntime(env, pino({ level: 'warn' }, { write: (line: string) => warnings.push(line) }), new EventEmitter());
     runtime = rt;
     running = rt.run();
   }, 120_000);
@@ -290,6 +291,14 @@ describe('NTF-1 NFR-10 NFR-12 a running worker runtime', () => {
     );
     const events = await pool.query("SELECT actor, details FROM audit_event WHERE action = 'files.purged'");
     expect(events.rows).toEqual([{ actor: 'system', details: { purged: 1 } }]);
+  }, 60_000);
+
+  it('NFR-22 a worker on development secrets warns once at start and says so on /readyz, without a value', async () => {
+    const { runtime } = started();
+    const messages = warnings.map((line) => (JSON.parse(line) as { msg?: string }).msg).filter((msg) => msg?.startsWith('development secrets') === true);
+    expect(messages).toEqual(['development secrets in use: MANDATE_MASTER_KEYS, MANDATE_TEMPORAL_KEYS. Not for real data.']);
+    const body: unknown = await (await fetch(`http://127.0.0.1:${String(runtime.httpPort)}/readyz`)).json();
+    expect(body).toMatchObject({ development_secrets: true });
   }, 60_000);
 
   it('NFR-10 NFR-12 the running worker is ready and serves its metrics', async () => {
