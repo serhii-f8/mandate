@@ -59,6 +59,10 @@ the values of build arguments; the only one is the version. A pre-release tag ge
 of one version. The Compose file of `main` between releases names images that do not exist yet; Compose then
 builds them, which is what a contributor wants.
 
+**`publish` uses no build cache**, neither to read nor to write. BuildKit's cache is unsigned, and runs with fewer
+rights can write it. It would be the one input to the signed image that is not the tagged commit or something the
+build downloads by itself.
+
 ### For the owner
 
 1. **The names.** The workflow takes the owner from the repository. The Compose default, `.env.example`, the
@@ -87,8 +91,11 @@ builds them, which is what a contributor wants.
   organization would need it.
 - An action named by a major tag can change under us, in the one job that may publish. Pinning by commit would
   close that and needs something that keeps the pins current; it is open for all workflows together.
-- A release can restore build cache that a dry run on `main` wrote. A cache of another branch or tag is not
-  readable.
+- Without a build cache every release compiles everything, for both platforms: 6 min 28 s for the worker image on
+  this machine, longer on a runner. The owner may give `publish` its cache back, knowing that whatever may write
+  that cache then has a say in the signed image.
+- `docker/setup-qemu-action` and `docker/setup-buildx-action` have a cache of their own, on by default, for the
+  emulator's image and the buildx binary. It is not the build cache, and it is left as it is; open.
 
 ## Verified
 

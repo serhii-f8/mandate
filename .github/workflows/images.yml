@@ -58,8 +58,6 @@ jobs:
           build-args: MANDATE_VERSION=${{ steps.version.outputs.version }}
           load: true
           tags: mandate-worker:check
-          # The stages the two targets share, so `publish` does not build them for amd64 again.
-          cache-to: type=gha,scope=images-check,mode=max
       - name: The built images carry and answer that version
         run: node tooling/versioning/release-version.mjs --image mandate-api:check --image mandate-worker:check
 
@@ -103,6 +101,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+      # No build cache: it is unsigned, and runs with fewer rights than this job can write it.
       - uses: docker/build-push-action@v7
         id: build
         with:
@@ -115,10 +114,6 @@ jobs:
           sbom: true
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: |
-            type=gha,scope=images-check
-            type=gha,scope=images-${{ matrix.target }}
-          cache-to: type=gha,scope=images-${{ matrix.target }},mode=max
       - uses: actions/attest@v4
         if: github.event_name == 'push'
         with:

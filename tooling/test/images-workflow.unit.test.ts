@@ -68,6 +68,15 @@ describe('NFR-20 the workflow that publishes the api and worker images', () => {
     expect(using(publish, 'actions/checkout')[0]?.with?.['persist-credentials']).toBe(false);
   });
 
+  it('NFR-20 the job that publishes reads no build cache', () => {
+    const builds = using(publish, BUILD);
+    expect(builds).toHaveLength(1);
+    for (const { with: inputs } of builds) {
+      expect(inputs).not.toHaveProperty('cache-from');
+      expect(inputs).not.toHaveProperty('cache-to');
+    }
+  });
+
   it('NFR-20 the version check runs in a job without them, before publish, and compares the tag', () => {
     expect(Object.keys(workflow.jobs)).toEqual(['check', 'publish']);
     expect(workflow.jobs.check?.permissions).toBeUndefined();
