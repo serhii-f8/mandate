@@ -558,6 +558,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/testing
 
+  presets/github-issues:
+    devDependencies:
+      '@mandate/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
+      '@mandate/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@mandate/connector-sdk':
+        specifier: workspace:*
+        version: link:../../packages/connector-sdk
+      '@mandate/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+
   presets/gitlab-issues:
     devDependencies:
       '@mandate/adapters':

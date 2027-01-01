@@ -1,0 +1,335 @@
+# GitHub issues preset 1.0.0 (CONN-1, PRC-5, OPS-2, OPS-3, OPS-5, OPS-6), written to the operation
+# profile for tracker presets (docs/conventions/tracker-profile.md, ADR 0078, ADR 0087, ADR 0099).
+# Bind it to an openapi connection whose base_url is the root of GitHub's REST API (README, Use).
+# The credential is a bearer token: a fine-grained personal access token.
+# Every operation is code (dist/index.js): the profile's `scope` is two path segments of GitHub's
+# API, its `id` and `open` are GitHub's `number` and `state` under other names and types, and a
+# mapping can neither split an argument nor rename or translate a value. The code also sends the
+# `user-agent` and `x-github-api-version` GitHub asks for. The README says so per operation.
+# There is no `test:`: a preset cannot know a repository, so the connection names its own test.
+version: 1
+adapter: openapi
+spec: spec/github.openapi.json
+auth: { scheme: bearer }
+operations:
+  - id: issues.search
+    risk: read
+    title: Search issues
+    description: >-
+      List issues (no pull requests) of one repository, newest first, open and closed unless
+      `open` or `state` says otherwise, optionally by label names (an issue must have all of
+      them) or by the title of a milestone. Returns only the requested fields, at most 100 per
+      page; a page may hold fewer, and the list has ended when no next cursor is answered.
+    input_schema:
+      type: object
+      properties:
+        scope: &scope
+          type: string
+          maxLength: 201
+          # Exactly owner/repo, each part a name of GitHub; neither part may be `.` or `..`.
+          pattern: '^(?!\.{1,2}/)[A-Za-z0-9_.-]{1,100}/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$'
+          description: The repository as owner/repo (for example "acme/website"), exact and case-sensitive.
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Issue fields to return.
+          items:
+            type: string
+            enum: [id, title, state, open, labels, milestone, assignees, updated_at, url, scope]
+        open: &open
+          type: boolean
+          description: true for the open ones only, false for the closed ones only. Without it, both.
+        state: &state_filter
+          type: string
+          enum: [open, closed, all]
+          description: >-
+            GitHub's own state filter; `open` says the same for every tracker. A state that
+            contradicts `open` is refused, and so is `all` together with `open`.
+        labels:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          description: Label names (exact, case-sensitive); an issue matches when it has all of them. A name that is no label of the repository finds nothing.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 50
+            # No commas (GitHub reads the filter as a comma-joined list) and no control characters.
+            pattern: '^[^,\x00-\x1f\x7f]{1,50}$'
+        milestone:
+          type: string
+          minLength: 1
+          maxLength: 255
+          # One line, no control characters.
+          pattern: '^[^\x00-\x1f\x7f]+$'
+          description: The exact title of a milestone, for example "1.0". A value that is no milestone's title finds nothing; a title that two milestones have fails the search.
+        cursor: &cursor
+          type: string
+          maxLength: 9
+          pattern: '^[1-9][0-9]{0,8}$'
+          description: Where to go on, the next cursor of the page before, with the same other arguments. Without it, the first page.
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Issues per page (1-100, default 30).
+      required: [scope, fields]
+      additionalProperties: false
+    fields_arg: fields
+    # PRC-5: a process step or a report walks the search to its end with these arguments. The page
+    # is GitHub's largest and what one answer may hold; the larger it is, the longer a stretch of
+    # pull requests one read can skip.
+    paging: { cursor_arg: cursor, page_size_arg: page_size, page_size: 100 }
+    upstream:
+      code: search_issues
+      response: { fields_from_arg: fields, max_items: 100 }
+
+  # The read_before of both issue writes: it takes the ids and declares fields_arg.
+  - id: issues.get_many
+    risk: read
+    title: Get issues by number
+    description: >-
+      Look up to 50 issues of one repository by number. Unknown numbers and pull requests are
+      left out. Returns only the requested fields.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Issue numbers, as decimal strings (for example "12"); the `id` values of a search.
+          items: &id
+            type: string
+            maxLength: 10
+            pattern: '^[1-9][0-9]{0,9}$'
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Issue fields to return.
+          items:
+            type: string
+            enum: [id, title, state, open, labels, milestone, assignees, updated_at, url, scope, body]
+      required: [scope, ids, fields]
+      additionalProperties: false
+    fields_arg: fields
+    # It answers exactly the ids asked for: there is no further page.
+    paging: none
+    upstream:
+      code: get_issues
+      response: { fields_from_arg: fields, max_items: 50 }
+
+  - id: issues.update_fields
+    risk: write
+    title: Update issue title, state or milestone
+    description: >-
+      Change the title, the state or the milestone of issues of one repository, named by number. A
+      milestone is named by its exact title, which one milestone of the repository must have, or
+      null for none. Prepared as a
+      change-set for approval; nothing is written until approved.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids: &issue_ids
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          description: Issue numbers, as decimal strings; the `id` values of a search.
+          items: *id
+        changes:
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          description: Field to new value.
+          properties:
+            title: { type: string, minLength: 1, maxLength: 255, description: The new title. }
+            state: { type: string, enum: [open, closed], description: The new state. }
+            milestone:
+              type: [string, 'null']
+              minLength: 1
+              maxLength: 255
+              pattern: '^[^\x00-\x1f\x7f]+$'
+              description: The exact title of a milestone of the repository, or null for none.
+      required: [scope, ids, changes]
+      additionalProperties: false
+    upstream: { code: update_fields }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      fields: [title, state, milestone]
+      # A record is in scope when the repository of the issue, as GitHub names it, is the scope of
+      # the call; a missing scope matches nothing.
+      scope_args: { scope: scope }
+      # The code writer compares the scope each record was read in with the scope of the call.
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.get_many
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 50
+      max_targets: 500
+      rollback: { strategy: replay_previous_state }
+
+  - id: issues.set_labels
+    risk: write
+    title: Set issue labels
+    description: >-
+      Replace the labels of issues of one repository, named by number, with the given set. Every
+      name must be a label of the repository (exact, case-sensitive); an issue given an unknown
+      name fails and is not changed, and no label is created. Give the names in the order the
+      reads return them (sorted by code point: digits, then capitals, then small letters); an
+      issue given them in another order fails and is not changed.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids: *issue_ids
+        changes:
+          type: object
+          additionalProperties: false
+          description: The new label set.
+          properties:
+            labels:
+              type: array
+              maxItems: 100
+              uniqueItems: true
+              description: Label names, the complete set the issues have afterwards; an empty list removes every label.
+              items:
+                type: string
+                minLength: 1
+                maxLength: 50
+                # No control characters; a comma is allowed here, since the names are sent as a list.
+                pattern: '^[^\x00-\x1f\x7f]+$'
+          required: [labels]
+      required: [scope, ids, changes]
+      additionalProperties: false
+    upstream: { code: set_labels }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      fields: [labels]
+      scope_args: { scope: scope }
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.get_many
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 50
+      max_targets: 500
+      rollback: { strategy: replay_previous_state }
+
+  # Opaque: a comment cannot be shown as a before and after, and the preset has no call that removes one.
+  - id: issues.comment
+    risk: write_opaque
+    title: Comment on an issue
+    description: Add a comment to one issue of a repository. Sent once after approval; it cannot be rolled back.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        id:
+          type: string
+          maxLength: 10
+          pattern: '^[1-9][0-9]{0,9}$'
+          description: The issue number, as a decimal string (for example "12").
+        body: { type: string, minLength: 1, maxLength: 65535, description: The comment text (Markdown). }
+      required: [scope, id, body]
+      additionalProperties: false
+    upstream: { code: comment }
+
+  # The read_before of issues.close_milestone: it takes the ids and declares fields_arg.
+  - id: issues.milestones
+    risk: read
+    title: List milestones
+    description: >-
+      List the milestones of one repository, open and closed unless `open` or `state` says
+      otherwise, or look milestones up by number. Returns only the requested fields, at most 100
+      per page; the list has ended when no next cursor is answered.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        open: *open
+        state: *state_filter
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Only these milestones, by number as decimal strings (for example "3"), as in the milestone's address. A number that no milestone of the repository has is left out.
+          items: *id
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Milestone fields to return.
+          items:
+            type: string
+            enum: [id, title, state, open, due_on, scope]
+        cursor: *cursor
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Milestones per page (1-100, default 100).
+      required: [scope, fields]
+      additionalProperties: false
+    fields_arg: fields
+    paging: { cursor_arg: cursor, page_size_arg: page_size, page_size: 100 }
+    upstream:
+      code: list_milestones
+      response: { fields_from_arg: fields, max_items: 100 }
+
+  - id: issues.close_milestone
+    risk: write
+    title: Close milestones
+    description: >-
+      Close milestones of one repository, named by number. A milestone that is closed already is
+      shown as unchanged. Prepared as a change-set for approval; nothing is written until
+      approved. A rollback reopens the milestones that were open before.
+    input_schema:
+      type: object
+      properties:
+        scope: *scope
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          description: Milestone numbers, as decimal strings; the `id` values of issues.milestones.
+          items: *id
+        changes:
+          type: object
+          additionalProperties: false
+          description: The change, which is always the same; closing is all the operation does.
+          properties:
+            open: { type: boolean, enum: [false], description: 'false: the milestone is closed afterwards.' }
+          required: [open]
+      required: [scope, ids, changes]
+      additionalProperties: false
+    upstream: { code: close_milestones }
+    manifest:
+      id_field: id
+      ids_arg: ids
+      values_arg: changes
+      # The diff shows `open` before and after; the rollback writes the value before, so a
+      # milestone that was closed already has no change to undo and stays closed.
+      fields: [open]
+      # `scope` is the repository in the address GitHub gives for the milestone.
+      scope_args: { scope: scope }
+      write: { carry_fields: [scope] }
+      read_before:
+        operation: issues.milestones
+        ids_arg: ids
+        args: { scope: { arg: scope } }
+      batch_size: 20
+      max_targets: 20
+      rollback: { strategy: replay_previous_state }

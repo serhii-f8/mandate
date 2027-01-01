@@ -1,0 +1,84 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "5"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "url": "https://github-api.example.test/repos/acme/website/issues/1",
+            "repository_url": "https://github-api.example.test/repos/acme/website",
+            "labels_url": "https://github-api.example.test/repos/acme/website/issues/1/labels{/name}",
+            "comments_url": "https://github-api.example.test/repos/acme/website/issues/1/comments",
+            "events_url": "https://github-api.example.test/repos/acme/website/issues/1/events",
+            "html_url": "https://github.example.test/acme/website/pull/1",
+            "id": 301,
+            "node_id": "",
+            "number": 1,
+            "title": "Website pull request 1",
+            "user": {
+              "login": "user-1",
+              "id": 1,
+              "node_id": "",
+              "avatar_url": "https://avatars.example.test/u/1",
+              "gravatar_id": "",
+              "url": "https://github-api.example.test/users/user-1",
+              "html_url": "https://github.example.test/user-1",
+              "followers_url": "https://github-api.example.test/users/user-1/followers",
+              "following_url": "https://github-api.example.test/users/user-1/following{/other_user}",
+              "gists_url": "https://github-api.example.test/users/user-1/gists{/gist_id}",
+              "starred_url": "https://github-api.example.test/users/user-1/starred{/owner}{/repo}",
+              "subscriptions_url": "https://github-api.example.test/users/user-1/subscriptions",
+              "organizations_url": "https://github-api.example.test/users/user-1/orgs",
+              "repos_url": "https://github-api.example.test/users/user-1/repos",
+              "events_url": "https://github-api.example.test/users/user-1/events{/privacy}",
+              "received_events_url": "https://github-api.example.test/users/user-1/received_events",
+              "type": "User",
+              "site_admin": false
+            },
+            "labels": [
+              {
+                "id": 102,
+                "node_id": "",
+                "url": "https://github-api.example.test/repos/acme/website/labels/docs",
+                "name": "docs",
+                "description": null,
+                "color": "d73a4a",
+                "default": false,
+                "archived_by": null
+              }
+            ],
+            "state": "open",
+            "locked": false,
+            "assignees": [],
+            "milestone": null,
+            "comments": 0,
+            "created_at": "2026-12-01T09:00:00Z",
+            "updated_at": "2026-12-11T09:00:00Z",
+            "closed_at": null,
+            "author_association": "MEMBER",
+            "active_lock_reason": null,
+            "draft": false,
+            "pull_request": {
+              "url": "https://github-api.example.test/repos/acme/website/pulls/1",
+              "html_url": "https://github.example.test/acme/website/pull/1",
+              "diff_url": "https://github.example.test/acme/website/pull/1.diff",
+              "patch_url": "https://github.example.test/acme/website/pull/1.patch"
+            },
+            "body": "Text of 1.",
+            "closed_by": null,
+            "state_reason": null
+          }
+        ]
+      }
+    }
+  ]
+}

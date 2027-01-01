@@ -1,0 +1,102 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/labels",
+        "query": {
+          "per_page": "100",
+          "page": "1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 101,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/bug",
+            "name": "bug",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          },
+          {
+            "id": 102,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/docs",
+            "name": "docs",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          },
+          {
+            "id": 103,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/feature",
+            "name": "feature",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          },
+          {
+            "id": 104,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/triage",
+            "name": "triage",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/repos/acme/website/issues/4/labels",
+        "body": {
+          "labels": [
+            "bug",
+            "docs"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 101,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/bug",
+            "name": "bug",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          },
+          {
+            "id": 102,
+            "node_id": "",
+            "url": "https://github-api.example.test/repos/acme/website/labels/docs",
+            "name": "docs",
+            "description": null,
+            "color": "d73a4a",
+            "default": false,
+            "archived_at": null,
+            "archived_by": null
+          }
+        ]
+      }
+    }
+  ]
+}

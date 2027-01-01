@@ -1,0 +1,135 @@
+[
+  {
+    "name": "update-fields-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/repos/acme/website/issues/4",
+        "body": {
+          "title": "Website issue 4 (changed)",
+          "state": "open",
+          "milestone": 2
+        }
+      }
+    ]
+  },
+  {
+    "name": "update-fields-unknown-milestone",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ]
+  },
+  {
+    "name": "set-labels-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/labels",
+        "query": {
+          "per_page": "100",
+          "page": "1"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/repos/acme/website/issues/4/labels",
+        "body": {
+          "labels": [
+            "bug",
+            "docs"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "set-labels-unknown-name",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/labels",
+        "query": {
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ]
+  },
+  {
+    "name": "comment-4",
+    "steps": [
+      {
+        "method": "POST",
+        "path": "/repos/acme/website/issues/4/comments",
+        "body": {
+          "body": "Recorded comment"
+        }
+      }
+    ]
+  },
+  {
+    "name": "close-milestone",
+    "steps": [
+      {
+        "method": "PATCH",
+        "path": "/repos/acme/website/milestones/2",
+        "body": {
+          "state": "closed"
+        }
+      }
+    ]
+  },
+  {
+    "name": "rollback-milestone-open-before",
+    "steps": [
+      {
+        "method": "PATCH",
+        "path": "/repos/acme/website/milestones/2",
+        "body": {
+          "state": "open"
+        }
+      }
+    ]
+  },
+  {
+    "name": "rollback-milestone-closed-before",
+    "steps": [
+      {
+        "method": "PATCH",
+        "path": "/repos/acme/website/milestones/1",
+        "body": {
+          "state": "closed"
+        }
+      }
+    ]
+  },
+  {
+    "name": "close-milestone-unknown",
+    "steps": [
+      {
+        "method": "PATCH",
+        "path": "/repos/acme/website/milestones/77",
+        "body": {
+          "state": "closed"
+        }
+      }
+    ]
+  }
+]

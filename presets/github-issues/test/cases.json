@@ -1,0 +1,689 @@
+[
+  {
+    "name": "walk-website-page-1",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9",
+        "8"
+      ],
+      "next_cursor": "2",
+      "labels": {
+        "9": [
+          "bug",
+          "triage"
+        ]
+      }
+    }
+  },
+  {
+    "name": "walk-website-page-2-only-pull-requests",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2,
+      "cursor": "2"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "2"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "3"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "5",
+        "4"
+      ],
+      "next_cursor": "4"
+    }
+  },
+  {
+    "name": "walk-website-page-4",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2,
+      "cursor": "4"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "4"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "2"
+      ],
+      "next_cursor": "5"
+    }
+  },
+  {
+    "name": "walk-website-page-5-last-only-pull-requests",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2,
+      "cursor": "5"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "5"
+        }
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "search-website-all-fields",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "labels",
+        "milestone",
+        "assignees",
+        "updated_at",
+        "url",
+        "scope"
+      ],
+      "milestone": "1.1",
+      "open": true,
+      "page_size": 100
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "open",
+          "milestone": "2",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9"
+      ],
+      "open": true,
+      "milestone": "1.1"
+    }
+  },
+  {
+    "name": "search-website-bug-open",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "labels": [
+        "bug"
+      ],
+      "open": true
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "open",
+          "labels": "bug",
+          "per_page": "30",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9"
+      ],
+      "open": true
+    }
+  },
+  {
+    "name": "search-website-closed",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "open": false
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "closed",
+          "per_page": "30",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "5",
+        "2"
+      ],
+      "open": false
+    }
+  },
+  {
+    "name": "search-website-bug-and-triage",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "labels": [
+        "bug",
+        "triage"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "labels": "bug,triage",
+          "per_page": "30",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9",
+        "2"
+      ]
+    }
+  },
+  {
+    "name": "search-website-label-unknown",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "labels": [
+        "no-such-label"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "labels": "no-such-label",
+          "per_page": "30",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "search-website-milestone",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "milestone": "1.1"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "milestone": "2",
+          "per_page": "30",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9",
+        "5"
+      ],
+      "milestone": "1.1"
+    }
+  },
+  {
+    "name": "search-website-milestone-unknown",
+    "operation": "issues.search",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "milestone": "no-such-milestone"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "get-many-website",
+    "operation": "issues.get_many",
+    "args": {
+      "scope": "acme/website",
+      "ids": [
+        "4",
+        "5",
+        "7",
+        "99"
+      ],
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "body",
+        "milestone",
+        "scope"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/4"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/5"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/7"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/99"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "4",
+        "5"
+      ]
+    }
+  },
+  {
+    "name": "get-many-website-from-search",
+    "operation": "issues.get_many",
+    "args": {
+      "scope": "acme/website",
+      "ids": [
+        "9",
+        "5"
+      ],
+      "fields": [
+        "id",
+        "milestone"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/9"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues/5"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "9",
+        "5"
+      ],
+      "milestone": "1.1"
+    }
+  },
+  {
+    "name": "milestones-website",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "1",
+        "2"
+      ],
+      "titles": [
+        "1.0",
+        "1.1"
+      ]
+    }
+  },
+  {
+    "name": "milestones-website-open",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "open": true
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "open",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "2"
+      ],
+      "open": true
+    }
+  },
+  {
+    "name": "milestones-website-closed",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "open": false
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "closed",
+          "per_page": "100",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "1"
+      ],
+      "open": false
+    }
+  },
+  {
+    "name": "milestones-website-page-1",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "page_size": 1
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "1",
+          "page": "1"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "1"
+      ],
+      "next_cursor": "2"
+    }
+  },
+  {
+    "name": "milestones-website-page-3-empty",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "page_size": 1,
+      "cursor": "3"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "1",
+          "page": "3"
+        }
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "milestones-website-by-ids",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "acme/website",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "ids": [
+        "2",
+        "1",
+        "77"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones/2"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones/1"
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones/77"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "2",
+        "1"
+      ]
+    }
+  }
+]

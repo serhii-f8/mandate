@@ -1,0 +1,19 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "1",
+          "page": "3"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    }
+  ]
+}

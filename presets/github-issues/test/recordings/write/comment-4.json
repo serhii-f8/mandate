@@ -1,0 +1,48 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/repos/acme/website/issues/4/comments",
+        "body": {
+          "body": "Recorded comment"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": 401,
+          "node_id": "",
+          "url": "https://github-api.example.test/repos/acme/website/issues/comments/401",
+          "html_url": "https://github.example.test/acme/website/issues/4#issuecomment-401",
+          "issue_url": "https://github-api.example.test/repos/acme/website/issues/4",
+          "body": "Recorded comment",
+          "user": {
+            "login": "user-1",
+            "id": 1,
+            "node_id": "",
+            "avatar_url": "https://avatars.example.test/u/1",
+            "gravatar_id": "",
+            "url": "https://github-api.example.test/users/user-1",
+            "html_url": "https://github.example.test/user-1",
+            "followers_url": "https://github-api.example.test/users/user-1/followers",
+            "following_url": "https://github-api.example.test/users/user-1/following{/other_user}",
+            "gists_url": "https://github-api.example.test/users/user-1/gists{/gist_id}",
+            "starred_url": "https://github-api.example.test/users/user-1/starred{/owner}{/repo}",
+            "subscriptions_url": "https://github-api.example.test/users/user-1/subscriptions",
+            "organizations_url": "https://github-api.example.test/users/user-1/orgs",
+            "repos_url": "https://github-api.example.test/users/user-1/repos",
+            "events_url": "https://github-api.example.test/users/user-1/events{/privacy}",
+            "received_events_url": "https://github-api.example.test/users/user-1/received_events",
+            "type": "User",
+            "site_admin": false
+          },
+          "created_at": "2026-12-30T09:00:00Z",
+          "updated_at": "2026-12-30T09:00:00Z",
+          "author_association": "MEMBER",
+          "performed_via_github_app": null
+        }
+      }
+    }
+  ]
+}

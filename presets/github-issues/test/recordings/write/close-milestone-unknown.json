@@ -1,0 +1,20 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/repos/acme/website/milestones/77",
+        "body": {
+          "state": "closed"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "status": "404"
+        }
+      }
+    }
+  ]
+}
