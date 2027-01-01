@@ -78,6 +78,9 @@ describe('NFR-20 the workflow that publishes the api and worker images', () => {
       expect(inputs).not.toHaveProperty('cache-from');
       expect(inputs).not.toHaveProperty('cache-to');
     }
+    // The set-up actions restore the emulator image and the buildx binary from the same cache by default.
+    expect(using(publish, 'docker/setup-qemu-action')[0]?.with?.['cache-image']).toBe(false);
+    expect(using(publish, 'docker/setup-buildx-action')[0]?.with?.['cache-binary']).toBe(false);
   });
 
   it('NFR-20 a version check that fails stops publish', () => {
