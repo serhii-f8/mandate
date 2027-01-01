@@ -52,7 +52,6 @@ for (const ref of image) {
   );
 }
 
-for (const note of versions.notes) console.error(note);
 const differences = compare(versions, { tag });
 if (differences.length > 0) {
   console.log(differences.join('\n'));

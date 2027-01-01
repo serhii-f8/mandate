@@ -10,13 +10,12 @@ const COMPOSE = 'deploy/docker-compose.yml';
 
 /**
  * @typedef {{ place: string, found: string }} Place
- * @typedef {{ expected: string, places: Place[], changelog: { released: string, unreleased: boolean }, notes: string[] }} Versions
+ * @typedef {{ expected: string, places: Place[], changelog: { released: string, unreleased: boolean } }} Versions
  */
 
 /**
  * `expected` is the root package version; `places` are what has to equal it. A place that holds no
- * version is `none`, never left out; only a Compose default tag that is not written yet is skipped,
- * with a note.
+ * version is `none`, never left out: also a Compose image without a `${VARIABLE:-name:tag}` default.
  *
  * @param {string} root
  * @returns {Versions}
@@ -32,12 +31,10 @@ export function collectVersions(root) {
     { place: 'deploy/Dockerfile', found: first(read('deploy/Dockerfile'), /^ARG MANDATE_VERSION=(\S+)$/m) ?? 'none' },
   ];
 
-  const notes = [];
   const compose = read(COMPOSE);
   for (const variable of ['MANDATE_IMAGE_API', 'MANDATE_IMAGE_WORKER']) {
     const tag = first(compose, new RegExp(`^\\s*image:\\s*\\$\\{${variable}:-[^}\\s]*:([^:/}\\s]+)\\}`, 'm'));
-    if (tag === undefined) notes.push(`${COMPOSE} has no ${variable} default tag; skipped`);
-    else places.push({ place: `${COMPOSE}:${variable}`, found: tag });
+    places.push({ place: `${COMPOSE}:${variable}`, found: tag ?? 'none' });
   }
 
   const changelog = read('CHANGELOG.md');
@@ -47,7 +44,6 @@ export function collectVersions(root) {
     expected,
     places,
     changelog: { released: released?.[1] ?? 'none', unreleased: /^## Unreleased\s*$/m.test(above) },
-    notes,
   };
 }
 

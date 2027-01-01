@@ -1,5 +1,8 @@
 # Mandate — standard installation (NFR-9, ADR 0012).
 # Start from the repository root with one command:   docker compose up -d --wait
+# `api` and `worker` are the released images (NFR-20): `up` pulls them, `up --build` builds from
+# the checkout and tags the result under the release name on this machine, and `docker compose pull`
+# puts the released image back. Where no image of this version is published, `up` builds.
 # Every value below has a development default equal to .env.example. All defaults
 # are development-only fakes; a `.env` in the repository root overrides them.
 # Host ports bind to 127.0.0.1 only. The MCP endpoint requires a Keycloak token
@@ -150,7 +153,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: api
-    image: mandate-api:local
+      args:
+        MANDATE_VERSION: 1.7.0
+    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.7.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -217,7 +222,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: worker
-    image: mandate-worker:local
+      args:
+        MANDATE_VERSION: 1.7.0
+    image: ${MANDATE_IMAGE_WORKER:-ghcr.io/serhii-f8/mandate-worker:1.7.0}
     depends_on:
       postgres:
         condition: service_healthy

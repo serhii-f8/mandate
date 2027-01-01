@@ -827,3 +827,16 @@ Set the tuning variables only with a value; an empty one is rejected.
 (`MANDATE_API_PORT`, `MANDATE_KEYCLOAK_PORT`), the database passwords, `MANDATE_CIMD_CLIENT_DOMAINS`,
 `MANDATE_DCR` and `MANDATE_KEYCLOAK_SERVICE_ACCOUNTS`. They are development defaults with fake values;
 replace every secret for a real installation (see [Production hardening](production.md)).
+
+Two of them choose the images Compose runs:
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `MANDATE_IMAGE_API` | `ghcr.io/serhii-f8/mandate-api:1.7.0` | Image of the `api` service |
+| `MANDATE_IMAGE_WORKER` | `ghcr.io/serhii-f8/mandate-worker:1.7.0` | Image of the `worker` service |
+
+The default tag is the version of the checkout. `docker compose up` pulls an image that is not on the
+machine and, where the registry has none to give, builds it from the checkout. `docker compose up
+--build` always builds from the checkout and tags the result under the same name on this machine;
+`docker compose pull` puts the published image back. To pin by digest, give `name:tag@sha256:…`;
+Compose cannot build under such a name, so use `up` without `--build`.

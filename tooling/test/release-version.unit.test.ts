@@ -106,15 +106,15 @@ describe('NFR-20 release versions', () => {
     expect(report({ changelog: '## 2.3.3\n\n## Unreleased\n' })).toEqual(['CHANGELOG.md 2.3.3 != 2.3.4']);
   });
 
-  it('NFR-20 a Compose default that is not there yet is skipped and said', () => {
-    const dir = tree();
-    writeFileSync(join(dir, 'deploy/docker-compose.yml'), 'services:\n  api:\n    image: mandate-api:local\n');
-    const versions = collectVersions(dir);
-    expect(compare(versions)).toEqual([]);
-    expect(versions.notes).toEqual([
-      'deploy/docker-compose.yml has no MANDATE_IMAGE_API default tag; skipped',
-      'deploy/docker-compose.yml has no MANDATE_IMAGE_WORKER default tag; skipped',
-    ]);
+  it('NFR-20 a Compose default that is missing or of another form is a difference, not a note', () => {
+    for (const image of ['mandate-api:local', 'ghcr.io/serhii-f8/mandate-api:2.3.4', '${MANDATE_IMAGE_API-a:2.3.4}', '${MANDATE_IMAGE_API:-a}']) {
+      const dir = tree();
+      writeFileSync(join(dir, 'deploy/docker-compose.yml'), `services:\n  api:\n    image: ${image}\n`);
+      expect(compare(collectVersions(dir)), image).toEqual([
+        'deploy/docker-compose.yml:MANDATE_IMAGE_API none != 2.3.4',
+        'deploy/docker-compose.yml:MANDATE_IMAGE_WORKER none != 2.3.4',
+      ]);
+    }
   });
 });
 
