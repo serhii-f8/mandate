@@ -18,6 +18,8 @@ const USER = 'made-up-admin';
 const PASSWORD = 'made-up-password-for-this-test';
 const SEED_TOKEN = 'mandate-demo-seed';
 const DEMO_TOKEN = 'mandate-demo';
+/** What a person types to start the demo from nothing: the sandbox's `down.sh -v` is for the sandbox. */
+const WAY_OUT = 'docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml down -v';
 const HEX40 = /[0-9a-f]{40}/g;
 
 interface Token {
@@ -289,10 +291,25 @@ describe('NFR-21 the demo seed', () => {
     gitea.failing = 'POST /orgs';
     const result = await run();
     expect(result.code).toBe(1);
-    expect(result.stderr).toBe('org acme failed with HTTP 500\n');
+    expect(result.stderr).toMatch(/^org acme failed with HTTP 500\n/);
+    expect(result.stderr.trimEnd().split('\n').at(-1)).toBe(WAY_OUT);
+    expect(result.stderr).not.toContain('response body');
     expect(result.stdout).toBe('');
     expect(named(SEED_TOKEN)).toHaveLength(1);
     expect(gitea.tokens).toEqual([]);
+  });
+
+  it("NFR-21 a seed that finds the demo's data changed ends with the demo's own way out", async () => {
+    await run();
+    const changed = gitea.repos.get('website')?.issues.find(({ number }) => number === 11);
+    if (changed !== undefined) changed.title = 'Changed by a person';
+    // Without the demo's token the seed runs again, and refuses what it finds.
+    gitea.tokens.length = 0;
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('sandbox state unexpected');
+    expect(result.stderr.trimEnd().split('\n').at(-1)).toBe(WAY_OUT);
+    expect(result.stdout).not.toContain('DEMO ');
   });
 
   it('NFR-21 a missing setting is named, and nothing is called', async () => {

@@ -20,6 +20,9 @@ const DEMO_TOKEN = 'mandate-demo';
 // All that presets/gitea-issues needs (its README, "Credential").
 const DEMO_SCOPES = ['write:issue'];
 const PAGE = 50;
+// The sandbox's seed names `down.sh -v` of the sandbox, which does not touch the demo.
+const WAY_OUT = `To start the demo again without its data, run this and then \`up\`:
+docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml down -v`;
 
 class Failure extends Error {}
 
@@ -91,6 +94,7 @@ async function main() {
     await deleteToken(SEED_TOKEN);
     if (code !== 0) {
       // The seed has said what failed.
+      console.error(WAY_OUT);
       process.exitCode = 1;
       return;
     }
