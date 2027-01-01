@@ -127,6 +127,18 @@ How many people:
 - **Without the credential** the connection test answers `preset code failed` and not that the credential is
   missing, because the preset's search is code. The credential page shows that none is stored.
 
+- **The close of the increment.** 2027-01-01, on the same machine, at commit `05bcc7c`:
+  - `scripts/ci.sh` passed, run in a container: once with Turborepo's cache and once with `TURBO_FORCE=true`, so
+    that no result was a replayed one. `scripts/secret-scan.sh` found no leak.
+  - `scripts/acceptance/demo.sh` passed its 14 checks. `up -d --wait` returned after **44 s** again, 5 s for a second
+    `up`, and 49 s for `down -v` and a new start. The images came from the build cache.
+  - `process.sh`, `phase-9.sh` (all four groups) and `phase-1.sh` passed: the main Compose file still starts and
+    restarts, and carries an approved change, without the demo file.
+  - `phase-10.sh` **failed**. Its `docs-install` passed: the install block of `installation.md` starts the images
+    built from the clone. So did `docs-lint`. `docs-attach-magento` failed while it installed the Magento sandbox:
+    Composer refuses `predis/predis`, which Mage-OS 4.0.0 requires, because of security advisories. That is not
+    worked around. The sections `role`, `bulk`, `backup` and `rollback` need the sandbox and did not run.
+
 ### By hand
 
 Times of `up -d --wait`, every third-party image already on the machine:
@@ -140,9 +152,12 @@ Times of `up -d --wait`, every third-party image already on the machine:
 
 Not run:
 
+- `phase-3.sh` and `phase-4.sh`, for the same Magento sandbox;
 - the quick start on a machine that never had the repository, with every image downloaded;
 - Docker Desktop on a Mac, or any `arm64` machine;
+- the CI job `demo` on a runner: the image downloads fall inside its timed `up`, so its time is not known;
 - a start with the published images (none is published yet);
-- the walk from a request to an approval and a rollback in a browser (the script uses the pages' API);
-- Claude Code as the client, end to end;
+- the walk from a request to an approval and a rollback in a browser (the script uses the pages' API), and the
+  look of the demo line on the pages;
+- Claude Code as the client, end to end, with its login in a browser;
 - Claude or ChatGPT through a tunnel.

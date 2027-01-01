@@ -70,7 +70,7 @@ builds them, which is what a contributor wants.
 ## Consequences
 
 - **The workflow has not run.** GitHub offers a start by hand only once the file is on the default branch, so
-  the first dry run waits for the owner's push. It shows what this machine cannot: the time on a runner, the
+  the first dry run comes after the merge to `main` and before the tag of 1.7.0. It shows what this machine cannot: the time on a runner, the
   disk (14 GB for the two platforms and the cache), and the GitHub cache. If `publish` comes near its limit of
   90 minutes, take the native runner; if that is not available, `amd64` only.
 - A dry run does not exercise the login, the push or the attestation. The first tag does.
@@ -140,5 +140,14 @@ empty cache, QEMU already registered):
 
 ### Not yet verified
 
-The workflow itself, by hand or on a tag; `docker compose pull` and `gh attestation verify` against a published
-image; whether `gh attestation verify` needs a registry login for a public package (its manual asks for one).
+As of 2027-01-01 the workflow `Images` has not run, neither by hand nor on a tag. Its dry run is possible once
+`images.yml` is on `main`, and is due before the tag of 1.7.0.
+
+Only a release can show these:
+
+- that a plain `up` pulls a published image, and that `docker compose pull` puts it back over a local build;
+- `gh attestation verify` against a published image, and whether it needs a registry login for a public package
+  (its manual asks for one);
+- the `git clone --branch v1.7.0` of the guides.
+
+The api target has not been built or started for `arm64`; only the worker was.
