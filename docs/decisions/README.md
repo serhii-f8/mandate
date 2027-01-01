@@ -95,3 +95,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0097](0097-published-images.md) | The api and worker images are published to GHCR from the release's tag, by a job that runs no script | 2027-01-01 |
 | [0098](0098-demo-profile.md) | The demo is a second Compose file with a real tracker, two people, and a token a person enters | 2027-01-01 |
 | [0099](0099-cursor-paging.md) | A read may declare that it pages by a cursor, and answers the next one beside its items | 2027-01-01 |
+| [0100](0100-github-and-jira-presets.md) | The GitHub and Jira presets are written from the vendors' documents and say they are not verified against the live system | 2027-01-01 |

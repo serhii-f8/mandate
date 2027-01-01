@@ -226,7 +226,12 @@ slot is bound to. Bind each slot to a preset and the check runs the loader an in
 
 ```bash
 npx mandate-kit check . --with code=../gitea-issues --with plan=../openproject-work-packages
+npx mandate-kit check . --with code=../github-issues --with plan=../jira-issues
 ```
+
+The release package passes both unchanged. The check loads the presets and calls no tracker: it says
+that the calls fit, not that the tracker answers as the preset expects. The GitHub and Jira presets are
+not verified against the live system (ADR 0100).
 
 | Step | What it checks |
 | --- | --- |

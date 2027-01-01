@@ -13,8 +13,8 @@ installation binds each to a connection whose preset follows the
 
 | Slot | Stands for | Operations it calls | Checked against |
 | --- | --- | --- | --- |
-| `code` | the code tracker | `issues.milestones`, `issues.search`, `issues.close_milestone` | `@mandate/gitea-issues` 2.0.0, `@mandate/gitlab-issues` 2.0.0 |
-| `plan` | the planning tracker | `issues.milestones`, `issues.search`, `issues.close_milestone` | `@mandate/openproject-work-packages` 2.0.0 |
+| `code` | the code tracker | `issues.milestones`, `issues.search`, `issues.close_milestone` | `@mandate/gitea-issues` 2.0.0, `@mandate/gitlab-issues` 2.0.0, `@mandate/github-issues` 1.0.0 |
+| `plan` | the planning tracker | `issues.milestones`, `issues.search`, `issues.close_milestone` | `@mandate/openproject-work-packages` 2.0.0, `@mandate/jira-issues` 1.0.0 |
 
 Only operations, arguments and fields of the profile are used. The literals are `open: true` on
 the reads and `changes: { open: false }` on the writes: "open" and "close" are the requirement's
@@ -23,15 +23,18 @@ own words. No label, state name, project or person is named.
 **Server version.** `mandate.sdk` is `^1.5.0`, but the guards use `in` with `of` and the schedule
 is a `triggers` entry of `presets`: both need a server of version 1.6.0 or later. From 1.7.0 on the
 guards of a write are asked again before it is sent, and a skipped or refused firing is told; on
-1.6.0 neither happens.
+1.6.0 neither happens. The GitHub and Jira presets page by cursor and need a server of version 1.8.0.
 
-**What was verified.** The bound check passes for both bindings below, and the configuration
-below loads with `mandate validate` once the hash is filled in. `scripts/acceptance/release.sh`
-runs the package against a Gitea and an OpenProject sandbox.
+**What was verified.** The bound check passes for the three bindings below, and the configuration
+below loads with `mandate validate` once the hash is filled in, also with the changes for
+[GitHub and Jira](#with-github-and-jira). `scripts/acceptance/release.sh` runs the package against a
+Gitea and an OpenProject sandbox. **With GitHub and Jira nothing was run:** both presets are not
+verified against the live system, and the bound check calls neither.
 
 ```bash
 npx mandate-kit check . --with code=<gitea-issues dir> --with plan=<openproject-work-packages dir>
 npx mandate-kit check . --with code=<gitlab-issues dir> --with plan=<openproject-work-packages dir>
+npx mandate-kit check . --with code=<github-issues dir> --with plan=<jira-issues dir>
 ```
 
 ## Install it
@@ -107,6 +110,26 @@ connection has `operation_prefix: op` and its grants name `op.search`, `op.miles
 The package grants nothing and names no role, account or approval rule: those above are the
 installation's.
 
+### With GitHub and Jira
+
+Replace the two tracker presets, the two connections and the binding in the configuration above:
+
+```yaml
+presets:
+  - { id: github-issues, package: '@mandate/github-issues', version: '^1.0.0' }
+  - { id: jira-issues, package: '@mandate/jira-issues', version: '^1.0.0' }
+    # and in the entry `release`: bind: { code: github, plan: jira }
+connections:
+  - { id: github, adapter: openapi, base_url: 'https://github-api.example.test', credential_ref: github-token, preset: github-issues }
+  - { id: jira, adapter: openapi, base_url: 'https://jira.example.test', credential_ref: jira-token, preset: jira-issues, operation_prefix: op }
+```
+
+`code_scope` stays `owner/repo`, and `code_milestone_id` is the number in the milestone's address.
+`plan_scope` is the Jira project key (`WEB`), also in the grants of the `op.` operations, and
+`plan_version_id` is the version's ID (`'10100'`), which the report shows. Closing the version
+releases it. What differs from the other trackers is in
+[What this package cannot do](#what-this-package-cannot-do).
+
 ### What is approved, and what runs without approval
 
 - The reads of both processes and the report run without approval, as the starter or viewer.
@@ -147,10 +170,10 @@ Both take the same six inputs, all required:
 
 | Input | What it is |
 | --- | --- |
-| `code_scope` | The repository or project in the code tracker (Gitea `owner/repo`, GitLab project ID or path) |
+| `code_scope` | The repository or project in the code tracker (Gitea and GitHub `owner/repo`, GitLab project ID or path) |
 | `code_milestone` | The milestone's title, as issues name it |
-| `code_milestone_id` | The same milestone's ID, as the tracker closes it (GitLab: its number within the project) |
-| `plan_scope` | The project in the planning tracker (OpenProject: the numeric ID of the project that defines the version) |
+| `code_milestone_id` | The same milestone's ID, as the tracker closes it (GitHub and GitLab: its number within the repository or project) |
+| `plan_scope` | The project in the planning tracker (OpenProject: the numeric ID of the project that defines the version; Jira: the project key) |
 | `plan_version` | The version's title |
 | `plan_version_id` | The same version's ID |
 
@@ -174,9 +197,9 @@ Five reads, no write. Steps: `code_milestone`, `code_open`, `plan_version`, `pla
 | `plan_title_is_not_the_version` | `plan_open` | The title given is not the title of that version | Give the title and the ID of one version |
 | `open_issues` | `could_close` | An issue of the milestone is still open | Close or move the issues |
 | `open_items` | `could_close` | An item of the version is still open (evaluated after `open_issues`: one failing code does not say the other holds) | Close or move the items |
-| `invalid_arguments` | any | An input is not valid for the bound operation: a Gitea scope that is not `owner/repo`, an ID that is no decimal string, a title with a comma (Gitea), one of the titles `None`, `Any`, `Upcoming`, `Started` (GitLab) | Correct the input |
+| `invalid_arguments` | any | An input is not valid for the bound operation: a Gitea or GitHub scope that is not `owner/repo`, a Jira scope that is not a project key, an ID that is no decimal string, a title with a comma (Gitea), one of the titles `None`, `Any`, `Upcoming`, `Started` (GitLab) | Correct the input |
 | `policy_denied` | any | The starter's role does not grant the operation for that scope | Correct the grant or the scope |
-| `read_failed` | any | The tracker did not answer, or refused the read: Gitea when two milestones share the title | Look at the run's page; rename the milestone if its title is the cause |
+| `read_failed` | any | The tracker did not answer, or refused the read: Gitea and GitHub when two milestones share the title | Look at the run's page; rename the milestone if its title is the cause |
 | `read_truncated` | `code_open`, `plan_open` | More than 5000 open issues or items | Not a release that can be closed |
 | `operation_missing` | any | The preset no longer offers the operation | Fix the configuration |
 | `expired`, cancelled | any | No progress for the expiry period, or someone cancelled the run | Start again |
@@ -243,7 +266,7 @@ Inputs: `code_scope`, `code_milestone`, `plan_scope`, `plan_version` (titles; no
 - **A title that names nothing shows zeros.** Read the last two tables first: an empty one means
   the title is no milestone or version of that scope, and the zeros above it say nothing. Two
   rows mean two share the title: on OpenProject the item counts are then the sum over those
-  versions; on Gitea the report is not shown at all (the read fails, `read_failed`).
+  versions; on Gitea and GitHub the report is not shown at all (the read fails, `read_failed`).
 - `max_records` is 2000 for the issue sources and 500 for the milestone sources. A source that
   holds more keeps the first and the report is marked incomplete ("first 2000 records only"):
   the numbers are then lower bounds, and a milestone table may miss its row.
@@ -257,9 +280,9 @@ Inputs: `code_scope`, `code_milestone`, `plan_scope`, `plan_version` (titles; no
 Each write is its own change-set and is rolled back on its own, last to first: `close_plan`,
 then `close_code`.
 
-- `close_code`: the milestone is open again (Gitea `state: open`, GitLab `activate`). What the
+- `close_code`: the milestone is open again (Gitea and GitHub `state: open`, GitLab `activate`). What the
   tracker recorded when it was closed (times, notifications) stays.
-- `close_plan`: the version gets the status `open`. A version that was `locked` before is
+- `close_plan`: on Jira the version is unreleased again. On OpenProject it gets the status `open`. A version that was `locked` before is
   reopened as `open`, not locked again; lock it by hand.
 - Closing changes no issue or item, so there is nothing else to restore.
 
@@ -302,5 +325,11 @@ then `close_code`.
     version counts as open and is closed like an open one.
   - Gitea: a repository with more than 50 milestones whose title contains the text may hide a
     second milestone of the same title from the preset's own check.
+  - GitHub: pull requests on the milestone are not issues and are not counted.
+  - Jira: **an item reopened or added to the version moments before a count can be missing from it.**
+    Counts come from Jira's search, whose index follows a change after seconds, sometimes minutes, so a
+    guard can pass although an item is open by then. No workaround in the package.
+  - Jira: an issue with several fix versions counts as an item of each. An archived version that was
+    not released counts as open.
 - **State a verdict in the report**, or compare the two trackers issue by issue: a block shows
   one source, and there is no block that combines two.

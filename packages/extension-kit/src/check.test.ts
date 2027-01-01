@@ -10,6 +10,7 @@ import { initPackage } from './init.js';
 
 const TEMPLATE = fileURLToPath(new URL('../../../examples/preset-template', import.meta.url));
 const EXAMPLE_PACKAGE = fileURLToPath(new URL('../../../examples/packages/issue-triage', import.meta.url));
+const RELEASE_PACKAGE = fileURLToPath(new URL('../../../examples/packages/release', import.meta.url));
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -181,6 +182,14 @@ describe('EXT-5 mandate-kit check --with: a content package against the presets 
     expect(checked.lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
     expect(checked.lines).toContain(`ok bound (tracker=@mandate/${name})`);
     expect(checked.lines.some((l) => l.startsWith('skipped bound'))).toBe(false);
+    expect(checked.code).toBe(0);
+  });
+
+  it('EXT-7 PSET-14 the release package binds to GitHub as code and Jira as plan', async () => {
+    // As committed, not a copy: both presets page by cursor, which the package was not written for.
+    const checked = await check(RELEASE_PACKAGE, () => 0, { code: preset('github-issues'), plan: preset('jira-issues') });
+    expect(checked.lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
+    expect(checked.lines).toContain('ok bound (code=@mandate/github-issues, plan=@mandate/jira-issues)');
     expect(checked.code).toBe(0);
   });
 
