@@ -106,11 +106,13 @@ the command. `/mcp` shows the server `mandate` and its tools, among them `issues
 `issues.set_labels`, the process `triage.defer` and the report `issues.overview`.
 
 If you were logged in as somebody else without being asked, the browser still had that login. Run
-`claude mcp logout mandate`, then `claude mcp login mandate --no-browser`, and open the address it prints in
-a private window.
+`claude mcp logout mandate`, then `claude mcp login mandate --no-browser`. Open the address it prints in a
+private window and log in as `alice`. Then copy the full address from that window's address bar and paste it
+at the prompt in the terminal.
 
 These commands follow [Claude Code's documentation](https://code.claude.com/docs/en/mcp), read on
-2027-01-01. The steps below are tested with a scripted client in the place of Claude Code.
+2027-01-01. Steps 4 to 6 are tested with a scripted client in the place of Claude Code and of the browser.
+Nobody has clicked through the pages by hand for this guide, and step 7 is not tested with the demo.
 
 ## 4. Ask for a change
 
@@ -129,16 +131,20 @@ the tools, differs from run to run. The result to check is this:
   `alice` and submit it there.
 - Nothing has changed in Gitea. Reload the issues and see.
 
-Open a link and look at the labels before and after. This is where a label about to be lost would show: a
-single change-set that sets both issues to `wontfix` alone would show `bug` and `feature` going away. If you
-see that, do not have it approved. Ask for the change again, with the existing labels kept.
+While a change-set waits for approval, its page shows `alice` only how far it is. The labels before and after
+are on the page of the person who approves, in the next step.
 
 ## 5. Approve
 
 1. In a private window open <http://localhost:8400/app/approvals> and log in as `dave`. Both change-sets are
    in the queue.
-2. Open one. The page shows who asked, which rule allowed it, and each label list before and after.
-3. Press **Approve 1 change**, then do the same with the other.
+2. Open one and compare the labels before and after, under **Items**: issue 11 keeps `bug`, issue 12 keeps
+   `feature`, and each gains `wontfix`. This is where a label about to be lost shows. If one is missing
+   after the change, press **Reject**, and ask Claude Code again as `alice`, with the existing labels kept.
+3. If the labels are right, press **Approve 1 change**. Then do the same with the other change-set.
+
+The page also shows the rule that allowed the request, and who asked. People appear by their Keycloak user ID,
+a long identifier, and not by name: **Requester** is the ID of `alice`, and is the same on both change-sets.
 
 Each approval holds for exactly the change-set on the page. `alice` has the approver's role too, and still
 cannot approve what she asked for.
@@ -148,11 +154,14 @@ Mandate now writes to Gitea. When both change-sets are `completed`, reload the i
 
 ## 6. Roll back, and read the record
 
-1. In your ordinary window, as `alice`, open the link of a completed change-set and press **Roll back**. If
-   your login is more than five minutes old you are asked to log in again first; then press it once more.
+1. In your ordinary window, as `alice`, open the link of a completed change-set and press **Roll back 1 items**.
+   If your login is more than five minutes old you are asked to log in again first; then press it once more.
 2. Do the same with the other change-set: each has its own rollback. Gitea shows the old labels again.
 3. In a new private window open <http://localhost:8400/app/audit> and log in as `carol`. The log has the
-   request, the approval, the write and the rollback of each change-set, with the person who did it.
+   request, the approval, the write and the rollback of each change-set. The column **Actor** has user IDs
+   here too. For one change-set, `approval.decision` carries one ID, that of `dave`. `changeset.rollback`
+   carries another, the one you saw as **Requester**: that of `alice`. The write itself, `changeset.batch`,
+   is done by the worker and carries `system`.
 
 ## 7. Where next
 

@@ -184,6 +184,8 @@ describe('NFR-9 the quick start', () => {
     // The page starts with the same three lines.
     expect(fences(quickstart())[0]).toBe(`${clone}\ncd mandate\n${up}`);
     expect(links(read('docs/guide/README.md'))[0]?.target).toBe('quickstart.md');
+    // The reference clones the same release.
+    expect(fences(read('docs/guide/installation.md'))[0]).toBe(`${clone}\ncd mandate`);
   });
 
   it('NFR-9 the quick start names the variable of every published port of both Compose files', () => {
