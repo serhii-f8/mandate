@@ -92,3 +92,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0094](0094-guards-at-execution.md) | The guards of a run step are asked again before its first write, and a change-set of an ended run does not start | 2026-12-28 |
 | [0095](0095-a-firing-that-became-no-run.md) | A scheduled firing that became no run tells the service account's channels, once a day | 2026-12-28 |
 | [0096](0096-directory-ready-tool-surface.md) | Every tool says what it is, the server describes itself, and a refusal says what to do next | 2026-12-28 |
+| [0097](0097-published-images.md) | The api and worker images are published to GHCR from the release's tag, by a job that runs no script | 2027-01-01 |

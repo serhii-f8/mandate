@@ -100,8 +100,33 @@ docker compose config --images
 docker buildx imagetools inspect postgres:17
 ```
 
-Build the `api` and `worker` images once in your pipeline, push them to your own registry and reference
-them by digest as well. Update digests deliberately, as part of an upgrade (see [Upgrading](upgrading.md)).
+Each release from 1.7.0 on publishes the `api` and `worker` images for `linux/amd64` and `linux/arm64`.
+Resolve both; the line `Digest:` at the top is the one to pin:
+
+```bash
+docker buildx imagetools inspect ghcr.io/serhii-f8/mandate-api:<version>
+docker buildx imagetools inspect ghcr.io/serhii-f8/mandate-worker:<version>
+```
+
+Check that a workflow of the project's owner built what you are about to run. The command needs the GitHub
+CLI, logged in, and fails when there is no valid signed attestation for the digest:
+
+```bash
+gh attestation verify oci://ghcr.io/serhii-f8/mandate-api@sha256:<digest> --owner serhii-f8
+gh attestation verify oci://ghcr.io/serhii-f8/mandate-worker@sha256:<digest> --owner serhii-f8
+```
+
+`--repo serhii-f8/mandate` in place of `--owner` accepts this repository only. Then set both in `.env`:
+
+```bash
+MANDATE_IMAGE_API=ghcr.io/serhii-f8/mandate-api:<version>@sha256:<digest>
+MANDATE_IMAGE_WORKER=ghcr.io/serhii-f8/mandate-worker:<version>@sha256:<digest>
+```
+
+Start with `docker compose up -d --wait`, without `--build`: a name with a digest cannot be built, and
+Docker refuses it. If you change the source, build the two images once in your pipeline, push them to
+your own registry and name them here by digest in the same way. Update digests deliberately, as part of
+an upgrade (see [Upgrading](upgrading.md)).
 
 ## 10. Restrict who may do what
 

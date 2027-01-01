@@ -1,0 +1,127 @@
+# Builds the images of the two processes, `api` and `worker`, and publishes them to the GitHub
+# container registry under the repository's owner (NFR-20, ADR 0097).
+#
+# A pushed version tag publishes. Started by hand it is always a dry run: everything is built, and
+# nothing is logged in to, pushed or attested.
+#
+# The two jobs are separate on purpose. `check` runs a script of the repository and the images it
+# built, so it holds no more than read access. `publish` may write packages and mint the
+# repository's identity, so it runs actions only. The dependencies' install scripts run inside the
+# BuildKit build, which is given none of the job's permissions.
+name: Images
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: one version everywhere
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: The tag, the sources and the changelog name one version
+        id: version
+        # `bash` named here adds pipefail, so a difference fails the step and is still printed.
+        shell: bash
+        run: |
+          args=()
+          if [ "$GITHUB_REF_TYPE" = tag ]; then args=(--tag "$GITHUB_REF_NAME"); fi
+          node tooling/versioning/release-version.mjs "${args[@]}" | tee "$RUNNER_TEMP/version"
+          sed -n 's/^VERSION /version=/p' "$RUNNER_TEMP/version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: api
+          platforms: linux/amd64
+          build-args: MANDATE_VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: mandate-api:check
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: worker
+          platforms: linux/amd64
+          build-args: MANDATE_VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: mandate-worker:check
+          # The stages the two targets share, so `publish` does not build them for amd64 again.
+          cache-to: type=gha,scope=images-check,mode=max
+      - name: The built images carry and answer that version
+        run: node tooling/versioning/release-version.mjs --image mandate-api:check --image mandate-worker:check
+
+  publish:
+    name: ${{ matrix.target }} for amd64 and arm64
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      # One image that fails does not stop the other halfway; "Re-run failed jobs" completes the pair.
+      fail-fast: false
+      matrix:
+        target: [api, worker]
+    permissions:
+      contents: read
+      packages: write
+      # The signed attestation: the identity it is signed with, its record, and its storage record.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The checkout is the build context: the job's token does not stay beside it.
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/mandate-${{ matrix.target }}
+          # `latest` is added by the action's default for a semver tag that is no pre-release.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          build-args: MANDATE_VERSION=${{ needs.check.outputs.version }}
+          provenance: mode=max
+          sbom: true
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: |
+            type=gha,scope=images-check
+            type=gha,scope=images-${{ matrix.target }}
+          cache-to: type=gha,scope=images-${{ matrix.target }},mode=max
+      - uses: actions/attest@v4
+        if: github.event_name == 'push'
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/mandate-${{ matrix.target }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

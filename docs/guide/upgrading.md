@@ -5,16 +5,26 @@ This page covers moving a running installation to a new release. Take a backup f
 
 ## Upgrade steps
 
-From your working copy of the repository:
+From your working copy of the repository, with the version you upgrade to in place of `<version>`:
 
 ```bash
-git pull
-docker compose build
+git fetch --tags
+git checkout v<version>
+docker compose pull
 docker compose up -d --wait
 ```
 
-- `docker compose build` rebuilds the `api` and `worker` images from the new source. If you pin images
-  by digest (see [Production hardening](production.md)), change the digests instead of building.
+- `git checkout v<version>` moves the Compose files and the example configuration to the release. The
+  Compose file of a release names the `api` and `worker` images of that release.
+- `docker compose pull` fetches those images, and the current image of every other service. It works on
+  a release tag from 1.7.0 on, the first release with published images. On a checkout whose images are
+  not published (an older release, or `main` between releases) it exits 1 and says so: run
+  `docker compose build` instead.
+- If your working copy carries its own changes to the source, run `docker compose build` instead of
+  `docker compose pull`: a published image does not contain them.
+- If you pin images by digest in `MANDATE_IMAGE_API` and `MANDATE_IMAGE_WORKER` (see
+  [Production hardening](production.md#9-pin-images-by-digest)), set the digests of the new release
+  before you pull. These variables win over the Compose file, so the old ones would keep the old release.
 - `docker compose up -d --wait` replaces the containers whose image changed and waits for their
   health checks.
 - Database migrations run when the `api` starts, under a lock, so starting several instances at once

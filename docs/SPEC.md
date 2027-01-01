@@ -388,11 +388,12 @@ A package extends an installation with operations, processes and reports. The in
 
 ### 6.4 Operability
 
-- **NFR-9** A standard installation starts with one Docker Compose command and requires no Kubernetes and no proprietary cloud service.
+- **NFR-9** A standard installation starts from released images with one Docker Compose command and requires no Kubernetes and no proprietary cloud service.
 - **NFR-10** Health and readiness endpoints exist for `api` and `worker`.
 - **NFR-11** Traces propagate one correlation ID from the MCP call through workflow, activities and upstream calls.
 - **NFR-12** Metrics cover tool calls, policy denials, change-set counts by status, batch latency, upstream error rates.
 - **NFR-13** Backup and restore of PostgreSQL is documented, including the Temporal database.
+- **NFR-20** Each release publishes the `api` and `worker` images for `linux/amd64` and `linux/arm64`, built by a workflow from the release's tag, with build provenance, an SBOM and a signed attestation. Nothing is published unless the tag, the product version, the version the image answers and its version label, the default image tags of the Compose file and the top released heading of the changelog agree. The Compose file of a release names the images of that release and can still build them from the checkout. The job that may publish runs no script of the repository (ADR 0097).
 
 ### 6.5 Quality
 

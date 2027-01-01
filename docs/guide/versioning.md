@@ -97,6 +97,20 @@ unknown kinds (CONN-9, ADR 0076).
 The gate exits 2 when an explicit `--base` does not resolve, or when neither `main` nor `origin/main`
 resolves under CI (`CI` set). Outside CI it prints `skipped: no base`.
 
+## Releasing the product
+
+1. The release commit, on `main`: the top heading of `CHANGELOG.md` becomes `## <version>`, and every place
+   that names the version agrees. `node tooling/versioning/release-version.mjs --tag v<version>` prints
+   `VERSION <version>`, or one line for each place that differs.
+2. The tag `v<version>` on that commit, pushed. It starts the workflow `Images`, which makes the same
+   comparison, builds `api` and `worker` and asks the built images for their version. Only then does it
+   publish `ghcr.io/<owner>/mandate-api` and `mandate-worker` as `<version>`, `<major>.<minor>` and
+   `latest`.
+
+Started by hand, `Images` is a dry run: it builds everything and publishes nothing. Until the workflow has
+finished, the Compose file of the new tag names images that do not exist yet. When one of the two images
+fails, "Re-run failed jobs" on that run completes the pair.
+
 ## Deprecation
 
 No name is deprecated in 1.0.0. This is the policy for future deprecations. A public name is never
@@ -150,3 +164,4 @@ back, restore a backup (see [Backup and restore](backup-and-restore.md)).
 - [ADR 0053](../decisions/0053-release-readiness.md): why the reports and the gate exist, and what
   1.0.0 covers.
 - [ADR 0006](../decisions/0006-temporal-workflow-versioning.md): the workflow versioning convention.
+- [ADR 0097](../decisions/0097-published-images.md): how the images are built and published, and by which rights.
