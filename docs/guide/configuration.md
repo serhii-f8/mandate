@@ -834,7 +834,11 @@ Set the tuning variables only with a value; an empty one is rejected.
 `MANDATE_DCR` and `MANDATE_KEYCLOAK_SERVICE_ACCOUNTS`. They are development defaults with fake values;
 replace every secret for a real installation (see [Production hardening](production.md)).
 
-Two of them choose the images Compose runs:
+Two more are read by the demo only (`compose.demo.yaml`): `MANDATE_GITEA_PORT` (default 4391), the host
+port of its Gitea, and `MANDATE_DEMO_GITEA_PASSWORD`, the password its administrator `mandate-admin` is
+created with.
+
+Two choose the images Compose runs:
 
 | Variable | Default | Notes |
 | --- | --- | --- |

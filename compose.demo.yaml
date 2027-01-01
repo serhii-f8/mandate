@@ -1,0 +1,89 @@
+# The demo (NFR-21, ADR 0098): the standard stack, a small Gitea with data, and a configuration for it.
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --wait
+#   docker compose -f compose.yaml -f compose.demo.yaml logs demo-seed     # the token to enter on the credential page
+#   docker compose -f compose.yaml -f compose.demo.yaml down -v            # removes the demo and its data
+# Its project name is its own, so its containers and volumes are not those of `docker compose up`.
+# The two publish the same ports: run one at a time, or set the port variables.
+# Development only: every secret is a visibly fake default, and the pages say so. Not for real data.
+name: mandate-demo
+
+services:
+  # The version and settings of deploy/sandbox/gitea/compose.yaml, except the address in Gitea's links:
+  # a person follows them in a browser on this machine, also those that Mandate reads over `gitea:3000`.
+  gitea:
+    image: gitea/gitea:28.3.0
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__ROOT_URL: http://localhost:${MANDATE_GITEA_PORT:-4391}/
+      GITEA__server__PUBLIC_URL_DETECTION: never
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+    ports:
+      - "127.0.0.1:${MANDATE_GITEA_PORT:-4391}:3000"
+    volumes:
+      - demo-gitea-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+  # Creates Gitea's administrator when it is missing. Gitea offers this on its command line only, which
+  # works on the data directory: hence the same image and volume, and Gitea's own user.
+  demo-gitea-admin:
+    image: gitea/gitea:28.3.0
+    user: git
+    depends_on:
+      gitea:
+        condition: service_healthy
+    environment:
+      GITEA_PASSWORD: ${MANDATE_DEMO_GITEA_PASSWORD:-dev-only-Gitea-admin1}
+    volumes:
+      - demo-gitea-data:/data
+    entrypoint: ["/bin/sh", "-euc"]
+    command:
+      - |
+        admins="$$(gitea admin user list --admin)"
+        if ! printf '%s\n' "$$admins" | grep -qw mandate-admin; then
+          gitea admin user create --username mandate-admin --password "$$GITEA_PASSWORD" \
+            --email admin@example.invalid --admin --must-change-password=false >/dev/null
+        fi
+    restart: "no"
+
+  # Seeds Gitea and prints, once, the token a person enters on the credential page. It gets Gitea's
+  # address, user and password and nothing of Mandate. The image is the one that `api` pulls or builds: a
+  # second `build` under the same tag would collide with the first, and a second pull is not needed.
+  demo-seed:
+    image: ${MANDATE_IMAGE_API:-ghcr.io/serhii-f8/mandate-api:1.7.0}
+    pull_policy: never
+    depends_on:
+      demo-gitea-admin:
+        condition: service_completed_successfully
+    environment:
+      GITEA_URL: http://gitea:3000
+      GITEA_USER: mandate-admin
+      GITEA_PASSWORD: ${MANDATE_DEMO_GITEA_PASSWORD:-dev-only-Gitea-admin1}
+    volumes:
+      - ./deploy/demo/seed.mjs:/demo/seed.mjs:ro
+      - ./deploy/sandbox/gitea/seed.mjs:/demo/gitea-seed.mjs:ro
+    entrypoint: ["node", "/demo/seed.mjs"]
+    command: ["/demo/gitea-seed.mjs"]
+    restart: "no"
+
+  api:
+    environment:
+      MANDATE_DEMO: "1"
+    volumes:
+      - ./deploy/demo/config:/etc/mandate/config:ro
+
+  worker:
+    # A failed seed fails `up`, where a person sees it.
+    depends_on:
+      demo-seed:
+        condition: service_completed_successfully
+    volumes:
+      - ./deploy/demo/config:/etc/mandate/config:ro
+
+volumes:
+  demo-gitea-data:

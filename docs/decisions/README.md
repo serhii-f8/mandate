@@ -93,3 +93,4 @@ Requirements cited in the records (`MCP-1`, `POL-3`, `NFR-18`) are defined in th
 | [0095](0095-a-firing-that-became-no-run.md) | A scheduled firing that became no run tells the service account's channels, once a day | 2026-12-28 |
 | [0096](0096-directory-ready-tool-surface.md) | Every tool says what it is, the server describes itself, and a refusal says what to do next | 2026-12-28 |
 | [0097](0097-published-images.md) | The api and worker images are published to GHCR from the release's tag, by a job that runs no script | 2027-01-01 |
+| [0098](0098-demo-profile.md) | The demo is a second Compose file with a real tracker, two people, and a token a person enters | 2027-01-01 |
