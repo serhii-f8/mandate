@@ -4,10 +4,23 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
-The version in development is 1.7.0, and so is the extension kit. The configuration schema and the
-connector SDK do not change.
+## 1.7.0
+
+The platform and the extension kit are 1.7.0; the configuration schema and the connector SDK do not
+change, and a configuration that loaded on 1.6.0 loads, with warnings where a new check found
+something. It adds released images, a demo with one command and a quick start, guards of a process
+step that are checked again before the first write, notices for scheduled firings that became no
+run, and tools that say to a client whether they read or change.
 Two uses of a change-set whose process run has ended no longer work; see
 [Upgrading](docs/guide/upgrading.md#upgrading-to-170).
+
+### Known issues
+
+- A tool call that names a `cancelled` change-set can be answered with "Prepare the change-set again.",
+  also when it was cancelled because items were excluded from it. A client that follows the sentence
+  may prepare a second change-set that holds the excluded items again. Policy and approval apply to
+  that change-set as to any other, so read what you approve; the sentence is corrected in the next
+  release.
 
 ### Added
 
