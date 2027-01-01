@@ -77,6 +77,15 @@ describe('NFR-20 Compose names the released images', () => {
     for (const service of SERVICES) expect(defaultImage(service).tag, service).toBe(productVersion);
   });
 
+  it('NFR-20 .env.example and the configuration guide write the default images of the Compose file', () => {
+    for (const service of SERVICES) {
+      const variable = `MANDATE_IMAGE_${service.toUpperCase()}`;
+      const { repository, tag } = defaultImage(service);
+      expect(read('.env.example').split('\n'), variable).toContain(`# ${variable}=${repository}:${tag}`);
+      expect(read('docs/guide/configuration.md'), variable).toContain(`\n| \`${variable}\` | \`${repository}:${tag}\` |`);
+    }
+  });
+
   it('NFR-20 the owner in the default image name is the owner of the repository the README clones', () => {
     const owner = /git clone (?:--branch \S+ )?https:\/\/github\.com\/([^/\s]+)\/mandate\.git/.exec(read('README.md'))?.[1];
     expect(owner).toBeDefined();

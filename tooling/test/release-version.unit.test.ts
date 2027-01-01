@@ -140,6 +140,12 @@ describe('NFR-20 release-version.mjs', () => {
     expect(r.stdout).toBe(`VERSION ${version}\n`);
   });
 
+  it('NFR-20 --tag is compared: a well-formed tag of another version is named and the exit is 1', () => {
+    const r = run(['--tag', 'v0.0.0']);
+    expect(r.status).toBe(1);
+    expect(r.stdout.trim().split('\n')).toContain(`tag v0.0.0 != v${version}`);
+  });
+
   it('NFR-20 an image whose label or exported version differs is reported and the exit is 1', () => {
     const r = run(['--image', 'a:1', '--image', 'b:1'], { label: '9.9.9', exported: '8.8.8' });
     expect(r.status).toBe(1);

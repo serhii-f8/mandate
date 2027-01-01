@@ -13,9 +13,12 @@ interface Step {
   uses?: string;
   run?: string;
   if?: string;
+  'continue-on-error'?: unknown;
   with?: Record<string, unknown>;
 }
 interface Job {
+  if?: string;
+  'continue-on-error'?: unknown;
   needs?: string;
   permissions?: Record<string, string>;
   outputs?: Record<string, string>;
@@ -77,13 +80,21 @@ describe('NFR-20 the workflow that publishes the api and worker images', () => {
     }
   });
 
+  it('NFR-20 a version check that fails stops publish', () => {
+    // `if: always()` on the job would start it after a failed `check`.
+    expect(workflow.jobs.publish).not.toHaveProperty('if');
+    for (const part of [workflow.jobs.check, ...check]) expect(part).not.toHaveProperty('continue-on-error');
+  });
+
   it('NFR-20 the version check runs in a job without them, before publish, and compares the tag', () => {
     expect(Object.keys(workflow.jobs)).toEqual(['check', 'publish']);
     expect(workflow.jobs.check?.permissions).toBeUndefined();
     expect(workflow.jobs.publish?.needs).toBe('check');
     const runs = check.map((s) => s.run ?? '').filter((run) => run.includes('tooling/versioning/release-version.mjs'));
     expect(runs).toHaveLength(2);
-    expect(runs[0]).toContain('--tag "$GITHUB_REF_NAME"');
+    // The tag is compared on a tag only: a dry run on a branch has none.
+    expect(lines(runs[0]).slice(0, 2)).toEqual(['args=()', 'if [ "$GITHUB_REF_TYPE" = tag ]; then args=(--tag "$GITHUB_REF_NAME"); fi']);
+    expect(runs[0]).toContain('node tooling/versioning/release-version.mjs "${args[@]}" |');
     // The built images are asked too: their label and the version their code answers with.
     const tags = using(check, BUILD).map((s) => {
       expect(s.with).toMatchObject({ load: true, platforms: 'linux/amd64' });

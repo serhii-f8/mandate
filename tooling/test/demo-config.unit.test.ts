@@ -57,6 +57,8 @@ describe('NFR-21 the demo configuration', () => {
     const rule = configuration.approval.get('requester');
     expect(rule?.required).toBe('always');
     expect(rule?.steps).toEqual(['approver']);
+    // The decision is made on the page, not in the client of the person who asked.
+    expect(rule?.allowWidget).toBe(false);
     // No grant replaces the rule (POL-5), and no other role may ask for anything.
     expect(configuration.grantApproval.size).toBe(0);
     expect(configuration.policy.roles.filter((role) => role.grants.length > 0).map((role) => role.id)).toEqual(['requester']);
