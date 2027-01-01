@@ -40,16 +40,18 @@ const BUILT_INS = [
   'list_process_runs',
 ];
 const named = (namespace: string, names: readonly string[]): string[] => names.map((name) => `${namespace}.${name}`);
-const GITEA = ['search', 'get_many', 'update_fields', 'set_labels', 'comment', 'milestones', 'close_milestone'];
+/** The seven operations of the tracker profile, as gitea-issues and github-issues offer them. */
+const TRACKER = ['search', 'get_many', 'update_fields', 'set_labels', 'comment', 'milestones', 'close_milestone'];
 // `docs.search` is granted and not listed: its upstream MCP tool is never reached here (CONN-4).
 // Configuration order: the `operations` documents, then each preset as the connections bind it.
 const OPERATIONS = [
   'media.upload_image',
   ...named('catalog', ['search_products', 'get_product', 'get_products_by_sku', 'update_content']),
-  ...named('issues', GITEA),
-  ...named('gitea_mirror_of_the_public_code', GITEA),
-  ...named('gitlab', [...GITEA, 'create']),
+  ...named('issues', TRACKER),
+  ...named('gitea_mirror_of_the_public_code', TRACKER),
+  ...named('gitlab', [...TRACKER, 'create']),
   ...named('planning', ['search', 'get_many', 'milestones', 'update_fields', 'close_milestone', 'comment']),
+  ...named('github', TRACKER),
 ];
 const PROCESSES = ['triage.defer', 'release.check', 'release.close'];
 // `activity.overview` is listed to the role and is never a tool (RPT-7).

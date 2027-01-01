@@ -183,10 +183,11 @@ three ways:
 | MCP upstream | The name of a tool on another MCP server, with a pin | Reads, and opaque writes that always need approval. The pin is a hash of the tool's definition: when the upstream changes the tool, calls stop until a person reviews and re-pins it |
 | Code | A function in a preset package | Reads and per-record writes for APIs that do not fit a manifest |
 
-A **preset** is a versioned package of curated operations for one system. Four ship with the
+A **preset** is a versioned package of curated operations for one system. Five ship with the
 repository: `@mandate/magento2-catalog` (search, read and bulk content updates of Magento 2
 products), `@mandate/gitea-issues` (search, field updates, labels and comments on Gitea issues),
-`@mandate/gitlab-issues` (search, field updates, labels, comments and creation of GitLab issues) and
+`@mandate/github-issues` (the same on GitHub issues, and milestones; not verified against the live
+system), `@mandate/gitlab-issues` (search, field updates, labels, comments and creation of GitLab issues) and
 `@mandate/openproject-work-packages` (search, field updates and comments on OpenProject work
 packages, and its versions as milestones).
 Presets use only the public connector SDK, so adding one needs no change to the server. See
@@ -236,7 +237,7 @@ packages/
   temporal/       workflow contract, payload encryption
   widgets/        shared React views, built as pages and as MCP Apps
   testing/        fakes, fixtures and contract suites
-presets/          magento2-catalog, gitea-issues, gitlab-issues, openproject-work-packages
+presets/          magento2-catalog, gitea-issues, github-issues, gitlab-issues, openproject-work-packages
 deploy/           Dockerfile, Compose parts, Keycloak realm, sandboxes, backup scripts
 examples/         a complete commented configuration and a preset template
 ```
