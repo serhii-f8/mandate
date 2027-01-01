@@ -9,7 +9,7 @@
  * content is data.
  */
 import { repeatedPage } from '../repeated-page.js';
-import type { LoadedConfiguration, OperationPaging } from '@mandate/config';
+import { isCursorPaging, type LoadedConfiguration, type OperationPaging } from '@mandate/config';
 import {
   PROCESS_LOOK_MS,
   PROCESS_RATE_RETRY_MS,
@@ -171,6 +171,8 @@ export async function readStep(
   paging: OperationPaging | undefined,
   fields: ReadonlySet<string>,
 ): Promise<ReadStep> {
+  // PRC-5: no walk by cursor yet; increment 15 task 5 replaces this stop with it.
+  if (isCursorPaging(paging)) return { ok: false, stopCode: 'read_truncated', code: 'paging_undeclared' };
   const items: Record<string, unknown>[] = [];
   const walk = paging !== undefined && paging !== 'none' ? paging : undefined;
   let previous: readonly Record<string, unknown>[] | undefined;

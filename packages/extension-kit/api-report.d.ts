@@ -6,12 +6,14 @@ export { profileOperationsOf, trackerProfileContract, trackerProfileFindings, ty
 export { startFakeUpstream, type FakeHandler, type FakeResponse, type FakeUpstream, type RecordedRequest } from '../../testing/src/fake-upstream.js';
 export { loadPreset, type KitAdapter, type KitIssue, type KitOperation, type KitPreset, type LoadPresetInput, type LoadPresetResult } from './load-preset.js';
 export { loadBoundContent, type BoundContentResult } from './load-preset.js';
+export { type ProfileConfiguration, type ProfileCursorPaging } from '../../testing/src/tracker-profile.js';
 export { EXTENSION_KIT_VERSION } from './version.js';
 
 // file: extension-kit/src/load-preset.d.ts
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
 import { type ContractBinding } from '../../testing/src/preset-contract.js';
 import { type ProfilePaging } from '../../testing/src/tracker-profile.js';
+import { type ProfileCursorPaging } from '../../testing/src/tracker-profile.js';
 export interface LoadPresetInput {
     readonly presetDir: string;
     readonly baseUrl: string;
@@ -35,6 +37,7 @@ export interface KitOperation {
     readonly files?: readonly Readonly<Record<string, unknown>>[];
     readonly inputSchema?: Readonly<Record<string, unknown>>;
     readonly paging?: ProfilePaging;
+    readonly cursorPaging?: ProfileCursorPaging;
     readonly maxItems?: number;
 }
 export type KitAdapter = ReadAdapter & RecordWriteAdapter & CodeAdapter;
@@ -184,12 +187,18 @@ export type ProfilePaging = 'none' | {
     readonly pageSizeArg: string;
     readonly pageSize: number;
 };
+export interface ProfileCursorPaging {
+    readonly cursorArg: string;
+    readonly pageSizeArg: string;
+    readonly pageSize: number;
+}
 export interface ProfileOperation {
     readonly id: string;
     readonly risk: string;
     readonly inputSchema?: Readonly<Record<string, unknown>>;
     readonly manifest?: Readonly<Record<string, unknown>>;
     readonly paging?: ProfilePaging;
+    readonly cursorPaging?: ProfileCursorPaging;
     readonly maxItems?: number;
 }
 export interface TrackerProfileInput {
@@ -220,7 +229,11 @@ export interface ProfileSource {
         };
     }>;
 }
+export interface ProfileConfiguration extends Omit<ProfileSource, 'paging'> {
+    readonly paging: ReadonlyMap<string, ProfilePaging | ProfileCursorPaging>;
+}
 export declare function profileOperationsOf(loaded: ProfileSource, connection?: string): readonly ProfileOperation[];
+export declare function profileOperationsOf(loaded: ProfileConfiguration, connection?: string): readonly ProfileOperation[];
 export interface TrackerProfileFinding {
     readonly operation: string;
     readonly message: string;

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { diffConfigurations } from './diff.js';
 import { BUILTIN_TOOL_NAMES, loadConfigurationSources, TOOL_NAMES_ADDED, type LoadedConfiguration } from './load.js';
 import { processStartCheck } from './process-grant.js';
+import { isCursorPaging } from './processes.js';
 
 const BASE = `version: 1
 connections:
@@ -255,6 +256,115 @@ describe('ADR 0085 what a process loads with a warning for', () => {
 `;
     const roles = ROLES.replace('      - { operation: issues.comment }', '      - { operation: issues.unpaged }');
     expect(await warningsOf(roles, process(poll))).toEqual(['processes[0].steps[0].wait_until.args.state.from: refers to the record this step is waiting for; the run stops when it gets here']);
+  });
+});
+
+describe('PRC-5 paging by cursor', () => {
+  const CURSOR = 'paging: { cursor_arg: cursor, page_size_arg: limit }';
+  const CURSOR_BASE = BASE.replace('page: { arg: page }', 'cursor: { arg: cursor }')
+    .replace('page: { type: integer }', 'cursor: { type: string }')
+    .replace('response: { items: $,', 'response: { items: data, next_cursor: meta.next,')
+    .replace('paging: { page_arg: page, page_size_arg: limit }', CURSOR);
+  const loadText = (text: string) => loadConfigurationSources([{ file: 'config.yaml', text }]);
+  const issuesOf = async (text: string): Promise<string[]> => {
+    const result = await loadText(text);
+    return result.ok ? [] : result.issues.map((i) => `${i.path}: ${i.message}`);
+  };
+  const warningsOf = async (text: string): Promise<string[]> => {
+    const result = await loadText(text);
+    return result.ok ? result.warnings.map((w) => `${w.path}: ${w.message}`) : [`refused: ${JSON.stringify(result.issues)}`];
+  };
+
+  it('PRC-5 paging by cursor loads without a remark, with the path of the next cursor in the mapping', async () => {
+    const result = await loadText(CURSOR_BASE);
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.warnings).toEqual([]);
+    const paging = result.configuration.paging.get('issues.search');
+    expect(paging).toEqual({ cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 100 });
+    expect(isCursorPaging(paging)).toBe(true);
+    expect(isCursorPaging(result.configuration.paging.get('issues.closed_fields'))).toBe(false);
+    expect(isCursorPaging({ pageArg: 'page', pageSizeArg: 'limit', pageSize: 100 })).toBe(false);
+    expect(isCursorPaging(undefined)).toBe(false);
+    expect(result.configuration.bindings.get('issues.search')).toMatchObject({ mapping: { response: { items: 'data', nextCursor: 'meta.next' } } });
+  });
+
+  it.each([
+    ['a cursor_arg the operation does not have', CURSOR_BASE.replace('cursor_arg: cursor', 'cursor_arg: after'), 'operations[0].paging.cursor_arg: is not an argument of the operation'],
+    ['a page_size_arg the operation does not have', CURSOR_BASE.replace('page_size_arg: limit', 'page_size_arg: per_page'), 'operations[0].paging.page_size_arg: is not an argument of the operation'],
+    ['a cursor_arg that is not a string', CURSOR_BASE.replace('cursor: { type: string }', 'cursor: { type: integer }'), 'operations[0].paging.cursor_arg: must be an optional string argument'],
+    ['a cursor_arg that is required', CURSOR_BASE.replace('required: [fields]', 'required: [fields, cursor]'), 'operations[0].paging.cursor_arg: must be an optional string argument'],
+    ['a mapping that does not say where the next cursor is', CURSOR_BASE.replace(' next_cursor: meta.next,', ''), 'operations[0].paging: needs response.next_cursor'],
+  ])('PRC-5 paging by cursor refuses %s', async (_name, text, expected) => {
+    expect(await issuesOf(text)).toEqual([expected]);
+  });
+
+  it('PRC-5 paging by cursor is for read operations', async () => {
+    const text = CURSOR_BASE.replace('    input_schema: { type: object, properties: { ids:', `    ${CURSOR}\n    input_schema: { type: object, properties: { ids:`);
+    expect(await issuesOf(text)).toEqual(['operations[3].paging: is for read operations']);
+  });
+
+  it('PRC-5 CONN-1 paging by cursor is refused on an MCP-backed operation, whose answer has no next cursor', async () => {
+    const text = `version: 1
+connections:
+  - { id: tools, adapter: mcp, mcp_url: https://tools.example.test/mcp }
+operations:
+  - id: tools.search
+    connection: tools
+    risk: read
+    description: Search.
+    upstream: { tool: search, pin: "sha256:${'a'.repeat(64)}" }
+    input_schema: { type: object, properties: { cursor: { type: string }, limit: { type: integer } } }
+    ${CURSOR}
+`;
+    expect(await issuesOf(text)).toEqual(['operations[0].paging: by cursor is not available on an MCP-backed operation']);
+  });
+
+  it('PRC-5 CFG-2 paging by cursor warns of the same things as paging by page', async () => {
+    expect(await warningsOf(CURSOR_BASE.replace('page_size_arg: limit', 'page_size_arg: cursor'))).toEqual([
+      'operations[0].paging.page_size_arg: names the same argument as cursor_arg: a read of this operation cannot be paged',
+    ]);
+    expect(await warningsOf(CURSOR_BASE.replace(CURSOR, 'paging: { cursor_arg: cursor, page_size_arg: limit, page_size: 200 }'))).toEqual([
+      'operations[0].paging.page_size: is larger than response.max_items (100): every full page would be cut short',
+    ]);
+  });
+
+  it('PRC-5 CFG-2 response.next_cursor of an operation that does not page by cursor loads with a warning', async () => {
+    const expected = ['operations[0].upstream.response.next_cursor: is not read: the operation does not page by cursor'];
+    expect(await warningsOf(BASE.replace('response: { items: $,', 'response: { items: $, next_cursor: meta.next,'))).toEqual(expected);
+    expect(await warningsOf(CURSOR_BASE.replace(CURSOR, 'paging: none'))).toEqual(expected);
+    expect(await warningsOf(CURSOR_BASE.replace(`    ${CURSOR}\n`, ''))).toEqual(expected);
+  });
+
+  it('PRC-5 RPT-4 CFG-2 paging by cursor: a step or a report source that sets the cursor or the page size loads with a warning', async () => {
+    const set = 'is set by the platform while it reads the pages; this value is not sent';
+    const steps = `      - { id: open, call: issues.search, args: { cursor: abc, limit: 5, fields: [id] } }\n`;
+    expect(await warningsOf(CURSOR_BASE + ROLES + process(steps))).toEqual([`processes[0].steps[0].args.cursor: ${set}`, `processes[0].steps[0].args.limit: ${set}`]);
+    const report = `reports:
+  - id: issues.open
+    title: Open
+    input_schema: { type: object, properties: {} }
+    sources: [{ id: found, call: issues.search, args: { cursor: abc, limit: 5, fields: [id] } }]
+    blocks: [{ stat: { title: Open, source: found, count: true } }]
+`;
+    expect(await warningsOf(CURSOR_BASE + report)).toEqual([`reports[0].sources[0].args.cursor: ${set}`, `reports[0].sources[0].args.limit: ${set}`]);
+  });
+
+  it('PRC-5 PRC-12 a read that pages by cursor is a list read: its items may be taken, a value and a wait_until may not', async () => {
+    expect(await issuesOf(CURSOR_BASE + ROLES + process(GOOD_STEPS))).toEqual([]);
+    const value = `      - { id: r, call: issues.search, args: { fields: [id] } }\n      - { id: b, call: issues.unpaged, args: { state: { from: r, value: id } } }\n`;
+    expect(await issuesOf(CURSOR_BASE + process(value))).toEqual(['processes[0].steps[1].args.state.from: refers to a list read']);
+    const poll = `      - { id: p, wait_until: { call: issues.search, args: { fields: [state] }, require: [{ equals: [{ record: state }, { value: done }] }], every_seconds: 120, timeout_seconds: 7200 } }\n`;
+    expect(await issuesOf(CURSOR_BASE + process(poll))).toEqual([
+      'processes[0].steps[0].wait_until.call: must name a read of one record (an operation that declares no paging)',
+      'processes[0].steps[0].wait_until.require[0].equals[0].from: refers to a list read',
+    ]);
+  });
+
+  it('PRC-5 CFG-2 a changed cursor argument is a changed paging declaration in the configuration diff', async () => {
+    const both = CURSOR_BASE.replace('cursor: { type: string }', 'cursor: { type: string }, after: { type: string }');
+    const [before, after] = [await loadText(both), await loadText(both.replace('cursor_arg: cursor', 'cursor_arg: after'))];
+    if (!before.ok || !after.ok) throw new Error('the fixture did not load');
+    expect(diffConfigurations(before.configuration, after.configuration).changes).toEqual([{ kind: 'operation', id: 'issues.search', change: 'changed', keys: ['paging'] }]);
   });
 });
 

@@ -288,6 +288,14 @@ describe('PRC-5 read steps', () => {
     expect(t.reader.calls).toHaveLength(0);
   });
 
+  it('PRC-5 PRC-7 a read that pages by cursor is not read as if it paged by number: the run stops before a call', async () => {
+    const t = await setup();
+    t.state.configuration = { ...t.state.configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 2 }]]) };
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'paging_undeclared' });
+    expect(t.reader.calls).toHaveLength(0);
+  });
+
   it('PRC-5 a paged read is walked to its end and kept reduced to the referenced fields', async () => {
     const t = await setup({ reader: new FakeReader(paged(issues(5))) });
     expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });

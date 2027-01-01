@@ -108,10 +108,14 @@ export const processSchema = z.strictObject({
   triggers: z.array(trigger).max(10).optional(),
 });
 
-/** PRC-5: `none` when the upstream answers the whole list at once; otherwise the page arguments, pages counted from 1. */
+/**
+ * PRC-5: `none` when the upstream answers the whole list at once; otherwise the page arguments, pages
+ * counted from 1, or the argument that takes the cursor the page before answered (ADR 0099).
+ */
 export const pagingSchema = z.union([
   z.literal('none'),
   z.strictObject({ page_arg: name, page_size_arg: name, page_size: z.number().int().min(1).max(1000).default(100) }),
+  z.strictObject({ cursor_arg: name, page_size_arg: name, page_size: z.number().int().min(1).max(1000).default(100) }),
 ]);
 
 /** PRC-7: at most one document may set it. */

@@ -1391,6 +1391,17 @@ reports:
     });
   }
 
+  it('PRC-5 NFR-18 a preset built for SDK 1.5.0 and the example configuration that binds it load unchanged, paging by page', async () => {
+    const manifest = JSON.parse(await readFile(join(REPOSITORY, 'presets/gitea-issues/package.json'), 'utf8')) as { mandate: { sdk: string } };
+    expect(manifest.mandate.sdk).toBe('^1.5.0');
+    const names = ['connections', 'platform', 'roles', 'service-accounts'].map((n) => `config/${n}.yaml`);
+    const sources = await Promise.all([...names, 'processes/defer-triage.yaml', 'reports/open-issues.yaml'].map(async (path) => ({ file: path, text: await readFile(join(REPOSITORY, 'examples', path), 'utf8') })));
+    const result = await loadConfigurationSources(sources, { presetDirs: [join(REPOSITORY, 'presets')], importModule: (url) => import(url), baseDir: join(REPOSITORY, 'examples/config') });
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.warnings).toEqual([]);
+    expect(result.configuration.paging.get('issues.search')).toEqual({ pageArg: 'page', pageSizeArg: 'page_size', pageSize: 50 });
+  });
+
   it('CFG-2 SEC-6 MCP-12 MCP-13 the shipped presets and every file under examples/ load without one of the three warnings', async () => {
     const shipped = await loadShipped([
       ['presets', '@mandate/magento2-catalog'],

@@ -26,6 +26,8 @@ export type ReadOutcome =
       total?: number;
       value?: unknown;
       truncated: boolean;
+      /** since 1.6.0, additive. The cursor of the next page of an operation that pages by cursor (PRC-5); absent on the last page. */
+      nextCursor?: string;
     }
   | { ok: false; code: ReadErrorCode; status?: number; durationMs: number; message: string };
 

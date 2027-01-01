@@ -1,4 +1,4 @@
-// @mandate/connector-sdk 1.5.0 public API report — generated, do not edit
+// @mandate/connector-sdk 1.6.0 public API report — generated, do not edit
 
 // file: code.d.ts
 import type { HttpMethod } from './mapping.js';
@@ -37,6 +37,7 @@ export type WriteRecord = Readonly<Record<string, unknown>>;
 export interface CodeReadResult {
     readonly items: readonly WriteRecord[];
     readonly total?: number;
+    readonly nextCursor?: string;
 }
 export type RecordOutcome = 'ok' | 'failed' | 'retriable';
 export declare function recordOutcomeOf(outcome: RecordSendOutcome): RecordOutcome;
@@ -199,6 +200,7 @@ export type TemplateValue = string | number | boolean | {
 export interface ResponseMapping {
     items?: string;
     total?: string;
+    nextCursor?: string;
     flatten?: {
         path: string;
         key: string;
@@ -307,6 +309,7 @@ export type ReadOutcome = {
     total?: number;
     value?: unknown;
     truncated: boolean;
+    nextCursor?: string;
 } | {
     ok: false;
     code: ReadErrorCode;
@@ -382,7 +385,7 @@ export interface UpstreamResolver {
 }
 
 // file: version.d.ts
-export declare const CONNECTOR_SDK_VERSION = "1.5.0";
+export declare const CONNECTOR_SDK_VERSION = "1.6.0";
 
 // file: write.d.ts
 import type { ConnectionSettings } from './connection.js';

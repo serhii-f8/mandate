@@ -287,6 +287,14 @@ describe('PRC-15 the guards of a run step are asked again before its first write
     expect(t.calls).toHaveLength(0);
   });
 
+  it('PRC-15 PRC-5 a guard over a read that pages by cursor is not read as if it paged by number', async () => {
+    const configuration = await config();
+    const t = await setup({ configuration: { ...configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 50 }]]) } });
+    expect(await t.check()).toEqual({ ok: false, outcome: 'read_truncated' });
+    expect(await t.stepRow()).toMatchObject({ code: 'paging_undeclared' });
+    expect(t.calls).toHaveLength(0);
+  });
+
   it('PRC-15 a read that fails is thrown, so it is retried: the run stays running and the next check decides', async () => {
     const t = await setup({ answer: () => ({ ok: false, code: 'upstream_unavailable' }) });
     await expect(t.check()).rejects.toThrow(RunGuardReadError);

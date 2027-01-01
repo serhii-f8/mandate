@@ -103,6 +103,8 @@ const dottedPath = z.string().min(1).max(256);
 const responseSchema = z.strictObject({
   items: dottedPath.optional(),
   total: dottedPath.optional(),
+  /** PRC-5: where the next cursor is, for an operation whose `paging` names a `cursor_arg`. */
+  next_cursor: dottedPath.optional(),
   flatten: z.strictObject({ path: dottedPath, key: z.string().min(1).max(128), value: z.string().min(1).max(128) }).optional(),
   fields_from_arg: z.string().min(1).max(128).optional(),
   max_items: z.number().int().min(1).max(500).default(100),
@@ -341,6 +343,7 @@ export function toResponse(r: UpstreamConfig['response']): ResponseMapping {
   return {
     ...(r.items === undefined ? {} : { items: r.items }),
     ...(r.total === undefined ? {} : { total: r.total }),
+    ...(r.next_cursor === undefined ? {} : { nextCursor: r.next_cursor }),
     ...(r.flatten === undefined ? {} : { flatten: { ...r.flatten } }),
     ...(r.fields_from_arg === undefined ? {} : { fieldsFromArg: r.fields_from_arg }),
     maxItems: r.max_items,

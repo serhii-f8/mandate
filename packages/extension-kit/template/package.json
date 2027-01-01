@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "mandate": {
     "preset": "preset.yaml",
-    "sdk": "^1.5.0"
+    "sdk": "^1.6.0"
   },
   "files": [
     "preset.yaml",
@@ -20,7 +20,7 @@
     "check": "mandate-kit check ."
   },
   "devDependencies": {
-    "@mandate/connector-sdk": "^1.5.0",
+    "@mandate/connector-sdk": "^1.6.0",
     "@mandate/extension-kit": "^1.8.0",
     "@types/node": "^22.20.5",
     "typescript": "^6.0.3",

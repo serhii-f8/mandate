@@ -717,6 +717,9 @@ export function checkManifests(input: ManifestCheckInput): void {
     if (selector !== undefined) {
       const sel = resolveRead('selector', selector.operation);
       checkArgs('selector', selector.args, sel);
+      // ADR 0099: the selector walk counts pages and ends by their number and the total; it follows no cursor.
+      const selPaging = sel?.located.value.paging;
+      if (typeof selPaging === 'object' && 'cursor_arg' in selPaging) mAt(['selector', 'operation'], 'must not name an operation that pages by cursor: a selector asks for pages by number');
       if (sel?.schemaKnown === true) {
         const selProps = propertiesOf(sel.definition.inputSchema);
         if (!selProps.has(selector.page_arg)) mAt(['selector', 'page_arg'], `is not an argument of operation ${sel.definition.id}`);

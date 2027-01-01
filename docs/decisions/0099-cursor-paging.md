@@ -1,0 +1,67 @@
+# ADR 0099: A read may declare that it pages by a cursor, and answers the next one beside its items
+
+- Status: Accepted
+- Date: 2027-01-01
+- Requirements: PRC-5, PRC-12, PRC-15, RPT-4, PSET-14, NFR-18
+- Amends: ADR 0080
+
+## Context
+
+A process and a report read a list to its end, so that neither acts on part of it as if it were all
+(PRC-5, RPT-4). `paging` knew two ways to get there: `none`, and a page number with a page size. Both
+walks end on an empty page.
+
+GitHub and Jira do not fit. Jira Cloud's current search has no page number: each answer carries a token
+for the next page. GitHub's issue list has page numbers, but it mixes pull requests in. A page that
+holds only pull requests is empty once they are left out, and would end the walk before the list does.
+
+## Options considered
+
+| | What | Trade-off |
+| --- | --- | --- |
+| A. Hide the cursor in code | The preset's code walks from the start to page N for each page asked | No platform change. Quadratic; breaks at the code runner's 60 seconds; GitHub's pages of pull requests still end the walk early |
+| **B. A cursor form of `paging`** | The read answers its items and an opaque next cursor; the walker hands it back until there is none | An additive change to the SDK, the schema and both walkers. Fits GitHub, Jira and most modern APIs. Chosen |
+| C. The search endpoints of GitHub and Jira with page numbers | Where they exist | Jira Cloud's current search has none. GitHub's is capped at 1000 results and rate limited separately |
+
+## Decision
+
+**The declaration.** `paging` has a third form, `{ cursor_arg, page_size_arg, page_size }`. `cursor_arg`
+names an optional string argument of the operation: the first page is asked for without it. A form with
+both `page_arg` and `cursor_arg` is refused.
+
+**The answer.** An operation mapped to HTTP says where the next cursor is with `response.next_cursor`, a
+dotted path like `items` and `total`. A code operation returns `nextCursor` beside its `items`. No cursor
+means that there is no further page. The cursor is opaque to the platform.
+
+**What the loader checks.** The checks of the page form apply, with the same messages and `cursor_arg` in
+place of `page_arg`. New ones:
+
+- `cursor_arg` must be an optional string argument.
+- An HTTP mapping that pages by cursor needs `response.next_cursor`. Without it every walk would end
+  after one page and look complete.
+- For the same reason an MCP-backed operation cannot page by cursor: its answer has no place for one.
+- `response.next_cursor` on an operation that does not page by cursor is a warning: it is not read.
+
+A read that pages by cursor is a list read: a `value` reference and a `wait_until` refuse it, as they
+refuse the page form.
+
+**Versions.** The connector SDK is 1.6.0 and the configuration schema 1.7.0, both additive. A preset that
+declares the form says `"sdk": "^1.6.0"`.
+
+**The extension kit** tells a cursor in `cursorPaging`, a member of its own, and leaves `paging` absent. A
+third variant of the published type `ProfilePaging` would break code that reads `pageArg` of whatever is
+not `none`, and the semver gate refuses it.
+
+## Consequences
+
+- A configuration and a preset that loaded before load unchanged.
+- **A manifest selector cannot use a read that pages by cursor.** The selector has page keys of its own
+  (`page_arg`, `page_size_arg`), independent of `paging`, and its walk counts pages. It is not changed.
+  The loader refuses a selector bound to an operation with cursor paging.
+- Code that handles `OperationPaging` must tell three forms apart; `isCursorPaging` does.
+- The JSON Schema of the configuration describes `upstream` as an open value, so `next_cursor` does not
+  appear in it. The loader checks the key.
+
+## Verified
+
+To be completed when the walkers follow the cursor.

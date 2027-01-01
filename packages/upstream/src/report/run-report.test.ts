@@ -90,8 +90,9 @@ const tracker = (n: number, override: (operationId: string, args: Readonly<Recor
     return { ok: true, items: issues(n).slice((page - 1) * limit, page * limit), truncated: false };
   });
 
-async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader; rateCounter?: RateCounter; groups?: string[]; input?: Record<string, unknown> } = {}) {
-  const configuration = await config(options);
+async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader; rateCounter?: RateCounter; groups?: string[]; input?: Record<string, unknown>; paging?: LoadedConfiguration['paging'] } = {}) {
+  const loaded = await config(options);
+  const configuration = options.paging === undefined ? loaded : { ...loaded, paging: options.paging };
   const audit = new InMemoryAuditLog();
   const reader = options.reader ?? tracker(3);
   // One counter for every run of a setup: a limit counts across views.
@@ -190,6 +191,12 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(2);
     // AUD-1: the attempt is on record with its code, and nothing of what was asked or answered.
     expect(t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.outcome, r.details])).toEqual([['error', { code: 'read_failed', source: 'issues', reason: 'paging_ignored' }]]);
+  });
+
+  it('RPT-4 PRC-5 a source that pages by cursor is not read as if it paged by number: the report fails before a call of it', async () => {
+    const t = await setup({ paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 2 }]]) });
+    expect(await t.run()).toEqual({ ok: false, code: 'read_failed', source: 'issues', reason: 'paging_undeclared' });
+    expect(t.reader.calls).toHaveLength(0);
   });
 
   const viewed = (t: { audit: InMemoryAuditLog }) => t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.actor, r.subject, r.outcome, r.details]);

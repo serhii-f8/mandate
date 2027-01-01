@@ -96,6 +96,20 @@ describe('PSET-14 the tracker profile as a suite', () => {
     expect(withOperation(bare)).toEqual(['issues.milestones: declares no paging; a list read declares page and page_size, or none']);
   });
 
+  it('PSET-14 PRC-5 a list read that pages by cursor is a finding: the profile pages by page and page_size', () => {
+    const cursorPaging = { cursorArg: 'cursor', pageSizeArg: 'page_size', pageSize: 50 } as const;
+    const [cursorSearch, cursorMilestones] = profileOperationsOf({
+      policy: { operations: [search, milestones] },
+      paging: new Map([['issues.search', cursorPaging], ['issues.milestones', cursorPaging]]),
+      bindings: new Map(),
+    });
+    if (cursorSearch === undefined || cursorMilestones === undefined) throw new Error('two operations were given');
+    expect(cursorSearch).toMatchObject({ cursorPaging });
+    expect(cursorSearch).not.toHaveProperty('paging');
+    expect(withOperation(cursorSearch)).toEqual(['issues.search: pages by the cursor cursor; the profile says page and page_size']);
+    expect(withOperation(cursorMilestones)).toEqual(['issues.milestones: pages by the cursor cursor; the profile says page and page_size']);
+  });
+
   it('PSET-14 a page larger than an answer of the operation may be is a finding', () => {
     expect(withOperation({ ...search, paging: { ...PAGED, pageSize: 200 }, maxItems: 100 })).toEqual(['issues.search: its page of 200 is larger than the 100 records an answer may hold']);
   });

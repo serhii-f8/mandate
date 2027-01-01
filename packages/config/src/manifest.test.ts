@@ -210,6 +210,19 @@ describe('OPS-2 manifest configuration', () => {
     await expectIssue(() => readWithManifest, 'operations[0].manifest', 'catalog', 'reads.yaml');
   });
 
+  it('OPS-2 PRC-5 a selector asks for pages by number, so it cannot use an operation that pages by cursor', async () => {
+    const reads = (paging: string): string =>
+      READS.replace('current_page: { arg: current_page }', 'current_page: { arg: current_page }, cursor: { arg: cursor }')
+        .replace('current_page: { type: integer }', 'current_page: { type: integer }\n        cursor: { type: string }')
+        .replace("response: { items: items, fields_from_arg: fields } }\n    input_schema:\n      type: object\n      properties:\n        brand", "response: { items: items, next_cursor: next, fields_from_arg: fields } }\n    input_schema:\n      type: object\n      properties:\n        brand")
+        .replace('      required: [fields]\n    fields_arg: fields\n', `      required: [fields]\n    fields_arg: fields\n    paging: ${paging}\n`);
+    // The page form declares what the selector does; only the cursor form is refused.
+    expect((await load({ 'reads.yaml': reads('{ page_arg: current_page, page_size_arg: page_size }') })).ok).toBe(true);
+    expect(issues(await load({ 'reads.yaml': reads('{ cursor_arg: cursor, page_size_arg: page_size }') }))).toEqual([
+      expect.objectContaining({ file: 'write.yaml', path: `${M}.selector.operation`, message: 'must not name an operation that pages by cursor: a selector asks for pages by number' }),
+    ]);
+  });
+
   it('OPS-2 check 2: read_before and selector name enabled read operations on the same connection with fields_arg', async () => {
     await expectIssue((t) => t.replace('operation: catalog.get_products_by_sku', 'operation: catalog.nope'), `${M}.read_before.operation`, 'catalog.nope');
     await expectIssue((t) => t.replace('operation: catalog.get_products_by_sku', 'operation: other.get_items'), `${M}.read_before.operation`, 'other');

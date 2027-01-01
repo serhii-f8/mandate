@@ -13,11 +13,21 @@ import { DEFAULT_RUN_EXPIRE_HOURS, type PagingConfig, type ProcessConfig, type T
 import { instructionWarning } from './tool-warnings.js';
 import { closedFieldNames, propertiesOf, type RegisteredOperation } from './registry.js';
 import { pathToString } from './issues.js';
+import { isMcpUpstream } from './mcp.js';
 import type { Located } from './registry.js';
+import { isCodeUpstream } from './upstream-schema.js';
 import type { SourceDocument } from './yaml-source.js';
 
-/** How a read operation pages (PRC-5): the whole list at once, or page numbers from 1. */
-export type OperationPaging = 'none' | { readonly pageArg: string; readonly pageSizeArg: string; readonly pageSize: number };
+/** How a read operation pages (PRC-5): the whole list at once, page numbers from 1, or a cursor each page answers for the next. */
+export type OperationPaging =
+  | 'none'
+  | { readonly pageArg: string; readonly pageSizeArg: string; readonly pageSize: number }
+  | { readonly cursorArg: string; readonly pageSizeArg: string; readonly pageSize: number };
+
+/** PRC-5: whether an operation pages by a cursor (ADR 0099). */
+export function isCursorPaging(paging: OperationPaging | undefined): paging is { readonly cursorArg: string; readonly pageSizeArg: string; readonly pageSize: number } {
+  return typeof paging === 'object' && 'cursorArg' in paging;
+}
 
 export interface ProcessRunSettings {
   readonly expireAfterHours: number;
@@ -100,7 +110,9 @@ export function toProcessRunSettings(block: { readonly expire_after_hours?: numb
 }
 
 function toPaging(paging: PagingConfig): OperationPaging {
-  return paging === 'none' ? 'none' : { pageArg: paging.page_arg, pageSizeArg: paging.page_size_arg, pageSize: paging.page_size };
+  if (paging === 'none') return 'none';
+  const size = { pageSizeArg: paging.page_size_arg, pageSize: paging.page_size };
+  return 'cursor_arg' in paging ? { cursorArg: paging.cursor_arg, ...size } : { pageArg: paging.page_arg, ...size };
 }
 
 /** Every reference in a template, with the path of the mapping that is the reference. */
@@ -139,10 +151,10 @@ export function checkStepArguments(op: RegisteredOperation, args: Readonly<Recor
     reported = true;
   }
   if (literal && !reported && op.validator?.(args).ok === false) at(source, path, `do not match the input_schema of operation ${id}`);
-  // PRC-5: the walk of a paged read sets both page arguments on every page, over whatever is here.
+  // PRC-5: the walk of a paged read sets the page or cursor argument and the page size on every page, over whatever is here.
   const paging = op.located.value.paging;
   if (paging !== undefined && paging !== 'none') {
-    for (const key of new Set([paging.page_arg, paging.page_size_arg])) {
+    for (const key of new Set(['cursor_arg' in paging ? paging.cursor_arg : paging.page_arg, paging.page_size_arg])) {
       if (Object.hasOwn(args, key)) warn(source, [...path, key], 'is set by the platform while it reads the pages; this value is not sent');
     }
   }
@@ -167,6 +179,14 @@ function ownRecord(predicate: Condition, stepId: string): ProcessPredicate {
 /** A reference whose value is a list: `equals` and `in` compare values, so it never matches one. */
 const isList = (ref: ProcessReference): boolean => 'items' in ref || 'targets' in ref;
 
+/** Whether an argument is a string the caller may leave out: the first page is asked for without a cursor (PRC-5). */
+function isOptionalString(schema: Readonly<Record<string, unknown>>, argument: string): boolean {
+  const properties = schema.properties as Readonly<Record<string, unknown>> | undefined;
+  const property = properties?.[argument];
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]) : [];
+  return typeof property === 'object' && property !== null && 'type' in property && property.type === 'string' && !required.includes(argument);
+}
+
 /** What `response.max_items` is when an operation does not set it (`upstream-schema.ts`). */
 const DEFAULT_MAX_ITEMS = 100;
 
@@ -177,26 +197,32 @@ export function checkProcesses(input: ProcessPassInput): ProcessPassResult {
   const paging = new Map<string, OperationPaging>();
   for (const op of operations.values()) {
     const declared = op.located.value.paging;
-    if (declared === undefined) continue;
     const { source, path } = op.located;
+    const upstream = op.located.value.upstream;
+    const byCursor = typeof declared === 'object' && 'cursor_arg' in declared;
+    const nextCursor = isMcpUpstream(upstream) || isCodeUpstream(upstream) ? undefined : upstream.response?.next_cursor;
+    if (nextCursor !== undefined && !byCursor) warn(source, [...path, 'upstream', 'response', 'next_cursor'], 'is not read: the operation does not page by cursor');
+    if (declared === undefined) continue;
     if (op.definition.risk !== 'read') {
       at(source, [...path, 'paging'], 'is for read operations');
       continue;
     }
-    if (declared !== 'none' && op.schemaKnown) {
-      const properties = propertiesOf(op.definition.inputSchema);
-      for (const key of ['page_arg', 'page_size_arg'] as const) {
-        if (!properties.has(declared[key])) at(source, [...path, 'paging', key], 'is not an argument of the operation');
-      }
-    }
-    if (declared !== 'none' && declared.page_arg === declared.page_size_arg) {
-      warn(source, [...path, 'paging', 'page_size_arg'], 'names the same argument as page_arg: a read of this operation cannot be paged');
-    }
     if (declared !== 'none') {
+      const [key, argument] = 'cursor_arg' in declared ? (['cursor_arg', declared.cursor_arg] as const) : (['page_arg', declared.page_arg] as const);
+      if (op.schemaKnown) {
+        const properties = propertiesOf(op.definition.inputSchema);
+        if (!properties.has(argument)) at(source, [...path, 'paging', key], 'is not an argument of the operation');
+        else if (byCursor && !isOptionalString(op.definition.inputSchema, argument)) at(source, [...path, 'paging', key], 'must be an optional string argument');
+        if (!properties.has(declared.page_size_arg)) at(source, [...path, 'paging', 'page_size_arg'], 'is not an argument of the operation');
+      }
+      if (argument === declared.page_size_arg) {
+        warn(source, [...path, 'paging', 'page_size_arg'], `names the same argument as ${key}: a read of this operation cannot be paged`);
+      }
+      // A walk ends when no cursor is answered, so a read that can never answer one would look complete after one page.
+      if (byCursor && isMcpUpstream(upstream)) at(source, [...path, 'paging'], 'by cursor is not available on an MCP-backed operation');
+      else if (byCursor && !isCodeUpstream(upstream) && nextCursor === undefined) at(source, [...path, 'paging'], 'needs response.next_cursor');
       // An answer longer than `response.max_items` is cut and marked truncated, which stops a read.
-      const upstream: unknown = op.located.value.upstream;
-      const response = typeof upstream === 'object' && upstream !== null && 'response' in upstream ? upstream.response : undefined;
-      const maxItems = typeof response === 'object' && response !== null && 'max_items' in response && typeof response.max_items === 'number' ? response.max_items : DEFAULT_MAX_ITEMS;
+      const maxItems = (isMcpUpstream(upstream) ? undefined : upstream.response?.max_items) ?? DEFAULT_MAX_ITEMS;
       if (declared.page_size > maxItems) {
         warn(source, [...path, 'paging', 'page_size'], `is larger than response.max_items (${String(maxItems)}): every full page would be cut short`);
       }

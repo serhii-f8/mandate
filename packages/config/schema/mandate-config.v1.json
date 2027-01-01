@@ -2651,6 +2651,32 @@
                   "page_size_arg"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor_arg": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "page_size": {
+                    "default": 100,
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "page_size_arg": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cursor_arg",
+                  "page_size_arg"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -6631,5 +6657,5 @@
     "version"
   ],
   "type": "object",
-  "x-mandate-schema-version": "1.6.0"
+  "x-mandate-schema-version": "1.7.0"
 }

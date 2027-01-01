@@ -11,6 +11,16 @@
 /** A page declaration as the loaded configuration holds it. */
 export type ProfilePaging = 'none' | { readonly pageArg: string; readonly pageSizeArg: string; readonly pageSize: number };
 
+/**
+ * A declaration of paging by cursor (PRC-5, ADR 0099). A type and a member of their own, not a third
+ * variant of `ProfilePaging`: code written against 1.7.0 reads `pageArg` of whatever is not `none` (NFR-18).
+ */
+export interface ProfileCursorPaging {
+  readonly cursorArg: string;
+  readonly pageSizeArg: string;
+  readonly pageSize: number;
+}
+
 /** What the check reads of an operation; a loaded operation and the kit's `KitOperation` both fit. */
 export interface ProfileOperation {
   readonly id: string;
@@ -19,6 +29,8 @@ export interface ProfileOperation {
   readonly inputSchema?: Readonly<Record<string, unknown>>;
   readonly manifest?: Readonly<Record<string, unknown>>;
   readonly paging?: ProfilePaging;
+  /** Set instead of `paging` when the operation pages by cursor. */
+  readonly cursorPaging?: ProfileCursorPaging;
   /** The most records one answer of the operation may hold (`response.max_items`). */
   readonly maxItems?: number;
 }
@@ -31,7 +43,7 @@ export interface TrackerProfileInput {
   readonly prefix?: string;
 }
 
-/** What `profileOperationsOf` reads of a loaded configuration; `LoadedConfiguration` of `@mandate/config` fits. */
+/** What `profileOperationsOf` reads of a loaded configuration in which no operation pages by cursor. */
 export interface ProfileSource {
   readonly policy: {
     readonly operations: readonly { readonly id: string; readonly risk: string; readonly connection?: string; readonly inputSchema?: unknown; readonly manifest?: unknown }[];
@@ -40,8 +52,17 @@ export interface ProfileSource {
   readonly bindings: ReadonlyMap<string, { readonly kind: string; readonly mapping?: { readonly response: { readonly maxItems: number } }; readonly response?: { readonly maxItems: number } }>;
 }
 
+/** The same with operations that page by cursor; `LoadedConfiguration` of `@mandate/config` fits. */
+export interface ProfileConfiguration extends Omit<ProfileSource, 'paging'> {
+  readonly paging: ReadonlyMap<string, ProfilePaging | ProfileCursorPaging>;
+}
+
 /** The operations of a loaded configuration as the check reads them; of one connection when it is named. */
-export function profileOperationsOf(loaded: ProfileSource, connection?: string): readonly ProfileOperation[] {
+export function profileOperationsOf(loaded: ProfileSource, connection?: string): readonly ProfileOperation[];
+// An overload of its own, so that the signature of 1.7.0 stays as it was (NFR-18).
+// eslint-disable-next-line @typescript-eslint/unified-signatures -- one signature would change the published one
+export function profileOperationsOf(loaded: ProfileConfiguration, connection?: string): readonly ProfileOperation[];
+export function profileOperationsOf(loaded: ProfileConfiguration, connection?: string): readonly ProfileOperation[] {
   return loaded.policy.operations
     .filter((operation) => connection === undefined || operation.connection === connection)
     .map((operation) => {
@@ -54,7 +75,7 @@ export function profileOperationsOf(loaded: ProfileSource, connection?: string):
         risk: operation.risk,
         ...(isRecord(operation.inputSchema) ? { inputSchema: operation.inputSchema } : {}),
         ...(isRecord(operation.manifest) ? { manifest: operation.manifest } : {}),
-        ...(paging === undefined ? {} : { paging }),
+        ...(paging === undefined ? {} : typeof paging === 'object' && 'cursorArg' in paging ? { cursorPaging: paging } : { paging }),
         ...(maxItems === undefined ? {} : { maxItems }),
       };
     });
@@ -175,7 +196,9 @@ export function trackerProfileFindings(input: TrackerProfileInput): readonly Tra
 
     if (entry.paging !== undefined) {
       const paging = operation.paging;
-      if (paging === undefined) {
+      if (operation.cursorPaging !== undefined) {
+        say(`pages by the cursor ${operation.cursorPaging.cursorArg}; the profile says page and page_size`);
+      } else if (paging === undefined) {
         say(entry.paging === 'pair' ? 'declares no paging; the profile pages it by page and page_size' : 'declares no paging; a list read declares page and page_size, or none');
       } else if (paging === 'none') {
         if (entry.paging === 'pair') say('declares paging none; the profile pages it by page and page_size');

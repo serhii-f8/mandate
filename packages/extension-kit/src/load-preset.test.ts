@@ -49,6 +49,18 @@ describe('EXT-5 loadPreset', () => {
     expect(preset.reports).toEqual([]);
   });
 
+  it('EXT-5 PRC-5 an operation that pages by cursor says so in a member of its own', async () => {
+    const dir = await copyOfTemplate();
+    const yaml = await readFile(join(dir, 'preset.yaml'), 'utf8');
+    const cursor = yaml.replace('        page_size:\n', '        cursor: { type: string }\n        page_size:\n').replace('    fields_arg: fields\n', '    fields_arg: fields\n    paging: { cursor_arg: cursor, page_size_arg: page_size }\n').replace('response: {', 'response: { next_cursor: next,');
+    await writeFile(join(dir, 'preset.yaml'), cursor);
+    const result = await loadPreset({ presetDir: dir, baseUrl: 'https://notes.example.test' });
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    const search = result.preset.operations.find((o) => o.id === 'notes.search');
+    expect(search?.cursorPaging).toEqual({ cursorArg: 'cursor', pageSizeArg: 'page_size', pageSize: 100 });
+    expect(search).not.toHaveProperty('paging');
+  });
+
   it('EXT-5 the loaded binding runs against recordings through the adapter the server uses', async () => {
     const dir = await copyOfTemplate();
     const upstream = await startFakeUpstream();

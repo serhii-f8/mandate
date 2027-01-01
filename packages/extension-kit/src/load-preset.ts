@@ -15,9 +15,15 @@ import { loadConfigurationSources, resolvePreset } from '@mandate/config';
 import type { CodeAdapter, CodeOperation, ConnectionSettings, ReadAdapter, RecordWriteAdapter } from '@mandate/connector-sdk';
 import { presetConnectionYaml, type ContractBinding } from '../../testing/src/preset-contract.js';
 import { profileOperationsOf, type ProfileOperation, type ProfilePaging } from '../../testing/src/tracker-profile.js';
+// A line of its own, as in index.ts: the report is compared line by line (NFR-18).
+import { type ProfileCursorPaging } from '../../testing/src/tracker-profile.js';
 
-function pagingAndLimit(operation: ProfileOperation | undefined): { paging?: ProfilePaging; maxItems?: number } {
-  return { ...(operation?.paging === undefined ? {} : { paging: operation.paging }), ...(operation?.maxItems === undefined ? {} : { maxItems: operation.maxItems }) };
+function pagingAndLimit(operation: ProfileOperation | undefined): { paging?: ProfilePaging; cursorPaging?: ProfileCursorPaging; maxItems?: number } {
+  return {
+    ...(operation?.paging === undefined ? {} : { paging: operation.paging }),
+    ...(operation?.cursorPaging === undefined ? {} : { cursorPaging: operation.cursorPaging }),
+    ...(operation?.maxItems === undefined ? {} : { maxItems: operation.maxItems }),
+  };
 }
 
 export interface LoadPresetInput {
@@ -53,6 +59,8 @@ export interface KitOperation {
   readonly inputSchema?: Readonly<Record<string, unknown>>;
   /** How a read pages, when it declares it (PRC-5). */
   readonly paging?: ProfilePaging;
+  /** How a read pages when it declares a cursor; `paging` is then absent (PRC-5). */
+  readonly cursorPaging?: ProfileCursorPaging;
   /** The most records one answer may hold (`response.max_items`); absent for a call that returns no records. */
   readonly maxItems?: number;
 }

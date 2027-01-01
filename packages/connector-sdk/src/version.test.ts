@@ -33,9 +33,11 @@ import {
   type FilePart,
   type ConnectionSettings,
   type ReadErrorCode,
+  type ReadOutcome,
   type ToolListOutcome,
   type RequestAttempt,
   type RequestInstrumentation,
+  type ResponseMapping,
   type UpstreamMapping,
   type UpstreamResolver,
   type WriteAdapter,
@@ -58,14 +60,23 @@ describe('NFR-18 CONN-9 connector SDK 1.4.0 multipart call target', () => {
   });
 });
 
-describe('NFR-18 connector SDK 1.5.0', () => {
-  it('NFR-18 reports version 1.5.0', () => {
-    expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
+describe('NFR-18 connector SDK 1.6.0', () => {
+  it('NFR-18 reports version 1.6.0', () => {
+    expect(CONNECTOR_SDK_VERSION).toBe('1.6.0');
   });
   it('NFR-18 the connector SDK package version equals CONNECTOR_SDK_VERSION', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
-    expect(manifest.version).toBe('1.5.0');
+    expect(manifest.version).toBe('1.6.0');
     expect(manifest.version).toBe(CONNECTOR_SDK_VERSION);
+  });
+});
+
+describe('NFR-18 PRC-5 connector SDK 1.6.0 next cursor of a read', () => {
+  it('NFR-18 PRC-5 the next cursor is an optional string of the response mapping, a code read and a read outcome', () => {
+    expectTypeOf<Pick<ResponseMapping, 'nextCursor'>>().toEqualTypeOf<{ nextCursor?: string }>();
+    expectTypeOf<Pick<CodeReadResult, 'nextCursor'>>().toEqualTypeOf<{ readonly nextCursor?: string }>();
+    expectTypeOf<Pick<Extract<ReadOutcome, { ok: true }>, 'nextCursor'>>().toEqualTypeOf<{ nextCursor?: string }>();
+    expectTypeOf<Extract<ReadOutcome, { ok: false }>>().not.toHaveProperty('nextCursor');
   });
 });
 

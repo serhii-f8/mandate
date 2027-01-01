@@ -105,12 +105,35 @@ describe('PRC-5 the operation key paging', () => {
   it.each([['a zero page size', { page_arg: 'p', page_size_arg: 's', page_size: 0 }], ['a page size over 1000', { page_arg: 'p', page_size_arg: 's', page_size: 1001 }], ['a missing page_size_arg', { page_arg: 'p' }], ['an unknown key', { page_arg: 'p', page_size_arg: 's', cursor_arg: 'c' }], ['another word', 'cursor']])('refuses %s', (_name, paging) => {
     expect(presetOperationSchema.safeParse(operation({ paging })).success).toBe(false);
   });
+
+  it('PRC-5 paging by cursor: a cursor argument with the page size of the page form, in a configuration and in a preset', () => {
+    expect(parse({ operations: [operation({ connection: 'c', paging: { cursor_arg: 'after', page_size_arg: 'limit', page_size: 50 } })] }).success).toBe(true);
+    const paged = presetOperationSchema.safeParse(operation({ paging: { cursor_arg: 'after', page_size_arg: 'limit' } }));
+    expect(paged.data?.paging).toEqual({ cursor_arg: 'after', page_size_arg: 'limit', page_size: 100 });
+  });
+
+  it.each([
+    ['both page_arg and cursor_arg', { page_arg: 'p', cursor_arg: 'c', page_size_arg: 's' }],
+    ['a cursor without page_size_arg', { cursor_arg: 'c' }],
+    ['an empty cursor_arg', { cursor_arg: '', page_size_arg: 's' }],
+    ['a page size over 1000', { cursor_arg: 'c', page_size_arg: 's', page_size: 1001 }],
+  ])('PRC-5 paging by cursor refuses %s', (_name, paging) => {
+    expect(presetOperationSchema.safeParse(operation({ paging })).success).toBe(false);
+  });
+
+  it('PRC-5 paging by cursor: response.next_cursor is a path of an HTTP mapping; a code operation returns its cursor and has no such key', () => {
+    const http = { method: 'GET', path: '/x', response: { items: 'data', next_cursor: 'meta.next' } };
+    expect(presetOperationSchema.safeParse(operation({ upstream: http })).success).toBe(true);
+    expect(presetOperationSchema.safeParse(operation({ upstream: { ...http, response: { next_cursor: '' } } })).success).toBe(false);
+    expect(presetOperationSchema.safeParse(operation({ upstream: { code: 'search', response: { max_items: 50 } } })).success).toBe(true);
+    expect(presetOperationSchema.safeParse(operation({ upstream: { code: 'search', response: { next_cursor: 'meta.next' } } })).success).toBe(false);
+  });
 });
 
 describe('NFR-18 versions of the additive keys', () => {
-  it('the configuration schema is 1.6.0 (triggers on a presets entry, EXT-7) and the connector SDK 1.5.0', () => {
-    expect(CONFIG_SCHEMA_VERSION).toBe('1.6.0');
-    expect(CONNECTOR_SDK_VERSION).toBe('1.5.0');
+  it('the configuration schema is 1.7.0 and the connector SDK 1.6.0 (paging by cursor, PRC-5)', () => {
+    expect(CONFIG_SCHEMA_VERSION).toBe('1.7.0');
+    expect(CONNECTOR_SDK_VERSION).toBe('1.6.0');
   });
 });
 

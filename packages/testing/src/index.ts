@@ -89,4 +89,6 @@ export {
   type ProfileSource,
   type TrackerProfileFinding,
   type TrackerProfileInput,
+  type ProfileConfiguration,
+  type ProfileCursorPaging,
 } from './tracker-profile.js';

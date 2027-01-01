@@ -13,6 +13,8 @@ export type TemplateValue =
 export interface ResponseMapping {
   items?: string;
   total?: string;
+  /** since 1.6.0, additive. Dotted path of the next cursor of an operation that pages by cursor (PRC-5). */
+  nextCursor?: string;
   flatten?: { path: string; key: string; value: string };
   fieldsFromArg?: string;
   maxItems: number;

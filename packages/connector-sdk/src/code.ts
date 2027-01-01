@@ -48,6 +48,11 @@ export type WriteRecord = Readonly<Record<string, unknown>>;
 export interface CodeReadResult {
   readonly items: readonly WriteRecord[];
   readonly total?: number;
+  /**
+   * since 1.6.0, additive. The cursor of the next page, for an operation that declares
+   * `paging.cursor_arg` (PRC-5); left out on the last page. Opaque to the platform.
+   */
+  readonly nextCursor?: string;
 }
 
 /** since 0.6.0, additive. The outcome of one record of a code write, in record order. */

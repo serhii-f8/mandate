@@ -9,7 +9,7 @@
  * A source over the installation's own record (RPT-7) is no operation call: it is read through
  * `ActivityRecords`, for a viewer who may view the audit log and for nobody else.
  */
-import type { LoadedConfiguration } from '@mandate/config';
+import { isCursorPaging, type LoadedConfiguration } from '@mandate/config';
 import { computeReport, reportTableRows, reportWhereInputs, resolveArgs, resolveWindow, rolesOf, type ActivityRecords, type ReportCallSource, type ReportRecordsSource, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportTableRows, type ReportSourceData, type UpstreamReader } from '@mandate/core';
 import { repeatedPage } from '../repeated-page.js';
 import { authorizeOperationCall } from '../call/authorize.js';
@@ -76,6 +76,8 @@ async function readSource(
     const more = read.truncated || paging === undefined || (read.total !== undefined && read.total > items.length);
     return items.length > source.maxRecords || more ? cut() : { items, complete: true };
   }
+  // RPT-4: no walk by cursor yet; increment 15 task 5 replaces this stop with it.
+  if (isCursorPaging(paging)) return { failed: 'paging_undeclared' };
   const lastPage = Math.min(Math.ceil(source.maxRecords / paging.pageSize) + 1, MAX_REPORT_SOURCE_PAGES);
   let previous: readonly Record<string, unknown>[] | undefined;
   let total: number | undefined;
