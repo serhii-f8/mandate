@@ -96,6 +96,8 @@ build downloads by itself.
   that cache then has a say in the signed image.
 - `docker/setup-qemu-action` and `docker/setup-buildx-action` have a cache of their own, on by default, for the
   emulator's image and the buildx binary. It is not the build cache, and it is left as it is; open.
+- The guides clone the last released version and never one before 1.7.0, the first with the demo. So the commit
+  that releases a version moves the clone line, and raising the version does not; a test holds this.
 
 ## Verified
 

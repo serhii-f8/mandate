@@ -48,7 +48,7 @@ export function collectVersions(root) {
 }
 
 /** True when both are x.y.z and `a` is the earlier one. */
-function lower(/** @type {string} */ a, /** @type {string} */ b) {
+export function lower(/** @type {string} */ a, /** @type {string} */ b) {
   if (!SEMVER.test(a) || !SEMVER.test(b)) return false;
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   const i = x.findIndex((n, k) => n !== y[k]);

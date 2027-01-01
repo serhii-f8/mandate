@@ -101,7 +101,11 @@ resolves under CI (`CI` set). Outside CI it prints `skipped: no base`.
 
 1. The release commit, on `main`: the top heading of `CHANGELOG.md` becomes `## <version>`, and every place
    that names the version agrees. `node tooling/versioning/release-version.mjs --tag v<version>` prints
-   `VERSION <version>`, or one line for each place that differs.
+   `VERSION <version>`, or one line for each place that differs. The same commit moves the line
+   `git clone --branch v<version>` in the README, the quick start and the installation guide: it names the
+   last released version, the top released heading of `CHANGELOG.md`, and never one before 1.7.0, the first
+   release with the demo. Raising the version at the start of a release's work leaves the line alone, because
+   the new tag does not exist yet. A test compares the three pages with the changelog.
 2. The tag `v<version>` on that commit, pushed. It starts the workflow `Images`, which makes the same
    comparison, builds `api` and `worker` and asks the built images for their version. Only then does it
    publish `ghcr.io/<owner>/mandate-api` and `mandate-worker` as `<version>`, `<major>.<minor>` and

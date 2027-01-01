@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { extract } from '../doc-test/extract.mjs';
 import { PAGES, SECTIONS } from '../doc-test/run.mjs';
+import { collectVersions, lower, type Versions } from '../versioning/release-version-lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (p: string): string => readFileSync(join(root, p), 'utf8');
@@ -171,11 +172,32 @@ describe('NFR-9 public docs', () => {
 
 const fences = (md: string): string[] => [...md.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((m) => (m[1] ?? '').trimEnd());
 
+/** The first release that has the demo; its guides were written before its tag. */
+const FIRST_WITH_DEMO = '1.7.0';
+/**
+ * The version the guides clone: the last released one, so that its tag exists. The version of the
+ * packages is raised at the start of a release's work, long before its tag.
+ */
+const versionToClone = ({ changelog: { released } }: Versions): string => (lower(released, FIRST_WITH_DEMO) ? FIRST_WITH_DEMO : released);
+
 describe('NFR-9 the quick start', () => {
-  const version = (JSON.parse(read('package.json')) as { version: string }).version;
-  const clone = `git clone --branch v${version} https://github.com/serhii-f8/mandate.git`;
+  const clone = `git clone --branch v${versionToClone(collectVersions(root))} https://github.com/serhii-f8/mandate.git`;
   const up = 'docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait';
   const quickstart = (): string => read('docs/guide/quickstart.md');
+
+  it('NFR-9 the clone line names the last released version, and none before the first with the demo', () => {
+    const cases = [
+      { expected: '1.7.0', released: '1.6.0', clones: '1.7.0' },
+      { expected: '1.8.0', released: '1.7.0', clones: '1.7.0' },
+      { expected: '1.8.0', released: '1.8.0', clones: '1.8.0' },
+      // Compared as numbers.
+      { expected: '1.10.0', released: '1.10.0', clones: '1.10.0' },
+    ];
+    for (const { expected, released, clones } of cases) {
+      const versions: Versions = { expected, places: [], changelog: { released, unreleased: released !== expected } };
+      expect(versionToClone(versions), `package ${expected}, released ${released}`).toBe(clones);
+    }
+  });
 
   it("NFR-9 the README's quick start is the demo's one command from a release tag and links the quick start first", () => {
     const section = /^## Quickstart\n([\s\S]*?)^## /m.exec(read('README.md'))?.[1] ?? '';
