@@ -48,14 +48,19 @@ function sources(directory: string): string[] {
 }
 
 describe('NFR-21 the demo flag allows nothing', () => {
-  it('NFR-21 the flag is read by the readiness answer, the start log and the session answer and by no other file of apps/api', () => {
-    const files = [...sources('apps/api/src'), ...sources('packages/core/src')];
-    expect(files).toContain('packages/core/src/index.ts');
+  it('NFR-21 the flag is read by the readiness answer, the start log and the session answer and nowhere in the loader, the policy, the upstream calls or the worker', () => {
+    const files = ['apps/api/src', 'apps/worker/src', 'packages/config/src', 'packages/core/src', 'packages/upstream/src'].flatMap((directory) => {
+      const found = sources(directory);
+      expect(found.length, directory).toBeGreaterThan(0);
+      return found;
+    });
     expect(files.flatMap((file) => readers(read(file)).map((where) => `${file}: ${where}`))).toEqual([
       'apps/api/src/health/health.controller.ts: ready',
       // Builds the INSTALLATION value from the environment and writes the log line.
       'apps/api/src/main.ts: main',
       'apps/api/src/web/auth.controller.ts: current',
+      // The parser, which makes `ApiEnv.demo` of the variable.
+      'packages/config/src/runtime-env.ts: parseApiEnv',
     ]);
   });
 
