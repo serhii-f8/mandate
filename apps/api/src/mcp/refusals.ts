@@ -66,7 +66,8 @@ export function prepareAgain(record: Repeatable | undefined): 'prepare_again' | 
  * What to do about a change-set whose status refuses the call: it is prepared again only when it is
  * dead, and then by `prepareAgain`. One that waits, runs or is done must not be prepared a second
  * time, or its writes happen twice; a rejected one was decided by a person, so it is not simply
- * prepared again either.
+ * prepared again either. A cancelled one was given up, and one cancelled by an exclusion has handed
+ * its place to another change-set.
  */
 const STATUS_NEXT_STEP: Readonly<Record<ChangeSetStatus, 'prepare_again' | 'wait' | 'other_arguments'>> = {
   preparing: 'wait',
@@ -81,7 +82,7 @@ const STATUS_NEXT_STEP: Readonly<Record<ChangeSetStatus, 'prepare_again' | 'wait
   rolled_back: 'other_arguments',
   failed: 'prepare_again',
   expired: 'prepare_again',
-  cancelled: 'prepare_again',
+  cancelled: 'other_arguments',
 };
 
 /** A refusal because of the `status` a change-set has; `record` is that change-set as it is stored. */

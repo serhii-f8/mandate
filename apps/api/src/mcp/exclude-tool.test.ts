@@ -2,11 +2,13 @@
 // Copyright 2026 The Mandate Authors
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
-import { CHANGESET_TEXT, READ_RESULT_TEXT, RunStepNotTakenError, type Caller, type ChangeSetStatus } from '@mandate/core';
-import { InMemoryAuditLog, InMemoryChangeSetRepository } from '@mandate/testing';
+import { CHANGESET_TEXT, READ_RESULT_TEXT, RunStepNotTakenError, type Caller, type ChangeSetExecutor, type ChangeSetStatus } from '@mandate/core';
+import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryFileStore, InMemoryTaskRepository } from '@mandate/testing';
+import { ApprovalService } from '../approvals/approval-service.js';
 import { preparedAnswer } from '../changesets/results.js';
 import type { AuditDetails } from './audited-tool.js';
 import { EXCLUDE_TOOL, excludeChangesetItemsTool } from './exclude-tool.js';
+import { submitForApprovalTool } from './submit-tool.js';
 import { isTaskAnswer, type ToolAnswer } from './tasks/task-result.js';
 
 function plain(answer: ToolAnswer): CallToolResult {
@@ -28,8 +30,9 @@ const alice: Caller = { subject: 'alice', clientId: 'mandate-mcp', groups: ['con
 const bob: Caller = { subject: 'bob', groups: ['content'] };
 
 /** A source of three pending items and one `not_found` exclusion, owned by alice, in `stage`. */
-async function setup(options: { expiresAt?: Date; stage?: ChangeSetStatus; risk?: 'write' | 'write_opaque' } = {}) {
-  const repository = new InMemoryChangeSetRepository(new InMemoryAuditLog());
+async function setup(options: { expiresAt?: Date; stage?: ChangeSetStatus; risk?: 'write' | 'write_opaque'; processRun?: { id: string; position: number } } = {}) {
+  const audit = new InMemoryAuditLog();
+  const repository = new InMemoryChangeSetRepository(audit);
   const event = { id: 'a0', actor: 'alice', action: 'changeset.transition' as const, outcome: 'ok' as const, correlationId: 'c0', details: {} };
   await repository.create(
     {
@@ -42,6 +45,7 @@ async function setup(options: { expiresAt?: Date; stage?: ChangeSetStatus; risk?
       correlationId: 'c0',
       createdAt: NOW,
       expiresAt: options.expiresAt ?? EXPIRES,
+      ...(options.processRun === undefined ? {} : { processRun: options.processRun }),
     },
     event,
   );
@@ -84,7 +88,7 @@ async function setup(options: { expiresAt?: Date; stage?: ChangeSetStatus; risk?
     },
   });
   const reportedAll = (): AuditDetails => Object.assign({}, ...reported) as AuditDetails;
-  return { repository, tool, ctx, reportedAll, started };
+  return { repository, audit, tool, ctx, reportedAll, started };
 }
 
 describe('MCP-8 CS-5 exclude_changeset_items', () => {
@@ -210,9 +214,36 @@ describe('MCP-8 CS-5 exclude_changeset_items', () => {
     // A row from a newer release: the seal is what cannot be used, not the argument.
     expect(await run({ hashVersion: 4 })).toBe(`The change-set changed; review it again. ${next}`);
     expect(await run({ status: 'expired' })).toBe(`Change-set ${SOURCE} has expired. ${next}`);
-    expect(await run({ status: 'cancelled' })).toBe(`Change-set ${SOURCE} cannot be edited in status cancelled. ${next}`);
+    expect(await run({ status: 'cancelled' })).toBe(`Change-set ${SOURCE} cannot be edited in status cancelled. Call it again with other arguments.`);
     expect(await run({ status: 'cancelled', executionRequest: {} })).toBe(`Change-set ${SOURCE} cannot be edited in status cancelled. Call it again with other arguments.`);
     expect(await run({ expiresAt: NOW })).toBe(`Change-set ${SOURCE} has expired. ${next}`);
+  });
+
+  it('SEC-11 a source cancelled by an exclusion is not prepared again', async () => {
+    const { tool, ctx, repository, audit } = await setup({ processRun: { id: 'run-1', position: 0 } });
+    plain(await tool.handler({ changeset_id: SOURCE, hash: HASH, exclude: ['SECRET-T1'] }, ctx(alice)));
+    // The source left its run, so nothing stored on it tells that its items are held by another.
+    const source = await repository.get(SOURCE);
+    expect(source).toMatchObject({ status: 'cancelled' });
+    expect(source).not.toHaveProperty('processRun');
+    // A cancelled change-set is refused before the executor or the configuration is asked.
+    const executor = {} as ChangeSetExecutor;
+    const newId = (): string => 'unused';
+    const now = (): Date => NOW;
+    const submit = submitForApprovalTool({
+      repository,
+      tasks: new InMemoryTaskRepository(),
+      executor,
+      audit,
+      newId,
+      now,
+      approvals: new ApprovalService({ repository, executor, audit, newId, now }),
+      files: new InMemoryFileStore(),
+      publicUrl: new URL('https://mandate.example.test'),
+    });
+    const result = plain(await submit.handler({ changeset_id: SOURCE, hash: HASH }, ctx(alice)));
+    expect(texts(result)).toEqual([`Change-set ${SOURCE} cannot be submitted in status cancelled. Call it again with other arguments.`]);
+    expect(result.structuredContent).toEqual({ changesetId: SOURCE, code: 'wrong_status' });
   });
 
   it('PRC-7 SEC-11 a step of an ended run is not prepared again on its own', async () => {

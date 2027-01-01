@@ -168,7 +168,7 @@ describe('MCP-10 create_plan', () => {
       ['preparing', '2099-01-01T00:00:00.000Z', 'Wait 2 seconds and call it again.'],
       ['pending_approval', '2099-01-01T00:00:00.000Z', 'Call it again with other arguments.'],
       ['completed', '2099-01-01T00:00:00.000Z', 'Call it again with other arguments.'],
-      ['cancelled', '2099-01-01T00:00:00.000Z', 'Prepare the change-set again.'],
+      ['cancelled', '2099-01-01T00:00:00.000Z', 'Call it again with other arguments.'],
       // Due to expire: the stored status is still `prepared`.
       ['prepared', '2000-01-01T00:00:00.000Z', 'Prepare the change-set again.'],
     ] as const) {

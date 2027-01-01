@@ -95,7 +95,7 @@ describe('SEC-11 completeRefusal', () => {
       rolled_back: STEPS.other_arguments,
       failed: STEPS.prepare_again,
       expired: STEPS.prepare_again,
-      cancelled: STEPS.prepare_again,
+      cancelled: STEPS.other_arguments,
     } as const;
     for (const [status, sentence] of Object.entries(sentences) as [keyof typeof sentences, string][]) {
       expect(refusalInStatus('wrong_status', 'No.', status, alone, { changesetId: 'cs-1' }), status).toEqual({

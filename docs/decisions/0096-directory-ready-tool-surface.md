@@ -100,10 +100,10 @@ character, and gains one of five fixed sentences and `structuredContent.code`. W
 `Open: <address>` stands before the sentence. The last step of the pipeline completes any error that lacks
 a code or a sentence (`internal`, and the sentence that names the correlation ID).
 
-- "Prepare the change-set again." is said only of a change-set that can no longer be used, whose execution
-  never started and which is a step of no process run and no plan. One that waits, runs or is done must not
-  be prepared a second time, or its writes happen twice; neither must one that failed or was cancelled after
-  its execution started, which may have written. A step prepared again on its own would leave its run's
+- "Prepare the change-set again." is said only of a change-set that can no longer be used, `failed` or
+  `expired`, whose execution never started and which is a step of no process run and no plan. One that waits,
+  runs or is done must not be prepared a second time, or its writes happen twice; neither must one that failed
+  after its execution started, which may have written. A `cancelled` one is never prepared again. A step prepared again on its own would leave its run's
   guards or its plan's order (PRC-8, PRC-15, EXE-13). One that is being prepared is worth a wait of two seconds.
 - A hash that is not the change-set's is a wrong argument, on every tool: the change-set is live, and
   `get_changeset` shows its hash. Only a seal that this release cannot recompute (CS-4), and a stored hash that no longer
@@ -146,13 +146,14 @@ Known limits:
   <code>: …", as the older warnings there do, although nothing is invalid.
 - No full stop is put between a validator's or a policy's text and the sentence: the old text is kept as it is.
 - `tasks/get` names the correlation ID of the request that asks, not of the call that made the task.
-- Excluding items from a step of a process run cancels the source and hands its place to the new change-set.
-  Nothing on the source tells of the run any more, so a later call that names the source still says "Prepare
-  the change-set again."; the change-set to go on with is the new one.
 - A person reads the next step in the widgets too: they show the text of a refused call as the message of the
   button, and the sentence is written for a caller of tools. Cutting it there needs the sentences in
   `packages/core`, whose one entry point imports Node modules, so a second entry point and a new dependency
   of the widget bundles. Not done here.
+
+2027-01-01: a `cancelled` change-set is answered "Call it again with other arguments.". This replaces the
+known limit of 1.7.0, that a source cancelled because items were excluded from it still said "Prepare the
+change-set again.": it left its run, so nothing on it told that another change-set held its items.
 
 ## Verified
 

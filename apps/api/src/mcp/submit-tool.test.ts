@@ -516,8 +516,7 @@ describe('MCP-8 POL-6 POL-5 POL-4 submit_for_approval', () => {
     };
     const result = plain(await tool.handler(args(), ctx(alice)));
     // The status decides the next step only; the text does not name it.
-    const next = status === 'cancelled' ? 'Prepare the change-set again.' : 'Call it again with other arguments.';
-    expect(text(result)).toBe(`Change-set ${ID} cannot be executed in its current state. ${next}`);
+    expect(text(result)).toBe(`Change-set ${ID} cannot be executed in its current state. Call it again with other arguments.`);
     expect(result.structuredContent).toEqual({ changesetId: ID, code: 'not_executable' });
   });
 
