@@ -1,10 +1,11 @@
 # Presets
 
 A preset is a versioned package that gives a connection ready-made operations: input schemas,
-upstream mappings, write manifests and a connection test. The platform ships five,
-`magento2-catalog`, `gitea-issues`, `github-issues`, `gitlab-issues` and
-`openproject-work-packages`. `github-issues` is not verified against the live system: its
-recordings were written from GitHub's API description, as its README says. This page shows how to
+upstream mappings, write manifests and a connection test. The platform ships six,
+`magento2-catalog`, `gitea-issues`, `github-issues`, `gitlab-issues`,
+`jira-issues` and `openproject-work-packages`. `github-issues` and `jira-issues` are not verified
+against the live systems: their recordings were written from the vendors' API descriptions, as each
+README says. This page shows how to
 use a preset, then how to write your own by copying `examples/preset-template`.
 
 ## Use a preset

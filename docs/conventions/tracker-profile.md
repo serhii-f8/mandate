@@ -109,8 +109,9 @@ operation, in the order above. The second cell is exactly one of:
 ## Tracker presets
 
 The presets this convention applies to: `gitea-issues`, `github-issues`,
-`gitlab-issues`, `openproject-work-packages`. Each conforms on every operation it offers and proves
-it with the suite below: `github-issues` from its 1.0.0, the others from their 2.0.0.
+`gitlab-issues`, `jira-issues`, `openproject-work-packages`. Each conforms on every operation it
+offers and proves it with the suite below: `github-issues` and `jira-issues` from their 1.0.0, the
+others from their 2.0.0.
 
 ## The suite
 

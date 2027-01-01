@@ -8,6 +8,7 @@ presets:
   - { id: gitlab-issues, package: '@mandate/gitlab-issues', version: '^2.0.0' }
   - { id: openproject-work-packages, package: '@mandate/openproject-work-packages', version: '^2.0.0' }
   - { id: github-issues, package: '@mandate/github-issues', version: '^1.0.0' }
+  - { id: jira-issues, package: '@mandate/jira-issues', version: '^1.0.0' }
   # The packages an operator installs and pins; the test computes the hashes.
   - { id: triage, package: '@mandate-examples/issue-triage', version: '^1.0.0', integrity: '__TRIAGE_INTEGRITY__', bind: { tracker: gitea } }
   - { id: release, package: '@mandate-examples/release', version: '^1.1.0', integrity: '__RELEASE_INTEGRITY__', bind: { code: gitea, plan: openproject } }
@@ -16,6 +17,7 @@ connections:
   - { id: gitlab, adapter: openapi, base_url: https://gitlab.example.invalid/api/v4, credential_ref: gitlab-token, auth: { scheme: bearer }, preset: gitlab-issues, operation_prefix: gitlab }
   - { id: openproject, adapter: openapi, base_url: https://plan.example.invalid, credential_ref: openproject-token, auth: { scheme: bearer }, preset: openproject-work-packages, operation_prefix: planning }
   - { id: github, adapter: openapi, base_url: https://github.example.invalid, credential_ref: github-token, auth: { scheme: bearer }, preset: github-issues, operation_prefix: github }
+  - { id: jira, adapter: openapi, base_url: https://jira.example.invalid, credential_ref: jira-token, auth: { scheme: basic }, preset: jira-issues, operation_prefix: jira }
   # The same preset a second time, with a prefix of the longest length the schema allows (31).
   - { id: gitea-mirror, adapter: openapi, base_url: https://mirror.example.invalid/api/v1, credential_ref: gitea-mirror-token, auth: { scheme: bearer }, preset: gitea-issues, operation_prefix: gitea_mirror_of_the_public_code }
   - { id: media, adapter: openapi, base_url: https://media.example.invalid/rest, credential_ref: media-token, auth: { scheme: bearer } }
@@ -73,6 +75,13 @@ roles:
       - { operation: github.comment }
       - { operation: github.milestones }
       - { operation: github.close_milestone }
+      - { operation: jira.search }
+      - { operation: jira.get_many }
+      - { operation: jira.update_fields }
+      - { operation: jira.set_labels }
+      - { operation: jira.comment }
+      - { operation: jira.milestones }
+      - { operation: jira.close_milestone }
       - { operation: gitea_mirror_of_the_public_code.search }
       - { operation: gitea_mirror_of_the_public_code.get_many }
       - { operation: gitea_mirror_of_the_public_code.update_fields }
