@@ -6,7 +6,7 @@ import { isCursorPaging, type OperationPaging } from '@mandate/config';
 type Page = readonly Readonly<Record<string, unknown>>[];
 
 /**
- * Whether `page` is the page before it again, which is what an upstream that ignores the page
+ * Whether `page` is the page before it again, which is what an upstream that ignores the page number
  * argument answers (PRC-5, RPT-4). Equal pages prove that only when the records of the page differ
  * from one another: a read that asks for no field that tells records apart (`fields: [open]`, to
  * count) gets full pages that look alike and are not the same records. Such a walk goes on to its
@@ -27,8 +27,8 @@ export interface PageWalk {
   /** The arguments of the next call: those of the step or source, with the page or the cursor and the page size set over them. */
   args(): Readonly<Record<string, unknown>>;
   /**
-   * Takes the page that call answered. `ignored`: the upstream ignored the page or the cursor it was
-   * asked for, so the records read are not the list.
+   * Takes the page that call answered. `ignored`: the upstream ignored the page it was asked for, or
+   * its cursors lead nowhere, so the records read are not the list.
    */
   take(page: { readonly items: Page; readonly nextCursor?: string }): 'more' | 'end' | 'ignored';
 }
@@ -39,19 +39,16 @@ export interface PageWalk {
  * short page says nothing. By cursor (ADR 0099) only a page without a next cursor ends it.
  */
 export function pageWalk(paging: Exclude<OperationPaging, 'none'>, base: Readonly<Record<string, unknown>>): PageWalk {
-  let previous: Page | undefined;
-  const repeated = (items: Page): boolean => {
-    const again = repeatedPage(items, previous);
-    previous = items;
-    return again;
-  };
   if (!isCursorPaging(paging)) {
     let number = 1;
+    let previous: Page | undefined;
     return {
       args: () => ({ ...base, [paging.pageArg]: number, [paging.pageSizeArg]: paging.pageSize }),
       take({ items }) {
         number += 1;
-        if (repeated(items)) return 'ignored';
+        const again = repeatedPage(items, previous);
+        previous = items;
+        if (again) return 'ignored';
         return items.length === 0 ? 'end' : 'more';
       },
     };
@@ -59,14 +56,17 @@ export function pageWalk(paging: Exclude<OperationPaging, 'none'>, base: Readonl
   // A cursor in `base` would start the walk inside the list, which would then look complete.
   const first = Object.fromEntries(Object.entries(base).filter(([name]) => name !== paging.cursorArg));
   let cursor: string | undefined;
+  // A cursor that comes back is what proves a circle. Equal pages prove nothing here: short pages are
+  // normal, and two of one record look alike when the read asks for no field that tells records apart.
+  const sent = new Set<string>();
   let empty = 0;
   return {
     args: () => ({ ...first, [paging.pageSizeArg]: paging.pageSize, ...(cursor === undefined ? {} : { [paging.cursorArg]: cursor }) }),
     take({ items, nextCursor }) {
-      if (repeated(items)) return 'ignored';
       if (nextCursor === undefined) return 'end';
       empty = items.length === 0 ? empty + 1 : 0;
-      if (nextCursor === cursor || empty === MAX_EMPTY_CURSOR_PAGES) return 'ignored';
+      if (sent.has(nextCursor) || empty === MAX_EMPTY_CURSOR_PAGES) return 'ignored';
+      sent.add(nextCursor);
       cursor = nextCursor;
       return 'more';
     },

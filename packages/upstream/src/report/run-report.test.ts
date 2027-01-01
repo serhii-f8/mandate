@@ -118,7 +118,7 @@ async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader
 describe('RPT-4 PRC-5 a source that pages by cursor', () => {
   const page = (items: readonly Record<string, unknown>[], nextCursor?: string, rest: { truncated?: boolean; total?: number } = {}): ReadPage => ({ ok: true, items, truncated: false, ...rest, ...(nextCursor === undefined ? {} : { nextCursor }) });
   const from = (first: number, n: number): Record<string, unknown>[] => issues(first + n - 1).slice(first - 1);
-  const empty = (n: number): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `e${String(i + 1)}`));
+  const empty = (n: number, prefix = 'e'): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `${prefix}${String(i + 1)}`));
   /** Views the report over a tracker that answers `pages` of issues in order; a call past the last one fails. */
   async function view(pages: readonly ReadPage[] | ((call: number) => ReadPage), options: { maxRecords?: number } = {}) {
     let call = 0;
@@ -157,11 +157,17 @@ describe('RPT-4 PRC-5 a source that pages by cursor', () => {
     const five = await view([...empty(MAX_EMPTY_CURSOR_PAGES), page(from(1, 2))]);
     expect(five.stat).toEqual(ignored);
     expect(five.calls).toHaveLength(5);
-    expect((await view([...empty(4), page(from(1, 2), 'c1'), ...empty(4), page(from(3, 2))])).stat).toEqual(whole(4));
+    expect((await view([...empty(4), page(from(1, 2), 'c1'), ...empty(4, 'f'), page(from(3, 2))])).stat).toEqual(whole(4));
   });
 
-  it('RPT-4 a page equal to the one before it fails the report: no record is counted twice', async () => {
-    expect((await view([page(from(1, 2), 'c1'), page(from(1, 2), 'c2')])).stat).toEqual(ignored);
+  it('RPT-4 a cursor that was sent earlier in the walk fails the report: no record is counted twice', async () => {
+    const { stat, calls } = await view([page(from(1, 2), 'a'), page(from(3, 2), 'b'), page(from(5, 2), 'a'), page(from(3, 2))]);
+    expect(stat).toEqual(ignored);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('RPT-4 pages that look alike under different cursors are all counted', async () => {
+    expect((await view([page([{ open: true }], 'c1'), page([{ open: true }], 'c2'), page([])])).stat).toEqual(whole(2));
   });
 
   it('RPT-4 more than max_records is cut and incomplete; exactly max_records is complete', async () => {

@@ -282,7 +282,7 @@ describe('PRC-3 PRC-7 a run goes on only while a role of its starter lists the p
 
 describe('PRC-5 a walk by cursor', () => {
   const page = (items: readonly Record<string, unknown>[], nextCursor?: string, truncated = false): ReadPage => ({ ok: true, items, truncated, ...(nextCursor === undefined ? {} : { nextCursor }) });
-  const empty = (n: number): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `e${String(i + 1)}`));
+  const empty = (n: number, prefix = 'e'): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `${prefix}${String(i + 1)}`));
   /** Reads a step over an upstream that answers `pages` in order; a call past the last one fails the read. */
   async function walk(pages: readonly ReadPage[], args: Record<string, unknown> = { state: 'open' }, pageSize = 2) {
     const reader: FakeReader = new FakeReader(() => pages[reader.calls.length - 1] ?? { ok: false, code: 'not_scripted' });
@@ -329,15 +329,22 @@ describe('PRC-5 a walk by cursor', () => {
   });
 
   it('PRC-5 four empty pages followed by a full one do not stop the read, and the count starts again after it', async () => {
-    expect((await walk([...empty(4), page(issues(2), 'c1'), ...empty(4), page(issues(2, 3))])).read).toEqual(list(4));
+    expect((await walk([...empty(4), page(issues(2), 'c1'), ...empty(4, 'f'), page(issues(2, 3))])).read).toEqual(list(4));
   });
 
   it('PRC-5 a fifth empty page without a cursor is the end of the list', async () => {
     expect((await walk([...empty(4), page([])])).read).toEqual(list(0));
   });
 
-  it('PRC-5 a page equal to the one before it stops the read paging_ignored, also under a new cursor', async () => {
-    expect((await walk([page(issues(2), 'c1'), page(issues(2), 'c2')])).read).toEqual(ignored);
+  it('PRC-5 a cursor that was sent earlier in the walk stops the read paging_ignored: the upstream goes in a circle', async () => {
+    const { read, calls } = await walk([page(issues(2), 'a'), page(issues(2, 3), 'b'), page(issues(2, 5), 'a'), page(issues(2, 3))]);
+    expect(read).toEqual(ignored);
+    expect(calls.map((c) => c.cursor)).toEqual([undefined, 'a', 'b']);
+  });
+
+  it('PRC-5 pages that look alike under different cursors are all read: short pages of records without a telling field are normal', async () => {
+    const { read } = await walk([page([{ id: 'x' }], 'c1'), page([{ id: 'x' }], 'c2'), page([])]);
+    expect(read).toEqual({ ok: true, result: { kind: 'list', items: [{ id: 'x' }, { id: 'x' }] }, items: 2 });
   });
 
   it('PRC-5 more records than a run may hold stop the read too_many_records', async () => {

@@ -8,7 +8,7 @@ The version in development is 1.8.0, and so is the extension kit.
 
 ### Added
 
-- A read can declare that it pages by a cursor: `paging: { cursor_arg, page_size_arg, page_size }`, with `response.next_cursor` for an HTTP binding or `nextCursor` beside the items of a code operation. Processes, their guards and reports read such a list to the page that answers no cursor. A cursor that does not move, or five empty pages in a row, stops the read with `paging_ignored`. A direct call answers `next_cursor`. Connector SDK 1.6.0, configuration schema 1.7.0, both additive (PRC-5, PRC-15, RPT-4, ADR 0099).
+- A read can declare that it pages by a cursor: `paging: { cursor_arg, page_size_arg, page_size }`, with `response.next_cursor` for an HTTP binding or `nextCursor` beside the items of a code operation. Processes, their guards and reports read such a list to the page that answers no cursor. A cursor that was already sent, or five empty pages in a row, stops the read with `paging_ignored`. A direct call answers `next_cursor`. Connector SDK 1.6.0, configuration schema 1.7.0, both additive (PRC-5, PRC-15, RPT-4, ADR 0099).
 
 ### Fixed
 
