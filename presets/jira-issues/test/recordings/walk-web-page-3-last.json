@@ -1,0 +1,116 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "2",
+          "nextPageToken": "page-token-3"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10202",
+              "self": "https://jira.example.test/rest/api/3/issue/10202",
+              "key": "WEB-2",
+              "fields": {
+                "summary": "Website issue 2",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10000",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                },
+                "labels": [
+                  "docs"
+                ],
+                "fixVersions": [],
+                "assignee": {
+                  "self": "https://jira.example.test/rest/api/3/user?accountId=account-1",
+                  "accountId": "account-1",
+                  "displayName": "User 1",
+                  "active": true,
+                  "accountType": "atlassian"
+                },
+                "updated": "2026-12-02T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10201",
+              "self": "https://jira.example.test/rest/api/3/issue/10201",
+              "key": "WEB-1",
+              "fields": {
+                "summary": "Website issue 1",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "labels": [
+                  "bug",
+                  "triage"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10100",
+                    "id": "10100",
+                    "name": "1.0",
+                    "archived": false,
+                    "released": true,
+                    "releaseDate": "2026-12-15"
+                  }
+                ],
+                "assignee": null,
+                "updated": "2026-12-01T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

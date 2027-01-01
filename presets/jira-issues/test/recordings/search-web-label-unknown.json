@@ -1,0 +1,22 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND labels = \"no-such-label\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": []
+        }
+      }
+    }
+  ]
+}

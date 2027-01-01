@@ -1,0 +1,42 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/project/10000",
+          "id": "10000",
+          "key": "WEB",
+          "name": "Website",
+          "projectTypeKey": "software",
+          "simplified": false,
+          "style": "classic"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/version/10100"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/version/10100",
+          "id": "10100",
+          "name": "1.0",
+          "description": "First release",
+          "archived": false,
+          "released": true,
+          "releaseDate": "2026-12-15",
+          "userReleaseDate": "15/Dec/26",
+          "projectId": 10000
+        }
+      }
+    }
+  ]
+}

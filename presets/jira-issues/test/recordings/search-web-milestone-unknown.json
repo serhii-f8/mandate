@@ -1,0 +1,55 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10099",
+            "id": "10099",
+            "name": "0.9",
+            "archived": true,
+            "released": true,
+            "releaseDate": "2026-10-01",
+            "userReleaseDate": "01/Oct/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10100",
+            "id": "10100",
+            "name": "1.0",
+            "description": "First release",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-12-15",
+            "userReleaseDate": "15/Dec/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10101",
+            "id": "10101",
+            "name": "1.1",
+            "archived": false,
+            "released": false,
+            "releaseDate": "2027-02-01",
+            "overdue": false,
+            "userReleaseDate": "01/Feb/27",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10102",
+            "id": "10102",
+            "name": "2.0",
+            "archived": false,
+            "released": false,
+            "projectId": 10000
+          }
+        ]
+      }
+    }
+  ]
+}

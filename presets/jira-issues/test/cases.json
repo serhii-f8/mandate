@@ -1,0 +1,734 @@
+[
+  {
+    "name": "walk-web-page-1",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "2"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-6",
+        "WEB-5"
+      ],
+      "next_cursor": "page-token-2",
+      "labels": {
+        "WEB-6": [
+          "bug",
+          "triage"
+        ]
+      }
+    }
+  },
+  {
+    "name": "walk-web-page-2",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2,
+      "cursor": "page-token-2"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "2",
+          "nextPageToken": "page-token-2"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-4",
+        "WEB-3"
+      ],
+      "next_cursor": "page-token-3"
+    }
+  },
+  {
+    "name": "walk-web-page-3-last",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "page_size": 2,
+      "cursor": "page-token-3"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "2",
+          "nextPageToken": "page-token-3"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-2",
+        "WEB-1"
+      ]
+    }
+  },
+  {
+    "name": "search-web-all-fields",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "labels",
+        "milestone",
+        "assignees",
+        "updated_at",
+        "scope"
+      ],
+      "milestone": "1.1",
+      "open": true,
+      "page_size": 100
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND statusCategory != Done AND fixVersion = 10101 ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "100"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-6",
+        "WEB-3"
+      ],
+      "open": true,
+      "milestone": "1.1",
+      "titles": [
+        "Website issue 6",
+        "Website issue 3"
+      ]
+    }
+  },
+  {
+    "name": "search-web-not-open",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "open": false
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND statusCategory = Done ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-5",
+        "WEB-1"
+      ],
+      "open": false
+    }
+  },
+  {
+    "name": "search-web-bug-and-triage",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "labels": [
+        "bug",
+        "triage"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND labels = \"bug\" AND labels = \"triage\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-6",
+        "WEB-1"
+      ]
+    }
+  },
+  {
+    "name": "search-web-label-unknown",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "labels": [
+        "no-such-label"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND labels = \"no-such-label\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "search-web-state",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "state": "In Progress"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/statuses"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND status in (10001) ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-3"
+      ],
+      "open": true
+    }
+  },
+  {
+    "name": "search-web-state-unknown",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "state": "No such status"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/statuses"
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "search-web-milestone-unknown",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ],
+      "milestone": "no-such-version"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": []
+    }
+  },
+  {
+    "name": "search-web-title",
+    "operation": "issues.search",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title"
+      ],
+      "q": "issue 4"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND summary ~ \"\\\"issue 4\\\"\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-4"
+      ],
+      "titles": [
+        "Website issue 4"
+      ]
+    }
+  },
+  {
+    "name": "get-many-web",
+    "operation": "issues.get_many",
+    "args": {
+      "scope": "WEB",
+      "ids": [
+        "WEB-4",
+        "WEB-1",
+        "WEB-99"
+      ],
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "labels",
+        "milestone",
+        "assignees",
+        "updated_at",
+        "scope",
+        "body"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/bulkfetch",
+        "body": {
+          "issueIdsOrKeys": [
+            "WEB-4",
+            "WEB-1",
+            "WEB-99"
+          ],
+          "fields": [
+            "summary",
+            "status",
+            "labels",
+            "fixVersions",
+            "assignee",
+            "updated",
+            "project",
+            "description"
+          ]
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-4",
+        "WEB-1"
+      ]
+    }
+  },
+  {
+    "name": "get-many-web-from-search",
+    "operation": "issues.get_many",
+    "args": {
+      "scope": "WEB",
+      "ids": [
+        "WEB-6",
+        "WEB-5"
+      ],
+      "fields": [
+        "id",
+        "state",
+        "open",
+        "labels",
+        "milestone"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/bulkfetch",
+        "body": {
+          "issueIdsOrKeys": [
+            "WEB-6",
+            "WEB-5"
+          ],
+          "fields": [
+            "summary",
+            "status",
+            "labels",
+            "fixVersions",
+            "assignee",
+            "updated",
+            "project"
+          ]
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-6",
+        "WEB-5"
+      ],
+      "milestone": "1.1"
+    }
+  },
+  {
+    "name": "get-many-web-next-states",
+    "operation": "issues.get_many",
+    "args": {
+      "scope": "WEB",
+      "ids": [
+        "WEB-4",
+        "WEB-1"
+      ],
+      "fields": [
+        "id",
+        "state",
+        "next_states"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/bulkfetch",
+        "body": {
+          "issueIdsOrKeys": [
+            "WEB-4",
+            "WEB-1"
+          ],
+          "fields": [
+            "summary",
+            "status",
+            "labels",
+            "fixVersions",
+            "assignee",
+            "updated",
+            "project"
+          ],
+          "expand": [
+            "transitions"
+          ]
+        }
+      }
+    ],
+    "expect": {
+      "ids": [
+        "WEB-4",
+        "WEB-1"
+      ],
+      "next_states": {
+        "WEB-4": [
+          "Done",
+          "Done",
+          "In Progress"
+        ],
+        "WEB-1": [
+          "In Progress"
+        ]
+      }
+    }
+  },
+  {
+    "name": "milestones-web",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10099",
+        "10100",
+        "10101",
+        "10102"
+      ],
+      "titles": [
+        "0.9",
+        "1.0",
+        "1.1",
+        "2.0"
+      ]
+    }
+  },
+  {
+    "name": "milestones-web-open",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "open": true
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10101",
+        "10102"
+      ],
+      "open": true
+    }
+  },
+  {
+    "name": "milestones-web-not-open",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "open": false
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10099",
+        "10100"
+      ],
+      "open": false
+    }
+  },
+  {
+    "name": "milestones-web-page-1",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "page_size": 3
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10099",
+        "10100",
+        "10101"
+      ],
+      "next_cursor": "3"
+    }
+  },
+  {
+    "name": "milestones-web-page-2",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "page_size": 3,
+      "cursor": "3"
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10102"
+      ]
+    }
+  },
+  {
+    "name": "milestones-web-by-ids",
+    "operation": "issues.milestones",
+    "args": {
+      "scope": "WEB",
+      "fields": [
+        "id",
+        "title",
+        "state",
+        "open",
+        "due_on",
+        "scope"
+      ],
+      "ids": [
+        "10101",
+        "999",
+        "10100"
+      ]
+    },
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ],
+    "expect": {
+      "ids": [
+        "10101",
+        "10100"
+      ]
+    }
+  }
+]

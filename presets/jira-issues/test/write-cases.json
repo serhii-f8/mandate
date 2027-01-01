@@ -1,0 +1,285 @@
+[
+  {
+    "name": "update-title-milestone-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      },
+      {
+        "method": "PUT",
+        "path": "/rest/api/3/issue/WEB-4",
+        "body": {
+          "fields": {
+            "summary": "Website issue 4 (changed)",
+            "fixVersions": [
+              {
+                "id": "10101"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "update-state-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      },
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/WEB-4/transitions",
+        "body": {
+          "transition": {
+            "id": "11"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "update-state-4-no-transition",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      }
+    ]
+  },
+  {
+    "name": "update-state-4-two-transitions",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      }
+    ]
+  },
+  {
+    "name": "update-unknown-milestone",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      }
+    ]
+  },
+  {
+    "name": "rollback-state-4",
+    "before": {
+      "state": "In Progress"
+    },
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      },
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/WEB-4/transitions",
+        "body": {
+          "transition": {
+            "id": "41"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "rollback-state-4-no-way-back",
+    "before": {
+      "state": "Done"
+    },
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      }
+    ]
+  },
+  {
+    "name": "set-labels-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/rest/api/3/issue/WEB-4",
+        "body": {
+          "fields": {
+            "labels": [
+              "bug",
+              "docs"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "comment-4",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/rest/api/3/issue/WEB-4/comment",
+        "body": {
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Recorded comment"
+                  },
+                  {
+                    "type": "hardBreak"
+                  },
+                  {
+                    "type": "text",
+                    "text": "on two lines"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "close-milestone",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/version/10101"
+      },
+      {
+        "method": "PUT",
+        "path": "/rest/api/3/version/10101",
+        "body": {
+          "released": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "close-milestone-released-before",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/version/10100"
+      }
+    ]
+  },
+  {
+    "name": "rollback-milestone",
+    "before": {
+      "released": "10101"
+    },
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/version/10101"
+      },
+      {
+        "method": "PUT",
+        "path": "/rest/api/3/version/10101",
+        "body": {
+          "released": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "close-milestone-unknown",
+    "steps": [
+      {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      {
+        "method": "GET",
+        "path": "/rest/api/3/version/999"
+      }
+    ]
+  }
+]

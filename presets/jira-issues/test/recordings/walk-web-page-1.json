@@ -1,0 +1,125 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "2"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "nextPageToken": "page-token-2",
+          "isLast": false,
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10206",
+              "self": "https://jira.example.test/rest/api/3/issue/10206",
+              "key": "WEB-6",
+              "fields": {
+                "summary": "Website issue 6",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10000",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                },
+                "labels": [
+                  "triage",
+                  "bug"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10101",
+                    "id": "10101",
+                    "name": "1.1",
+                    "archived": false,
+                    "released": false,
+                    "releaseDate": "2027-02-01"
+                  }
+                ],
+                "assignee": {
+                  "self": "https://jira.example.test/rest/api/3/user?accountId=account-2",
+                  "accountId": "account-2",
+                  "displayName": "User 2",
+                  "active": true,
+                  "accountType": "atlassian"
+                },
+                "updated": "2026-12-06T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10205",
+              "self": "https://jira.example.test/rest/api/3/issue/10205",
+              "key": "WEB-5",
+              "fields": {
+                "summary": "Website issue 5",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "labels": [
+                  "bug"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10101",
+                    "id": "10101",
+                    "name": "1.1",
+                    "archived": false,
+                    "released": false,
+                    "releaseDate": "2027-02-01"
+                  }
+                ],
+                "assignee": null,
+                "updated": "2026-12-05T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

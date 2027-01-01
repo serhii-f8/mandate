@@ -1,0 +1,61 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND summary ~ \"\\\"issue 4\\\"\" ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "50"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10204",
+              "self": "https://jira.example.test/rest/api/3/issue/10204",
+              "key": "WEB-4",
+              "fields": {
+                "summary": "Website issue 4",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10000",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                },
+                "labels": [
+                  "docs"
+                ],
+                "fixVersions": [],
+                "assignee": null,
+                "updated": "2026-12-04T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

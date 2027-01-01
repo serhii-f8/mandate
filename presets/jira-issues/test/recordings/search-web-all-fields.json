@@ -1,0 +1,175 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10099",
+            "id": "10099",
+            "name": "0.9",
+            "archived": true,
+            "released": true,
+            "releaseDate": "2026-10-01",
+            "userReleaseDate": "01/Oct/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10100",
+            "id": "10100",
+            "name": "1.0",
+            "description": "First release",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-12-15",
+            "userReleaseDate": "15/Dec/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10101",
+            "id": "10101",
+            "name": "1.1",
+            "archived": false,
+            "released": false,
+            "releaseDate": "2027-02-01",
+            "overdue": false,
+            "userReleaseDate": "01/Feb/27",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10102",
+            "id": "10102",
+            "name": "2.0",
+            "archived": false,
+            "released": false,
+            "projectId": 10000
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/search/jql",
+        "query": {
+          "jql": "project = \"WEB\" AND statusCategory != Done AND fixVersion = 10101 ORDER BY created DESC",
+          "fields": "summary,status,labels,fixVersions,assignee,updated,project",
+          "maxResults": "100"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "isLast": true,
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10206",
+              "self": "https://jira.example.test/rest/api/3/issue/10206",
+              "key": "WEB-6",
+              "fields": {
+                "summary": "Website issue 6",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10000",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                },
+                "labels": [
+                  "triage",
+                  "bug"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10101",
+                    "id": "10101",
+                    "name": "1.1",
+                    "archived": false,
+                    "released": false,
+                    "releaseDate": "2027-02-01"
+                  }
+                ],
+                "assignee": {
+                  "self": "https://jira.example.test/rest/api/3/user?accountId=account-2",
+                  "accountId": "account-2",
+                  "displayName": "User 2",
+                  "active": true,
+                  "accountType": "atlassian"
+                },
+                "updated": "2026-12-06T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10203",
+              "self": "https://jira.example.test/rest/api/3/issue/10203",
+              "key": "WEB-3",
+              "fields": {
+                "summary": "Website issue 3",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10001",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "In Progress",
+                  "id": "10001",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                },
+                "labels": [
+                  "bug"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10101",
+                    "id": "10101",
+                    "name": "1.1",
+                    "archived": false,
+                    "released": false,
+                    "releaseDate": "2027-02-01"
+                  }
+                ],
+                "assignee": null,
+                "updated": "2026-12-03T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

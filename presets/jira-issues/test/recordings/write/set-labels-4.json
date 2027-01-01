@@ -1,0 +1,65 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+          "id": "10204",
+          "self": "https://jira.example.test/rest/api/3/issue/10204",
+          "key": "WEB-4",
+          "fields": {
+            "project": {
+              "self": "https://jira.example.test/rest/api/3/project/10000",
+              "id": "10000",
+              "key": "WEB",
+              "name": "Website",
+              "projectTypeKey": "software",
+              "simplified": false,
+              "style": "classic"
+            },
+            "status": {
+              "self": "https://jira.example.test/rest/api/3/status/10000",
+              "description": "",
+              "iconUrl": "https://jira.example.test/images/icons/status.png",
+              "name": "To Do",
+              "id": "10000",
+              "statusCategory": {
+                "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                "id": 2,
+                "key": "new",
+                "colorName": "blue-gray",
+                "name": "To Do"
+              }
+            },
+            "fixVersions": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/rest/api/3/issue/WEB-4",
+        "body": {
+          "fields": {
+            "labels": [
+              "bug",
+              "docs"
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 204
+      }
+    }
+  ]
+}

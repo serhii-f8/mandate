@@ -1,0 +1,40 @@
+{
+  "name": "@mandate/jira-issues",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Curated operations and manifests for Jira Cloud issues and project versions, written to the tracker profile (code operations).",
+  "license": "Apache-2.0",
+  "mandate": {
+    "preset": "preset.yaml",
+    "sdk": "^1.6.0",
+    "code": "dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "@mandate/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "preset.yaml",
+    "spec",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "tsc -p tsconfig.build.json && vitest run --project unit --passWithNoTests",
+    "spec": "node scripts/reduce-spec.mjs",
+    "record": "node scripts/record.mjs"
+  },
+  "devDependencies": {
+    "@mandate/adapters": "workspace:*",
+    "@mandate/config": "workspace:*",
+    "@mandate/connector-sdk": "workspace:*",
+    "@mandate/testing": "workspace:*"
+  }
+}

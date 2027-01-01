@@ -1,0 +1,124 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+          "id": "10204",
+          "self": "https://jira.example.test/rest/api/3/issue/10204",
+          "key": "WEB-4",
+          "fields": {
+            "project": {
+              "self": "https://jira.example.test/rest/api/3/project/10000",
+              "id": "10000",
+              "key": "WEB",
+              "name": "Website",
+              "projectTypeKey": "software",
+              "simplified": false,
+              "style": "classic"
+            },
+            "status": {
+              "self": "https://jira.example.test/rest/api/3/status/10000",
+              "description": "",
+              "iconUrl": "https://jira.example.test/images/icons/status.png",
+              "name": "To Do",
+              "id": "10000",
+              "statusCategory": {
+                "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                "id": 2,
+                "key": "new",
+                "colorName": "blue-gray",
+                "name": "To Do"
+              }
+            },
+            "fixVersions": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/rest/api/3/issue/WEB-4/comment",
+        "body": {
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Recorded comment"
+                  },
+                  {
+                    "type": "hardBreak"
+                  },
+                  {
+                    "type": "text",
+                    "text": "on two lines"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/issue/10204/comment/10400",
+          "id": "10400",
+          "author": {
+            "self": "https://jira.example.test/rest/api/3/user?accountId=account-1",
+            "accountId": "account-1",
+            "displayName": "User 1",
+            "active": true,
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Recorded comment"
+                  },
+                  {
+                    "type": "hardBreak"
+                  },
+                  {
+                    "type": "text",
+                    "text": "on two lines"
+                  }
+                ]
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://jira.example.test/rest/api/3/user?accountId=account-1",
+            "accountId": "account-1",
+            "displayName": "User 1",
+            "active": true,
+            "accountType": "atlassian"
+          },
+          "created": "2026-12-20T10:00:00.000+0100",
+          "updated": "2026-12-20T10:00:00.000+0100",
+          "jsdPublic": true
+        }
+      }
+    }
+  ]
+}

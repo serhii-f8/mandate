@@ -1,0 +1,143 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/statuses"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://jira.example.test/rest/api/3/issuetype/10300",
+            "id": "10300",
+            "name": "Task",
+            "subtask": false,
+            "statuses": [
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10000",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10001",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "In Progress",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10002",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "In Review",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10003",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "Done",
+                "id": "10003",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                }
+              }
+            ]
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/issuetype/10301",
+            "id": "10301",
+            "name": "Sub-task",
+            "subtask": true,
+            "statuses": [
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10000",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10001",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "In Progress",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10002",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "In Review",
+                "id": "10002",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              {
+                "self": "https://jira.example.test/rest/api/3/status/10003",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "Done",
+                "id": "10003",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

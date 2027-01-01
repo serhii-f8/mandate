@@ -1,0 +1,222 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/rest/api/3/issue/bulkfetch",
+        "body": {
+          "issueIdsOrKeys": [
+            "WEB-4",
+            "WEB-1"
+          ],
+          "fields": [
+            "summary",
+            "status",
+            "labels",
+            "fixVersions",
+            "assignee",
+            "updated",
+            "project"
+          ],
+          "expand": [
+            "transitions"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "issues": [
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10201",
+              "self": "https://jira.example.test/rest/api/3/issue/10201",
+              "key": "WEB-1",
+              "transitions": [
+                {
+                  "id": "71",
+                  "name": "Reopen",
+                  "to": {
+                    "self": "https://jira.example.test/rest/api/3/status/10001",
+                    "description": "",
+                    "iconUrl": "https://jira.example.test/images/icons/status.png",
+                    "name": "In Progress",
+                    "id": "10001",
+                    "statusCategory": {
+                      "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                      "id": 4,
+                      "key": "indeterminate",
+                      "colorName": "yellow",
+                      "name": "In Progress"
+                    }
+                  },
+                  "hasScreen": false,
+                  "isGlobal": false,
+                  "isInitial": false,
+                  "isAvailable": true,
+                  "isConditional": false,
+                  "looped": false
+                }
+              ],
+              "fields": {
+                "summary": "Website issue 1",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "labels": [
+                  "bug",
+                  "triage"
+                ],
+                "fixVersions": [
+                  {
+                    "self": "https://jira.example.test/rest/api/3/version/10100",
+                    "id": "10100",
+                    "name": "1.0",
+                    "archived": false,
+                    "released": true,
+                    "releaseDate": "2026-12-15"
+                  }
+                ],
+                "assignee": null,
+                "updated": "2026-12-01T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            },
+            {
+              "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+              "id": "10204",
+              "self": "https://jira.example.test/rest/api/3/issue/10204",
+              "key": "WEB-4",
+              "transitions": [
+                {
+                  "id": "11",
+                  "name": "Start",
+                  "to": {
+                    "self": "https://jira.example.test/rest/api/3/status/10001",
+                    "description": "",
+                    "iconUrl": "https://jira.example.test/images/icons/status.png",
+                    "name": "In Progress",
+                    "id": "10001",
+                    "statusCategory": {
+                      "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                      "id": 4,
+                      "key": "indeterminate",
+                      "colorName": "yellow",
+                      "name": "In Progress"
+                    }
+                  },
+                  "hasScreen": false,
+                  "isGlobal": false,
+                  "isInitial": false,
+                  "isAvailable": true,
+                  "isConditional": false,
+                  "looped": false
+                },
+                {
+                  "id": "21",
+                  "name": "Resolve",
+                  "to": {
+                    "self": "https://jira.example.test/rest/api/3/status/10003",
+                    "description": "",
+                    "iconUrl": "https://jira.example.test/images/icons/status.png",
+                    "name": "Done",
+                    "id": "10003",
+                    "statusCategory": {
+                      "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                      "id": 3,
+                      "key": "done",
+                      "colorName": "green",
+                      "name": "Done"
+                    }
+                  },
+                  "hasScreen": false,
+                  "isGlobal": false,
+                  "isInitial": false,
+                  "isAvailable": true,
+                  "isConditional": false,
+                  "looped": false
+                },
+                {
+                  "id": "31",
+                  "name": "Close",
+                  "to": {
+                    "self": "https://jira.example.test/rest/api/3/status/10003",
+                    "description": "",
+                    "iconUrl": "https://jira.example.test/images/icons/status.png",
+                    "name": "Done",
+                    "id": "10003",
+                    "statusCategory": {
+                      "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                      "id": 3,
+                      "key": "done",
+                      "colorName": "green",
+                      "name": "Done"
+                    }
+                  },
+                  "hasScreen": false,
+                  "isGlobal": false,
+                  "isInitial": false,
+                  "isAvailable": true,
+                  "isConditional": false,
+                  "looped": false
+                }
+              ],
+              "fields": {
+                "summary": "Website issue 4",
+                "status": {
+                  "self": "https://jira.example.test/rest/api/3/status/10000",
+                  "description": "",
+                  "iconUrl": "https://jira.example.test/images/icons/status.png",
+                  "name": "To Do",
+                  "id": "10000",
+                  "statusCategory": {
+                    "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                    "id": 2,
+                    "key": "new",
+                    "colorName": "blue-gray",
+                    "name": "To Do"
+                  }
+                },
+                "labels": [
+                  "docs"
+                ],
+                "fixVersions": [],
+                "assignee": null,
+                "updated": "2026-12-04T10:00:00.000+0100",
+                "project": {
+                  "self": "https://jira.example.test/rest/api/3/project/10000",
+                  "id": "10000",
+                  "key": "WEB",
+                  "name": "Website",
+                  "projectTypeKey": "software",
+                  "simplified": false,
+                  "style": "classic"
+                }
+              }
+            }
+          ],
+          "issueErrors": []
+        }
+      }
+    }
+  ]
+}

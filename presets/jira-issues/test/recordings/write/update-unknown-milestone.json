@@ -1,0 +1,99 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+          "id": "10204",
+          "self": "https://jira.example.test/rest/api/3/issue/10204",
+          "key": "WEB-4",
+          "fields": {
+            "project": {
+              "self": "https://jira.example.test/rest/api/3/project/10000",
+              "id": "10000",
+              "key": "WEB",
+              "name": "Website",
+              "projectTypeKey": "software",
+              "simplified": false,
+              "style": "classic"
+            },
+            "status": {
+              "self": "https://jira.example.test/rest/api/3/status/10000",
+              "description": "",
+              "iconUrl": "https://jira.example.test/images/icons/status.png",
+              "name": "To Do",
+              "id": "10000",
+              "statusCategory": {
+                "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                "id": 2,
+                "key": "new",
+                "colorName": "blue-gray",
+                "name": "To Do"
+              }
+            },
+            "fixVersions": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB/versions"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10099",
+            "id": "10099",
+            "name": "0.9",
+            "archived": true,
+            "released": true,
+            "releaseDate": "2026-10-01",
+            "userReleaseDate": "01/Oct/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10100",
+            "id": "10100",
+            "name": "1.0",
+            "description": "First release",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-12-15",
+            "userReleaseDate": "15/Dec/26",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10101",
+            "id": "10101",
+            "name": "1.1",
+            "archived": false,
+            "released": false,
+            "releaseDate": "2027-02-01",
+            "overdue": false,
+            "userReleaseDate": "01/Feb/27",
+            "projectId": 10000
+          },
+          {
+            "self": "https://jira.example.test/rest/api/3/version/10102",
+            "id": "10102",
+            "name": "2.0",
+            "archived": false,
+            "released": false,
+            "projectId": 10000
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4",
+        "query": {
+          "fields": "project,status,fixVersions"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+          "id": "10204",
+          "self": "https://jira.example.test/rest/api/3/issue/10204",
+          "key": "WEB-4",
+          "fields": {
+            "project": {
+              "self": "https://jira.example.test/rest/api/3/project/10000",
+              "id": "10000",
+              "key": "WEB",
+              "name": "Website",
+              "projectTypeKey": "software",
+              "simplified": false,
+              "style": "classic"
+            },
+            "status": {
+              "self": "https://jira.example.test/rest/api/3/status/10000",
+              "description": "",
+              "iconUrl": "https://jira.example.test/images/icons/status.png",
+              "name": "To Do",
+              "id": "10000",
+              "statusCategory": {
+                "self": "https://jira.example.test/rest/api/3/statuscategory/2",
+                "id": 2,
+                "key": "new",
+                "colorName": "blue-gray",
+                "name": "To Do"
+              }
+            },
+            "fixVersions": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/WEB-4/transitions"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "expand": "transitions",
+          "transitions": [
+            {
+              "id": "11",
+              "name": "Start",
+              "to": {
+                "self": "https://jira.example.test/rest/api/3/status/10001",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "In Progress",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              "hasScreen": false,
+              "isGlobal": false,
+              "isInitial": false,
+              "isAvailable": true,
+              "isConditional": false,
+              "looped": false
+            },
+            {
+              "id": "21",
+              "name": "Resolve",
+              "to": {
+                "self": "https://jira.example.test/rest/api/3/status/10003",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "Done",
+                "id": "10003",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                }
+              },
+              "hasScreen": false,
+              "isGlobal": false,
+              "isInitial": false,
+              "isAvailable": true,
+              "isConditional": false,
+              "looped": false
+            },
+            {
+              "id": "31",
+              "name": "Close",
+              "to": {
+                "self": "https://jira.example.test/rest/api/3/status/10003",
+                "description": "",
+                "iconUrl": "https://jira.example.test/images/icons/status.png",
+                "name": "Done",
+                "id": "10003",
+                "statusCategory": {
+                  "self": "https://jira.example.test/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                }
+              },
+              "hasScreen": false,
+              "isGlobal": false,
+              "isInitial": false,
+              "isAvailable": true,
+              "isConditional": false,
+              "looped": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/rest/api/3/issue/WEB-4/transitions",
+        "body": {
+          "transition": {
+            "id": "11"
+          }
+        }
+      },
+      "response": {
+        "status": 204
+      }
+    }
+  ]
+}

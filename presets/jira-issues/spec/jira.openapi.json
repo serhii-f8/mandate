@@ -1,0 +1,994 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "The Jira Cloud platform REST API",
+    "version": "1001.0.0-SNAPSHOT-3cc65813f68b3babcf3710fb6b80844f6193af74",
+    "description": "Reduced and changed from the published document by scripts/reduce-spec.mjs.",
+    "license": {
+      "name": "Apache 2.0"
+    }
+  },
+  "paths": {
+    "/rest/api/3/search/jql": {
+      "get": {
+        "operationId": "searchAndReconsileIssuesUsingJql",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "jql",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "nextPageToken",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxResults",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "items": {
+                "default": "id",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAndReconcileResults"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "400": {
+            "description": "Returned if the search request is invalid"
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          }
+        },
+        "summary": "Search for issues using JQL enhanced search (GET)"
+      }
+    },
+    "/rest/api/3/issue/bulkfetch": {
+      "post": {
+        "operationId": "bulkFetchIssues",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkFetchIssueRequestBean"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkIssueResults"
+                }
+              }
+            },
+            "description": "Returned if the request is successful. A response may contain both successful issues and issue errors."
+          },
+          "400": {
+            "description": "Returned if no issue IDs/keys were present, more than the maximum number of issue IDs/keys were requested (100, or up to 1000 for eligible requests), or more than 5 issue property keys were requested."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          }
+        },
+        "summary": "Bulk fetch issues"
+      }
+    },
+    "/rest/api/3/issue/{issueIdOrKey}": {
+      "get": {
+        "operationId": "getIssue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "items": {
+                "default": "*all",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueBean"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the issue is not found or the user does not have permission to view it."
+          }
+        },
+        "summary": "Get issue"
+      },
+      "put": {
+        "operationId": "editIssue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueUpdateDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Returned if the request is successful and the `returnIssue` parameter is `true`"
+          },
+          "204": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "400": {
+            "description": "Returned if: the request body is missing. the user does not have the necessary permission to edit one or more fields. the request includes one or more fields that don't exist or aren't associated with the project and issue type. the request includes an invalid transition."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "403": {
+            "description": "Returned if the user uses `overrideScreenSecurity` or `overrideEditableFlag` but doesn't have the necessary permission."
+          },
+          "404": {
+            "description": "Returned if the issue is not found or the user does not have permission to view it."
+          },
+          "409": {
+            "description": "Returned if the issue could not be updated due to a conflicting update."
+          },
+          "422": {
+            "description": "Returned if a configuration problem prevents the issue being updated."
+          }
+        },
+        "summary": "Edit issue"
+      }
+    },
+    "/rest/api/3/issue/{issueIdOrKey}/transitions": {
+      "get": {
+        "operationId": "getTransitions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transitions"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the issue is not found or the user does not have permission to view it."
+          }
+        },
+        "summary": "Get transitions"
+      },
+      "post": {
+        "operationId": "doTransition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueUpdateDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "400": {
+            "description": "Returned if: no transition is specified. the user does not have permission to transition the issue. a field that isn't included on the transition screen is defined in `fields` or `update`. a field is specified in both `fields` and `update`. the request is invalid for any other reason."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the issue is not found or the user does not have permission to view it."
+          },
+          "409": {
+            "description": "Returned if the issue could not be updated due to a conflicting update."
+          },
+          "413": {
+            "description": "Returned if a per-issue limit has been breached for one of the following fields: comments worklogs attachments issue links remote issue links"
+          },
+          "422": {
+            "description": "Returned if a configuration problem prevents the creation of the issue."
+          }
+        },
+        "summary": "Transition issue"
+      }
+    },
+    "/rest/api/3/issue/{issueIdOrKey}/comment": {
+      "post": {
+        "operationId": "addComment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "400": {
+            "description": "Returned if the request is invalid."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect."
+          },
+          "404": {
+            "description": "Returned if the issue is not found or the user does not have permission to view it."
+          },
+          "413": {
+            "description": "Returned if the per-issue limit has been breached for one of the following fields: comments attachments"
+          }
+        },
+        "summary": "Add comment"
+      }
+    },
+    "/rest/api/3/project/{projectIdOrKey}": {
+      "get": {
+        "operationId": "getProject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "Returned if successful."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the project is not found or the user does not have permission to view it."
+          }
+        },
+        "summary": "Get project"
+      }
+    },
+    "/rest/api/3/project/{projectIdOrKey}/statuses": {
+      "get": {
+        "operationId": "getAllStatuses",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IssueTypeWithStatus"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the project is not found or the user does not have permission to view it."
+          }
+        },
+        "summary": "Get all statuses for project"
+      }
+    },
+    "/rest/api/3/project/{projectIdOrKey}/versions": {
+      "get": {
+        "operationId": "getProjectVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectIdOrKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Version"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "404": {
+            "description": "Returned if the project is not found or the user does not have permission to view it."
+          }
+        },
+        "summary": "Get project versions"
+      }
+    },
+    "/rest/api/3/version/{id}": {
+      "get": {
+        "operationId": "getVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect or missing."
+          },
+          "404": {
+            "description": "Returned if the version is not found or the user does not have the necessary permission."
+          }
+        },
+        "summary": "Get version"
+      },
+      "put": {
+        "operationId": "updateVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Version"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "Returned if the request is successful."
+          },
+          "400": {
+            "description": "Returned if: the request is invalid. the user does not have the required permissions."
+          },
+          "401": {
+            "description": "Returned if the authentication credentials are incorrect."
+          },
+          "404": {
+            "description": "Returned if the version is not found."
+          }
+        },
+        "summary": "Update version"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BulkFetchIssueRequestBean": {
+        "additionalProperties": false,
+        "properties": {
+          "expand": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issueIdsOrKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "issueIdsOrKeys"
+        ],
+        "type": "object"
+      },
+      "BulkIssueResults": {
+        "additionalProperties": false,
+        "properties": {
+          "issueErrors": {
+            "items": {
+              "$ref": "#/components/schemas/IssueError"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/IssueBean"
+            },
+            "readOnly": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Comment": {
+        "additionalProperties": true,
+        "properties": {
+          "author": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserDetails"
+              }
+            ],
+            "readOnly": true
+          },
+          "body": {},
+          "created": {
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "jsdPublic": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "self": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "updateAuthor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserDetails"
+              }
+            ],
+            "readOnly": true
+          },
+          "updated": {
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "IssueBean": {
+        "additionalProperties": false,
+        "properties": {
+          "expand": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "key": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/IssueTransition"
+            },
+            "readOnly": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "IssueError": {
+        "additionalProperties": false,
+        "properties": {
+          "errorMessage": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "IssueTransition": {
+        "additionalProperties": true,
+        "properties": {
+          "hasScreen": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isAvailable": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "isConditional": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "isGlobal": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "isInitial": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "looped": {
+            "type": "boolean"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "to": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StatusDetails"
+              }
+            ],
+            "readOnly": true
+          }
+        },
+        "type": "object"
+      },
+      "IssueTypeWithStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/StatusDetails"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "subtask": {
+            "readOnly": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "self",
+          "statuses",
+          "subtask"
+        ],
+        "type": "object"
+      },
+      "IssueUpdateDetails": {
+        "additionalProperties": true,
+        "properties": {
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "transition": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueTransition"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Project": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "projectTypeKey": {
+            "enum": [
+              "software",
+              "service_desk",
+              "business",
+              "product_discovery"
+            ],
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "simplified": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "style": {
+            "enum": [
+              "classic",
+              "next-gen"
+            ],
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SearchAndReconcileResults": {
+        "additionalProperties": false,
+        "properties": {
+          "isLast": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/IssueBean"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "nextPageToken": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StatusCategory": {
+        "additionalProperties": true,
+        "properties": {
+          "colorName": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "readOnly": true,
+            "type": "integer"
+          },
+          "key": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StatusDetails": {
+        "additionalProperties": true,
+        "properties": {
+          "description": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "iconUrl": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "statusCategory": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StatusCategory"
+              }
+            ],
+            "readOnly": true
+          }
+        },
+        "type": "object"
+      },
+      "Transitions": {
+        "additionalProperties": false,
+        "properties": {
+          "expand": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/IssueTransition"
+            },
+            "readOnly": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UserDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "accountType": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "active": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "displayName": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "self": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Version": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "overdue": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "projectId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "releaseDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "self": {
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "userReleaseDate": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "userStartDate": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

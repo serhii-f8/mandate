@@ -1,0 +1,65 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/project/WEB"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/project/10000",
+          "id": "10000",
+          "key": "WEB",
+          "name": "Website",
+          "projectTypeKey": "software",
+          "simplified": false,
+          "style": "classic"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/version/10101"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/version/10101",
+          "id": "10101",
+          "name": "1.1",
+          "archived": false,
+          "released": false,
+          "releaseDate": "2027-02-01",
+          "overdue": false,
+          "userReleaseDate": "01/Feb/27",
+          "projectId": 10000
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/rest/api/3/version/10101",
+        "body": {
+          "released": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "self": "https://jira.example.test/rest/api/3/version/10101",
+          "id": "10101",
+          "name": "1.1",
+          "archived": false,
+          "released": true,
+          "releaseDate": "2027-02-01",
+          "overdue": false,
+          "userReleaseDate": "01/Feb/27",
+          "projectId": 10000
+        }
+      }
+    }
+  ]
+}
