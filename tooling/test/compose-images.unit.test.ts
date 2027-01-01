@@ -58,6 +58,19 @@ function starts(script: string): Starts {
   return found;
 }
 
+/**
+ * Whether phase-10.sh builds api and worker from its clone, under the names the Compose file gives them, before
+ * it runs the guide's blocks: a plain `up` then starts that build and pulls nothing.
+ */
+function buildsBeforeTheGuide(script: string): boolean {
+  const code = script.replace(/^[ \t]*#.*$/gm, '');
+  const build = /^if ! dc build >"\$WORK\/build\.log" 2>&1; then\n(?:[ \t]+.*\n)*?[ \t]+.*; exit 1\nfi$/m.exec(code);
+  const unset = code.search(/^unset MANDATE_IMAGE_API MANDATE_IMAGE_WORKER$/m);
+  const guide = code.search(/^[ \t]*run_sections install\b/m);
+  const inClone = /^dc\(\) \{ \(cd "\$CLONE" && docker compose "\$@"\); \}$/m.test(code);
+  return build !== null && inClone && unset >= 0 && unset < build.index && build.index < guide;
+}
+
 describe('NFR-20 Compose names the released images', () => {
   it('NFR-20 the default image tag of api and worker equals the product version', () => {
     expect(productVersion).toBe(version);
@@ -65,7 +78,7 @@ describe('NFR-20 Compose names the released images', () => {
   });
 
   it('NFR-20 the owner in the default image name is the owner of the repository the README clones', () => {
-    const owner = /git clone https:\/\/github\.com\/([^/\s]+)\/mandate\.git/.exec(read('README.md'))?.[1];
+    const owner = /git clone (?:--branch \S+ )?https:\/\/github\.com\/([^/\s]+)\/mandate\.git/.exec(read('README.md'))?.[1];
     expect(owner).toBeDefined();
     for (const service of SERVICES) {
       expect(defaultImage(service).repository, service).toBe(`ghcr.io/${owner}/mandate-${service}`);
@@ -117,10 +130,26 @@ describe('NFR-20 Compose names the released images', () => {
     expect(starts(`${frame}# first; compose build\n${up}`)).toEqual(refused);
   });
 
-  it('NFR-20 the guide block the clean-room acceptance runs starts the stack with --build', () => {
+  it('NFR-20 the guide block starts the stack plainly, and the clean-room acceptance builds the checkout before it runs it', () => {
     // phase-10.sh starts the stack with the commands of installation.md, not with its own.
     const blocks = [...read('docs/guide/installation.md').matchAll(/<!-- doc-test: install -->\n```bash\n([\s\S]*?)```/g)];
     const ups = blocks.flatMap((block) => (block[1] ?? '').split('\n')).filter((line) => line.includes('compose up'));
-    expect(ups).toEqual(['docker compose up -d --build --wait']);
+    expect(ups).toEqual(['docker compose up -d --wait']);
+
+    expect(buildsBeforeTheGuide(read('scripts/acceptance/phase-10.sh'))).toBe(true);
+  });
+
+  it('NFR-20 a build counts for the guide only when it is of the whole clone, comes first and ends the run when it fails', () => {
+    const script = read('scripts/acceptance/phase-10.sh');
+    const build = 'if ! dc build >"$WORK/build.log" 2>&1; then';
+    expect(script.split(build)).toHaveLength(2);
+    for (const other of ['if ! dc build api >"$WORK/build.log" 2>&1; then', '# if ! dc build; then', 'if false; then']) {
+      expect(buildsBeforeTheGuide(script.replace(build, () => other)), other).toBe(false);
+    }
+    // Too late, no exit, other image names, another directory.
+    expect(buildsBeforeTheGuide(script.replace(build, () => `run_sections install\n${build}`))).toBe(false);
+    expect(buildsBeforeTheGuide(script.replaceAll('; exit 1\n', '\n'))).toBe(false);
+    expect(buildsBeforeTheGuide(script.replace('unset MANDATE_IMAGE_API MANDATE_IMAGE_WORKER', ''))).toBe(false);
+    expect(buildsBeforeTheGuide(script.replace('dc() { (cd "$CLONE" && ', 'dc() { (cd "$REPO" && '))).toBe(false);
   });
 });

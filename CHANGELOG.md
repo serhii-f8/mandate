@@ -22,6 +22,7 @@ Two uses of a change-set whose process run has ended no longer work; see
 - `api` and `worker` say when they run on a secret shipped for development: a warning at start that names the variables, and `development_secrets: true` on `/readyz`, whose status does not change. A list of keys counts when any of its keys is one (NFR-22, NFR-10).
 - `MANDATE_DEMO=1` marks a demo installation: `demo: true` on `/readyz` of the `api`, a warning at start and a line on every trusted page. It allows nothing, and it is off unless set (NFR-21).
 - A demo with one command: `docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait` starts the stack beside a Gitea with seeded issues, with roles for a person who asks and another who approves. `docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml logs demo-seed` shows the token to enter on the credential page. It is a project of its own, `mandate-demo`, with its own data (NFR-21, ADR 0098).
+- Guide: a [quick start](docs/guide/quickstart.md) that ends with a change asked for from Claude Code, approved by another person and rolled back, on one machine. The README's Quickstart is its first step, and [Installation](docs/guide/installation.md) is the reference of a standard installation (NFR-9, NFR-21).
 
 ### Changed
 

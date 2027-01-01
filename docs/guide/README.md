@@ -1,5 +1,8 @@
 # Mandate guide
 
+To try it: the [quick start](quickstart.md) starts a demo with one command and ends with a change approved
+from Claude Code.
+
 Start here to understand the product:
 
 - [Architecture](architecture.md): the processes, the path of a read and a write, where safety is enforced.

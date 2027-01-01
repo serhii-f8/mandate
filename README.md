@@ -113,27 +113,30 @@ Each is described in [Use cases](docs/guide/use-cases.md).
 You need Docker with Compose v2, 4 CPU cores and 8 GB of RAM.
 
 ```bash
-git clone https://github.com/serhii-f8/mandate.git mandate
+git clone --branch v1.7.0 https://github.com/serhii-f8/mandate.git
 cd mandate
-cp .env.example .env   # optional: the defaults work when ports 8400, 8480, 17233, 15432, 8025 are free
-docker compose up -d --build --wait
+docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait
 ```
 
-Then open <http://localhost:8400/app/approvals> and sign in as `dave` with the password
-`dev-only-password`. The MCP endpoint is `http://localhost:8400/mcp`.
+This starts a demo: Mandate beside a small Gitea with sample issues. Open
 
-Every secret in `.env.example` is a development fake. Replace them all before real use: see
-[Production hardening](docs/guide/production.md).
+- <http://localhost:8400/app/>, the pages of Mandate. `alice` asks for changes, `dave` approves them and
+  `carol` enters the tracker's credential, each with the password `dev-only-password`;
+- <http://localhost:4391>, the tracker.
 
-Continue with the walkthrough: [connect the Magento sandbox](docs/guide/connecting-magento.md),
-[add a role](docs/guide/roles-and-approvals.md) and run
-[your first bulk update](docs/guide/first-bulk-update.md) end to end, including approval and rollback.
+Continue with the [quick start](docs/guide/quickstart.md): enter the credential, connect Claude Code on the
+same machine, ask for a change, approve it, and roll it back. It also says what to do when a port is taken.
+
+Every secret of the demo is a development fake. To install Mandate without the demo see
+[Installation](docs/guide/installation.md), and before real use
+[Production hardening](docs/guide/production.md). The guide's longer walkthrough is
+[your first bulk update](docs/guide/first-bulk-update.md) in a Magento shop.
 
 ## Documentation
 
 | Understand | Install and try | Run it |
 | --- | --- | --- |
-| [Architecture](docs/guide/architecture.md) | [Installation](docs/guide/installation.md) | [Configuration reference](docs/guide/configuration.md) |
+| [Architecture](docs/guide/architecture.md) | [Quick start](docs/guide/quickstart.md) and [installation](docs/guide/installation.md) | [Configuration reference](docs/guide/configuration.md) |
 | [Using the server](docs/guide/usage.md) | [Connecting Magento](docs/guide/connecting-magento.md) | [Production hardening](docs/guide/production.md) |
 | [Use cases](docs/guide/use-cases.md) | [Roles and approvals](docs/guide/roles-and-approvals.md) | [Operations](docs/guide/operations.md) |
 | [Presets](docs/guide/presets.md) | [Your first bulk update](docs/guide/first-bulk-update.md) | [Backup and restore](docs/guide/backup-and-restore.md) |

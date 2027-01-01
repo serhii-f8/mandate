@@ -22,6 +22,9 @@
 #                              back on the page with a fresh login, ends rolled_back, and every acme
 #                              product carries the bulk page's value again (EXE-8);
 #   docs-lint                  the doc lint unit tests pass in the clone.
+# api and worker are built from the clone before the first section, because the guide's `up` pulls the
+# released images when there are none. The two images stay, under the release names; `docker compose pull`
+# or `docker image rm` undoes that.
 # The runner runs twice: `install attach role bulk`, then the bulk evidence (before the backup
 # section overwrites the acme values), then `backup` with CHANGESET_ID (the only change-set of the
 # fresh stack, read from the database) in its environment, as the reader's shell still has it.
@@ -66,6 +69,8 @@ CLONE="$WORK/mandate"
 export COMPOSE_PROJECT_NAME="mandate-accept10-$$"
 # The guide sets COMPOSE_FILE in the clone's .env; a value in this shell would win over it.
 unset COMPOSE_FILE COMPOSE_PROFILES
+# The release names of the Compose file, whatever this shell has set: the guide runs what is built below.
+unset MANDATE_IMAGE_API MANDATE_IMAGE_WORKER
 
 free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
 MANDATE_API_PORT="$(free_port)" MANDATE_KEYCLOAK_PORT="$(free_port)" MANDATE_TEMPORAL_PORT="$(free_port)" MANDATE_POSTGRES_PORT="$(free_port)"
@@ -128,6 +133,15 @@ if ! (cd "$CLONE" && corepack pnpm install --frozen-lockfile >"$WORK/install.log
   echo "# pnpm install failed in the clone:"; tail -20 "$WORK/install.log" | sed 's/^/#   /'
   for e in "${SECTION_CHECKS[@]}"; do fail "${e#*:}" "pnpm install --frozen-lockfile failed in the clone"; done
   fail docs-lint "pnpm install --frozen-lockfile failed in the clone"
+  echo "# RESULT: FAIL"; exit 1
+fi
+
+# The guide starts the stack with a plain `up`, which would pull the released images. Built first under the
+# same names, the images of this commit are what it runs.
+if ! dc build >"$WORK/build.log" 2>&1; then
+  echo "# docker compose build failed in the clone:"; tail -40 "$WORK/build.log" | sed 's/^/#   /'
+  for e in "${SECTION_CHECKS[@]}"; do fail "${e#*:}" "docker compose build failed in the clone"; done
+  fail docs-lint "not run: docker compose build failed in the clone"
   echo "# RESULT: FAIL"; exit 1
 fi
 

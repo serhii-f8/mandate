@@ -1,6 +1,9 @@
 # Installation
 
-This page starts the full development stack on one machine: the `api` and `worker` processes,
+To try Mandate with sample data, follow the [quick start](quickstart.md) instead. This page is the
+reference of a standard installation: what it starts, its ports, variables and users.
+
+It starts the full development stack on one machine: the `api` and `worker` processes,
 PostgreSQL, Temporal and Keycloak, with a development configuration and a development realm.
 For a real installation read [production.md](production.md) as well.
 
@@ -14,25 +17,30 @@ For a real installation read [production.md](production.md) as well.
 
 ## Install
 
-Clone the repository and start the stack from its root. The first run builds the images.
+Clone the repository at a release and start the stack from its root. The first run downloads the images.
 
 ```bash
-git clone https://github.com/serhii-f8/mandate.git mandate
+git clone --branch v1.7.0 https://github.com/serhii-f8/mandate.git
 cd mandate
 ```
 
 <!-- doc-test: install -->
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
 This starts `api`, `worker`, PostgreSQL, Temporal, Keycloak and Mailpit (a development mail sink).
 Migrations run on start, and the development configuration in `deploy/config/` seeds the first
 active revision. All ports are bound to `127.0.0.1`.
 
+Add `--build` when your checkout has changes of its own: `docker compose up -d --build --wait` builds `api`
+and `worker` from it. Without `--build`, a checkout that is ahead of the release it names, such as `main`
+after a tag, runs the released images and not its own code. Where no image of the version is published,
+`up` builds from the checkout by itself.
+
 The host ports are 8400 (api), 8480 (Keycloak), 17233 (Temporal), 15432 (PostgreSQL) and 8025
-(Mailpit). Check them before the first start, because the build runs first and a clash shows only
-after it, for example with `ss -ltn` on Linux or `lsof -nP -iTCP -sTCP:LISTEN` on macOS. If one is
+(Mailpit). Check them before the first start, because the images are downloaded first and a clash
+shows only after that, for example with `ss -ltn` on Linux or `lsof -nP -iTCP -sTCP:LISTEN` on macOS. If one is
 taken by another program, `up` fails with `port is already allocated`: pick a free port as described
 in [Change the defaults](#change-the-defaults) and run `up` again. The
 Compose project is always called `mandate`, so a second clone on the same machine shares its
@@ -83,7 +91,9 @@ change the host ports (`MANDATE_API_PORT`, `MANDATE_KEYCLOAK_PORT`, `MANDATE_TEM
 (`MANDATE_KEYCLOAK_PUBLIC_URL`, `MANDATE_MCP_RESOURCE`, `MANDATE_PUBLIC_URL`). Every secret in the file
 is a development fake. If you change the api or Keycloak port, change its URLs too
 (`MANDATE_PUBLIC_URL` and `MANDATE_MCP_RESOURCE` follow `MANDATE_API_PORT`, `MANDATE_KEYCLOAK_PUBLIC_URL`
-follows `MANDATE_KEYCLOAK_PORT`); the other ports have no URL setting. The URLs on these pages show
+follows `MANDATE_KEYCLOAK_PORT`); the other ports have no URL setting. Keycloak takes
+these URLs over at its first start only: if it has started before, remove the stack and its data with
+`docker compose down -v` first, or change them in the realm yourself. The URLs on these pages show
 the default ports: use yours instead.
 
 ## Stop

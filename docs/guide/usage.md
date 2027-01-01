@@ -14,6 +14,7 @@ Keycloak login once and then calls tools with the user's token.
 | Client | How |
 | --- | --- |
 | Claude (claude.ai, Claude Desktop) | Add a custom connector with the MCP URL |
+| Claude Code | `claude mcp add` with the client `mandate-mcp`; the commands are in the [quick start](quickstart.md#3-connect-claude-code) |
 | ChatGPT | Add the MCP server with OAuth and the pre-registered client `mandate-mcp` |
 | Scripts and CI | A [service account](service-accounts.md) with the client-credentials grant |
 | Local testing | The reference terminal client in `tooling/acceptance/` |

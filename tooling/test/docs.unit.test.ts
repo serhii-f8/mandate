@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { extract } from '../doc-test/extract.mjs';
 import { PAGES, SECTIONS } from '../doc-test/run.mjs';
 
@@ -165,6 +166,53 @@ describe('NFR-9 public docs', () => {
     );
     const hidden = [...blocks.values()].flat().filter((b) => b.alt).map((b) => `${b.path}#${String(b.index)}`);
     expect(hidden).toEqual([]);
+  });
+});
+
+const fences = (md: string): string[] => [...md.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((m) => (m[1] ?? '').trimEnd());
+
+describe('NFR-9 the quick start', () => {
+  const version = (JSON.parse(read('package.json')) as { version: string }).version;
+  const clone = `git clone --branch v${version} https://github.com/serhii-f8/mandate.git`;
+  const up = 'docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait';
+  const quickstart = (): string => read('docs/guide/quickstart.md');
+
+  it("NFR-9 the README's quick start is the demo's one command from a release tag and links the quick start first", () => {
+    const section = /^## Quickstart\n([\s\S]*?)^## /m.exec(read('README.md'))?.[1] ?? '';
+    expect(fences(section)).toEqual([`${clone}\ncd mandate\n${up}`]);
+    expect(links(section)[0]?.target).toBe('docs/guide/quickstart.md');
+    // The page starts with the same three lines.
+    expect(fences(quickstart())[0]).toBe(`${clone}\ncd mandate\n${up}`);
+    expect(links(read('docs/guide/README.md'))[0]?.target).toBe('quickstart.md');
+  });
+
+  it('NFR-9 the quick start names the variable of every published port of both Compose files', () => {
+    const services = ['deploy/docker-compose.yml', 'compose.demo.yaml'].flatMap((path) =>
+      Object.values((parse(read(path), { merge: true }) as { services: Record<string, { ports?: string[]; profiles?: string[] }> }).services),
+    );
+    // A service with a profile is not started by the quick start.
+    const ports = services.filter((s) => s.profiles === undefined).flatMap((s) => s.ports ?? []);
+    const published = ports.map((port) => /^127\.0\.0\.1:\$\{(MANDATE_[A-Z]+_PORT):-(\d+)\}:\d+$/.exec(port)?.slice(1) ?? [port]);
+    expect(published).toHaveLength(6);
+    for (const [variable = '', port = ''] of published) expect(quickstart(), variable).toMatch(new RegExp(`^\\| ${port} \\|.*\`${variable}\``, 'm'));
+  });
+
+  it("NFR-9 the quick start's Claude Code command names the pre-registered client and the callback port the realm allows", () => {
+    const realm = JSON.parse(read('deploy/keycloak/realm-mandate.json')) as { clients: { clientId: string; publicClient: boolean; redirectUris: string[] }[] };
+    const command = /^claude mcp add .*$/m.exec(quickstart())?.[0] ?? '';
+    const client = realm.clients.find((c) => c.clientId === /--client-id (\S+)/.exec(command)?.[1]);
+    expect(client?.clientId).toBe('mandate-mcp');
+    // A public client: the command asks for no secret.
+    expect(client?.publicClient).toBe(true);
+    expect(command).not.toContain('--client-secret');
+    expect(client?.redirectUris).toContain(`http://localhost:${/--callback-port (\d+)/.exec(command)?.[1] ?? 'none'}/callback`);
+    expect(command).toMatch(/ http:\/\/localhost:8400\/mcp$/);
+  });
+
+  it('NFR-9 installation.md keeps the doc-test block install', () => {
+    const blocks = extract([{ path: 'docs/guide/installation.md', text: read('docs/guide/installation.md') }], ['install']);
+    expect((blocks.get('install') ?? []).length).toBe(2);
+    expect(read('docs/guide/installation.md')).toContain('(quickstart.md)');
   });
 });
 

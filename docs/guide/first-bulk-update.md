@@ -208,22 +208,13 @@ The products have their earlier keywords again: run the query of
 
 ## Connect Claude or ChatGPT (optional)
 
-The terminal client stands in for an AI client. A real one needs to reach the MCP endpoint and
-Keycloak over public HTTPS: run the stack behind a TLS proxy or a tunnel with a real host name, and
-set `MANDATE_KEYCLOAK_PUBLIC_URL`, `MANDATE_MCP_RESOURCE` and `MANDATE_PUBLIC_URL` to the public URLs (see
-[Production hardening](production.md)).
+The terminal client stands in for an AI client. Claude and ChatGPT need to reach the MCP endpoint and
+Keycloak over public HTTPS. [Claude or ChatGPT](quickstart.md#claude-or-chatgpt) in the quick start says why,
+which settings change and how to do it with a tunnel; [Connecting Claude and ChatGPT](connecting-clients.md)
+lists every setting and what a client is told about each tool. Claude Code on the same machine needs no
+public address: see [Connect Claude Code](quickstart.md#3-connect-claude-code).
 
-- **Claude** (claude.ai, Claude Desktop): add a custom connector with the MCP URL, for example
-  `https://ops.example.com/mcp`. Claude registers itself with its client metadata document (CIMD),
-  which the bundled realm trusts for `claude.ai`.
-- **ChatGPT**: add the MCP server with Authentication **OAuth** (not "OAuth or no
-  authentication"), registration method **User-Defined OAuth Client**, client ID `mandate-mcp`, no
-  client secret, token endpoint auth method `none`. Its automatic registration fails against the
-  bundled realm.
-
-Both then show the same login, the same per-user tool list and the same approval flow you used
-above. [Connecting Claude and ChatGPT](connecting-clients.md) lists every setting and what a client is
-told about each tool.
+Each shows the same login, the same per-user tool list and the same approval flow you used above.
 
 ### Background
 
