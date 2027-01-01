@@ -9,7 +9,7 @@
 //   DEMO TOKEN: <40 hex>      at the first start, the only time the token is shown
 //   DEMO READY: ...           at every later one
 // A token whose log is gone is replaced, and the credential then entered again, with
-//   docker compose -f compose.yaml -f compose.demo.yaml run --rm -e DEMO_NEW_TOKEN=1 demo-seed
+//   docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml run --rm -e DEMO_NEW_TOKEN=1 demo-seed
 // Nothing else it prints is secret: not its own token, not the password, no response body.
 
 import { spawn } from 'node:child_process';

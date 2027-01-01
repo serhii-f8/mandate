@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -27,7 +27,18 @@ interface Compose {
   name?: string;
   services: Record<string, Service>;
 }
-const compose = (path: string): Compose => parse(readFileSync(join(root, path), 'utf8'), { merge: true }) as Compose;
+const read = (path: string): string => readFileSync(join(root, path), 'utf8');
+const compose = (path: string): Compose => parse(read(path), { merge: true }) as Compose;
+
+/** The `docker compose` commands of a text that name the demo's file, each up to the end of its line or quotation. */
+function demoCommands(text: string): string[] {
+  // A command may go on after a backslash at the end of a line.
+  return [...text.replace(/\\\n/g, ' ').matchAll(/docker compose (?:(?!docker compose )[^`'\n])*compose\.demo\.yaml[^`'\n]*/g)].map((match) => match[0]);
+}
+const files = (directory: string, extension: string): string[] =>
+  readdirSync(join(root, directory), { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith(extension))
+    .map((path) => `${directory}/${path}`);
 
 const demo = compose('compose.demo.yaml');
 const main = compose('deploy/docker-compose.yml');
@@ -91,5 +102,30 @@ describe('NFR-21 compose.demo.yaml', () => {
     expect(service(demo, 'worker').depends_on).toEqual({ 'demo-seed': { condition: 'service_completed_successfully' } });
     expect(service(demo, 'demo-seed').depends_on).toEqual({ 'demo-gitea-admin': { condition: 'service_completed_successfully' } });
     expect(service(demo, 'demo-gitea-admin').depends_on).toEqual({ gitea: { condition: 'service_healthy' } });
+  });
+
+  // COMPOSE_PROJECT_NAME, from the shell or `.env`, wins over the file's `name`, and `-p` wins over both. Without
+  // it the demo would start on, and `down -v` delete, the volumes of the installation that variable names.
+  it('NFR-21 every demo command that is written down names the project, so it cannot reach another installation', () => {
+    const withCommands = ['compose.demo.yaml', 'deploy/demo/seed.mjs', 'docs/commands.md', 'CHANGELOG.md', 'docs/decisions/0098-demo-profile.md'];
+    for (const path of withCommands) expect(demoCommands(read(path)).length, path).toBeGreaterThan(0);
+    for (const path of [...withCommands, 'README.md', 'docs/SPEC.md', ...files('docs/guide', '.md')]) {
+      for (const command of demoCommands(read(path))) expect(command, path).toMatch(/^docker compose -p mandate-demo -f /);
+    }
+  });
+
+  it('NFR-21 an acceptance script runs the demo under a project of its own and asks the guide for the -p mandate-demo commands', () => {
+    const commands = files('scripts/acceptance', '.sh').flatMap((path) => demoCommands(read(path)));
+    const own = commands.filter((command) => command.startsWith('docker compose -p "$PROJECT" '));
+    expect(own).toHaveLength(1);
+    const quoted = commands.filter((command) => !own.includes(command));
+    expect(quoted).toHaveLength(2);
+    for (const command of quoted) expect(command).toMatch(/^docker compose -p mandate-demo -f /);
+  });
+
+  it('NFR-21 the search finds a demo command however it is wrapped', () => {
+    expect(demoCommands('run `docker compose -f a.yaml -f compose.demo.yaml up` or `docker compose up`')).toEqual(['docker compose -f a.yaml -f compose.demo.yaml up']);
+    expect(demoCommands('docker compose \\\n  -f compose.demo.yaml down -v\n')).toHaveLength(1);
+    expect(demoCommands('The file `compose.demo.yaml` is not for `docker compose up`.')).toEqual([]);
   });
 });

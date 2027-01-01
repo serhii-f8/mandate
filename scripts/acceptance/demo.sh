@@ -69,8 +69,8 @@ GITEA_PASSWORD="${MANDATE_DEMO_GITEA_PASSWORD:-dev-only-Gitea-admin1}"
 # What the quick start tells a person to type; demo-guide looks for it there.
 GUIDE=docs/guide/quickstart.md
 GUIDE_COMMANDS=(
-  'docker compose -f compose.yaml -f compose.demo.yaml up -d --wait'
-  'docker compose -f compose.yaml -f compose.demo.yaml logs --no-log-prefix demo-seed'
+  'docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait'
+  'docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml logs --no-log-prefix demo-seed'
   'claude mcp add --transport http --client-id mandate-mcp --callback-port 33418 mandate http://localhost:8400/mcp'
 )
 compose() { docker compose -p "$PROJECT" -f compose.yaml -f compose.demo.yaml "$@"; }

@@ -40,9 +40,10 @@ How many people:
 
 ## Decision
 
-`docker compose -f compose.yaml -f compose.demo.yaml up -d --wait` starts the demo.
+`docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait` starts the demo.
 
 - **The project is `mandate-demo`**, so its containers and volumes are not those of a plain `docker compose up`.
+  The file names it, and every command we write down repeats it as `-p mandate-demo`, which a test checks.
   The published ports are the same; the two do not run side by side without the port variables.
 - **`gitea`** has the version and settings of the sandbox in `deploy/sandbox/gitea`; a test ties them. Its links
   always name `http://localhost:<port>` (`PUBLIC_URL_DETECTION: never`). By default Gitea uses the host of each
@@ -70,6 +71,9 @@ How many people:
 
 ## Consequences
 
+- `COMPOSE_PROJECT_NAME`, from the shell or `.env`, wins over the `name` in the file, and the backup guide has
+  operators set it. A demo command typed without `-p` in such a checkout runs on that installation: `up` recreates
+  its `api` and `worker` as a demo, and `down -v` deletes its database and audit archive. `-p` prevents it.
 - The token stands in the log of `demo-seed` until the container is removed. It is a token for a made-up tracker
   that listens on `127.0.0.1`. Whoever can read the log can already read the administrator's password in the
   Compose configuration.
@@ -77,6 +81,8 @@ How many people:
   which ends the old one, and entered again.
 - A run stopped between issuing the token and printing it leaves a token nobody has seen. `DEMO_NEW_TOKEN=1` is the
   way on here too.
+- A token replacement that fails after the old token was deleted, or a `mandate-demo` token deleted in Gitea's own
+  page, makes the next start run the sandbox's seed again.
 - `down -v` is the way back to the seeded data.
 - The administrator's password is set when the administrator is created. Changing
   `MANDATE_DEMO_GITEA_PASSWORD` later makes the seed fail with HTTP 401.
@@ -89,10 +95,13 @@ How many people:
 
 2027-01-01, with Docker Compose v2.40.3-desktop.1 and Docker Engine 28.5.2 on Linux (WSL 2), `amd64`:
 
-- **Merge.** `docker compose -f compose.yaml -f compose.demo.yaml config` shows `name: mandate-demo`, and
+- **Merge.** `config` of the two files, without `-p`, shows the file's own `name: mandate-demo`, and
   `deploy/demo/config` as the only mount at `/etc/mandate/config` of `api` and of `worker`, although both services
   come from an included file. The environment of `demo-seed` is `GITEA_URL`, `GITEA_USER` and `GITEA_PASSWORD`; the
   container adds what the image sets: `PATH`, `NODE_VERSION`, `YARN_VERSION` and `NODE_ENV`.
+- **The project name.** With `COMPOSE_PROJECT_NAME=prod`, `config` without `-p` shows `name: prod` and the volumes
+  `prod_postgres-data`, `prod_audit-archive` and `prod_demo-gitea-data`. With `-p mandate-demo` and the same
+  variable it shows `name: mandate-demo` and the three volumes under that name.
 - **The administrator.** A second container of the image on the volume creates it while Gitea runs, and Gitea
   accepts the login at once. A second run changes nothing. No `post_start` hook was needed.
 - **Tokens.** Gitea 28.3.0 lists, creates (201) and deletes (204, by name) tokens at

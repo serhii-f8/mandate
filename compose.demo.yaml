@@ -1,9 +1,14 @@
 # The demo (NFR-21, ADR 0098): the standard stack, a small Gitea with data, and a configuration for it.
-#   docker compose -f compose.yaml -f compose.demo.yaml up -d --wait
-#   docker compose -f compose.yaml -f compose.demo.yaml logs demo-seed     # the token to enter on the credential page
-#   docker compose -f compose.yaml -f compose.demo.yaml down -v            # removes the demo and its data
-# Its project name is its own, so its containers and volumes are not those of `docker compose up`.
-# The two publish the same ports: run one at a time, or set the port variables.
+#   docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait
+# The token to enter on the credential page is the last line of the first start's log:
+#   docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml logs demo-seed
+# When that log is gone and says only DEMO READY, this prints a new token and ends the old one:
+#   docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml run --rm -e DEMO_NEW_TOKEN=1 demo-seed
+# This removes the demo and its data:
+#   docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml down -v
+# Keep `-p mandate-demo` in each of them. COMPOSE_PROJECT_NAME, from the shell or `.env`, wins over the `name`
+# below, and the demo would then run on, and `down -v` delete, the volumes of the installation it names.
+# The demo publishes the ports of `docker compose up`: run one at a time, or set the port variables.
 # Development only: every secret is a visibly fake default, and the pages say so. Not for real data.
 name: mandate-demo
 
