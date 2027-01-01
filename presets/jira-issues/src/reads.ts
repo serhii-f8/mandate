@@ -92,7 +92,11 @@ export async function searchIssues(ctx: CodeContext, args: unknown): Promise<Cod
   const a = parseSearchArgs(args);
   const site = siteOf(ctx);
   const filter = await filterOf(ctx, a);
-  if (filter === undefined) return { items: [] };
+  if (filter === undefined) {
+    // On a later page the name was there before: an empty answer would end the walk as if it were complete.
+    if (a.cursor !== undefined) throw new Error('issue search: a name this walk filters by is gone');
+    return { items: [] };
+  }
   let token = a.cursor;
   for (let page = 1; ; page += 1) {
     const query = { jql: filter.jql, fields: ISSUE_FIELDS.join(','), maxResults: a.pageSize, ...(token === undefined ? {} : { nextPageToken: token }) };

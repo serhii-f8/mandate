@@ -3,8 +3,9 @@
 /**
  * What Jira answers, as the records of the tracker profile (OPS-5, PSET-14). Upstream content is
  * data (SEC-5): only the members named here are read, and a value of another shape than documented
- * is no record (undefined) rather than a guess. An e-mail address is never answered: the user name
- * of the connection is one.
+ * is no record (undefined) rather than a guess. Who an issue is assigned to is never answered as an
+ * e-mail address, because the user name of the connection is one; a title or a text is answered as
+ * it is, whatever it holds.
  */
 import { textOf } from './adf.js';
 import { isDecimal, isIssueKey, isProjectKey, type MilestoneState } from './args.js';

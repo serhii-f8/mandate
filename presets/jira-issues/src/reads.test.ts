@@ -120,6 +120,14 @@ describe('OPS-5 Jira issue search', () => {
     }
   });
 
+  it('PRC-5 a name that is gone during a walk fails the next page: an empty last page would look complete', async () => {
+    for (const [args, lookup] of [[{ state: 'Gone' }, get('/project/WEB/statuses', [{ statuses: [{ id: '5', name: 'Done' }] }])], [{ milestone: 'gone' }, get('/project/WEB/versions', [version(10_100, '1.0')])]] as const) {
+      const r = replay([lookup]);
+      await expect(searchIssues(r.ctx, { ...ARGS, ...args, cursor: 't2' }), JSON.stringify(args)).rejects.toThrow(new Error('issue search: a name this walk filters by is gone'));
+      expect(r.calls()).toBe(1);
+    }
+  });
+
   it('OPS-5 an issue that does not match in full is no answer, whatever the search index still says', async () => {
     const jql = 'project = "WEB" AND statusCategory != Done AND labels = "bug" ORDER BY created DESC';
     const found = [issue(1, { labels: ['bug'] }), issue(2, { labels: ['Bug'] }), issue(3, { labels: ['bug'], status: status('Done', 'done') })];

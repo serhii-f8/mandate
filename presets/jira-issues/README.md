@@ -122,7 +122,8 @@ and escaped, so a value cannot add a clause.
 - `labels` must all be on the issue, each exact and case-sensitive.
 - `state` and `milestone` are exact names. The preset looks them up in the project and searches by ID, so
   a version called `10100` is not mistaken for the version with that ID. A name the project does not
-  have finds nothing, and no search is sent.
+  have finds nothing, and no search is sent. When the name is gone on a later page (the version was renamed
+  during a walk, say), the read fails: an empty page would look like the end.
 - Jira's search may be case-insensitive and its index is behind the issues, so the preset applies
   `open`, `state`, `labels` and `milestone` once more to the fields it gets.
 
@@ -159,6 +160,8 @@ verify read then decides; a 409 (another update at the same time), a 429, a 5xx 
 
 - **A version is found by its exact name** among the project's versions. An unknown name fails the
   record unsent. `null` removes the version.
+- **A title has no space at either end.** A change to one that has is refused; a rollback restores a title
+  as it was read.
 - **Labels are given sorted, each once.** Core compares the list by order. A record in another order is
   failed and nothing is sent.
 - **An unknown label is created, not refused.** Jira has no list of allowed labels.
@@ -167,12 +170,14 @@ verify read then decides; a 409 (another update at the same time), a 429, a 5xx 
 
 Jira has no request that sets a status. An issue gets one by a **transition** of its workflow, and which
 there are depends on the issue, its status and the account. `issues.update_fields` with `state` reads the
-issue's transitions and performs the one that leads to the status with exactly that name. When none or
-more than one does, that record fails and nothing is sent for it, not even its title.
+issue's transitions and performs the one that leads to the status with exactly that name. When **none or
+several** do, that record ends `upstream_failed` and nothing is sent for it, not even its title. A rollback
+is held to the same rule: without exactly one transition back to the status before, its item ends
+`upstream_failed`, nothing is sent, and the issue keeps its new status.
 
-The failed item says only `upstream_failed`: code of a preset can report a record as failed but has no
-way to say why. Read the field `next_states` of `issues.get_many` to see the statuses on offer, best
-before preparing a change. A name that is missing there cannot be reached in one step; a name that is
+The item does not say why: code of a preset can report a record as failed but has no message to give. The
+choices are read **beforehand**, in the field `next_states` of `issues.get_many`: before preparing a
+change, and before asking for a rollback. A name that is missing there cannot be reached in one step; a name that is
 there twice cannot be chosen.
 
 A transition can ask for more than a status (a screen with a required field, for example a resolution).
@@ -180,8 +185,11 @@ The preset sends none of that, Jira refuses, and the record fails. Jira may also
 attaches to a transition: set a resolution, an assignee, other fields.
 
 A record that changes the status **and** the title or the version needs two requests, in a rollback in
-the opposite order. If Jira takes the first and refuses the second, the record ends as `drift`: one half
-is applied, and a rollback skips it. Change them in two change-sets when that matters.
+the opposite order. A temporary failure of the second (a 409, a 429, a 5xx, a timeout) is tried again
+twice, after 1 and after 3 seconds. **What remains:** when the second request is refused, or is still
+failing after that, for whatever reason, the record ends as `drift` for good. One half is applied, the other
+is not sent again, and a rollback skips the record. Change status and fields in two change-sets when that
+matters.
 
 ### Why every operation is code
 
@@ -220,6 +228,8 @@ The contract test proves it with the profile's suite (PSET-14).
   seconds) and the work of a whole site per hour. Keep change-sets small.
 - **A renamed project fails** the reads under its former key, and the writes send nothing. Change the
   `scope`, also in the grants.
+- **A version can be missed in a walk.** The cursor of `issues.milestones` is a position in a list that is read
+  again for each page: when a version is deleted during a walk, the next page skips one. A page holds 100.
 - **Team-managed projects** can have several statuses of one name, one per issue type. `state` searches
   for all of them.
 - **Permissions look like absence.** An issue, a project or a version the account cannot see is answered
@@ -272,6 +282,7 @@ These rest on Atlassian's documents, or on the absence of a statement in them, a
 - that a former project key is answered with the new one, and a moved issue with its new key;
 - that an unavailable transition is left out or marked `isAvailable: false`;
 - that setting `released` alone leaves the other members of a version as they are;
+- whether Jira strips a space at either end of a title (the preset refuses such a title);
 - that Jira takes a paragraph that ends in a line break;
 - the longest status and version name: the schemas take 255 characters.
 

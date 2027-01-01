@@ -167,9 +167,9 @@ operations:
               type: string
               minLength: 1
               maxLength: 255
-              # A summary of Jira is one line.
-              pattern: '^[^\x00-\x1f\x7f]+$'
-              description: The new title.
+              # A summary of Jira is one line. No space at either end: Jira may strip it, and the issue would hold another title than the change-set.
+              pattern: '^[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?$'
+              description: The new title, one line, without a space at either end.
             state:
               type: string
               minLength: 1

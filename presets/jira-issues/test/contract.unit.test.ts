@@ -180,7 +180,7 @@ describe('NFR-17 CONN-8 Jira preset contract', () => {
     const ids = ['WEB-4'];
     for (const changes of [{ title: 'x' }, { state: 'Done' }, { milestone: '1.1' }, { milestone: null }]) expect(accepts('issues.update_fields', { ids, changes }), JSON.stringify(changes)).toBe(true);
     // `open` alone is no change: it does not say which status is meant.
-    for (const changes of [{}, { open: false }, { body: 'x' }, { state: '' }, { state: null }, { milestone: 2 }, { title: '' }, { title: 'a\nb' }]) expect(accepts('issues.update_fields', { ids, changes }), JSON.stringify(changes)).toBe(false);
+    for (const changes of [{}, { open: false }, { body: 'x' }, { state: '' }, { state: null }, { milestone: 2 }, { title: '' }, { title: ' x' }, { title: 'x ' }, { title: 'a\nb' }]) expect(accepts('issues.update_fields', { ids, changes }), JSON.stringify(changes)).toBe(false);
     for (const changes of [{}, { labels: ['a b'] }, { labels: ['a', 'a'] }, { labels: [], title: 'x' }]) expect(accepts('issues.set_labels', { ids, changes }), JSON.stringify(changes)).toBe(false);
     for (const bad of [{ id: 4, body: 'x' }, { id: '4', body: 'x' }, { id: 'WEB-4', body: '' }, { id: 'WEB-4', body: 'x'.repeat(32_768) }]) expect(accepts('issues.comment', bad), JSON.stringify(bad).slice(0, 60)).toBe(false);
     const twenty = Array.from({ length: 20 }, (_, i) => String(i + 1));

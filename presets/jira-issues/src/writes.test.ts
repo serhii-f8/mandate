@@ -6,7 +6,7 @@ import type { RecordedExchange } from '@mandate/testing';
 import { recording, replay, type ReplayExchange } from '../test/replay.ts';
 import { setLabels } from './labels.ts';
 import { closeMilestones } from './milestones.ts';
-import { updateFields } from './update.ts';
+import { pause, updateFields } from './update.ts';
 
 const ARGS = { scope: 'WEB' };
 const API = '/rest/api/3';
@@ -126,8 +126,72 @@ describe('OPS-6 Jira field writer: state', () => {
     expect(await updateFields(replay([...start, move(4, '11')]).ctx, record, ARGS)).toEqual(['ok']);
     // Not `failed`, which would say that nothing changed: the verify read shows the half that is missing.
     expect(await updateFields(replay([...start, move(4, '11', 400)]).ctx, record, ARGS)).toEqual(['ok']);
-    expect(await updateFields(replay([...start, move(4, '11', 503)]).ctx, record, ARGS)).toEqual(['retriable']);
     expect(await updateFields(replay([...start.slice(0, 2), put(4, { summary: 'x' }, 400)]).ctx, record, ARGS)).toEqual(['failed']);
+  });
+
+  describe('a temporary failure of the second request', () => {
+    const start = [look(4), transitions(4, [['11', 'Done']]), put(4, { summary: 'x' })];
+    const records = [rec(4, { title: 'x', state: 'Done' }), rec(5, { title: 'x' })];
+    const waits = (): { readonly waited: number[]; readonly wait: (ms: number) => Promise<boolean> } => {
+      const waited: number[] = [];
+      return { waited, wait: (ms) => (waited.push(ms), Promise.resolve(true)) };
+    };
+
+    it('OPS-6 is tried again in the writer, because the platform would find neither value and never send it', async () => {
+      for (const status of [409, 429, 503]) {
+        const { waited, wait } = waits();
+        const r = replay([...start, move(4, '11', status), look(4), move(4, '11', status), look(4), move(4, '11'), look(5), put(5, { summary: 'x' })]);
+        expect(await updateFields(r.ctx, records, ARGS, wait), String(status)).toEqual(['ok', 'ok']);
+        expect([waited, r.pending()]).toEqual([[1000, 3000], 0]);
+      }
+    });
+
+    it('OPS-6 a transition that landed without an answer is not performed twice, and another status by now stops it', async () => {
+      const lost: ReplayExchange = { request: move(4, '11').request, response: { code: 'timeout' } };
+      for (const status of ['Done', 'In Review']) {
+        const r = replay([...start, lost, look(4, { status })]);
+        expect(await updateFields(r.ctx, records.slice(0, 1), ARGS, waits().wait), status).toEqual(['ok']);
+        expect(r.pending()).toBe(0);
+      }
+    });
+
+    it('OPS-6 is retriable when every attempt failed, and the batch stops', async () => {
+      const { waited, wait } = waits();
+      const r = replay([...start, move(4, '11', 503), look(4), move(4, '11', 503), look(4, {}, 503)]);
+      expect(await updateFields(r.ctx, records, ARGS, wait)).toEqual(['retriable', 'retriable']);
+      expect([waited, r.pending()]).toEqual([[1000, 3000], 0]);
+    });
+
+    it('EXE-8 in a rollback the fields are the second request and are tried again', async () => {
+      const back = [look(4, { status: 'Done' }), transitions(4, [['71', 'To Do']]), move(4, '71')];
+      const old = [rec(4, { title: 'old', state: 'To Do' })];
+      const r = replay([...back, put(4, { summary: 'old' }, 429), put(4, { summary: 'old' })], { direction: 'rollback' });
+      expect(await updateFields(r.ctx, old, ARGS, waits().wait)).toEqual(['ok']);
+      expect(r.pending()).toBe(0);
+      const spent = replay([...back, ...[429, 503, 409].map((status) => put(4, { summary: 'old' }, status))], { direction: 'rollback' });
+      expect(await updateFields(spent.ctx, old, ARGS, waits().wait)).toEqual(['retriable']);
+      expect(spent.pending()).toBe(0);
+    });
+
+    it('OPS-6 an aborted signal ends the wait, and nothing more is sent', async () => {
+      const r = replay([...start, move(4, '11', 503)]);
+      const aborted = new AbortController();
+      aborted.abort();
+      expect(await updateFields({ ...r.ctx, signal: aborted.signal }, records, ARGS)).toEqual(['retriable', 'retriable']);
+      expect([r.calls(), r.pending()]).toEqual([4, 0]);
+      const later = new AbortController();
+      const waiting = pause(60_000, later.signal);
+      later.abort();
+      expect(await waiting).toBe(false);
+      expect(await pause(0, new AbortController().signal)).toBe(true);
+    });
+  });
+
+  it('OPS-6 a title with a space at either end is refused unsent; a rollback restores the title it read', async () => {
+    const r = replay([]);
+    expect(await updateFields(r.ctx, [rec(1, { title: ' x' }), rec(2, { title: 'x ' })], ARGS)).toEqual(['failed', 'failed']);
+    expect(r.calls()).toBe(0);
+    expect(await updateFields(replay([look(1), put(1, { summary: ' x' })], { direction: 'rollback' }).ctx, [rec(1, { title: ' x' })], ARGS)).toEqual(['ok']);
   });
 
   it('OPS-6 a conflicting update (409) is worth another attempt; a failed or malformed list of transitions decides like a write', async () => {

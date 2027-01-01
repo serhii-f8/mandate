@@ -7,12 +7,29 @@
  * status named. None, or more than one, fails the record: the code does not choose a way through a
  * workflow. Title and fix version are one `PUT /issue/{key}`, which ignores a status, so a record
  * that changes both needs two requests. Everything that can be refused is decided before the first.
+ * A temporary failure of the second is tried again here: the platform reads a record again before
+ * it repeats a write, finds neither the old values nor the new ones, and gives the record up.
  */
-import type { CodeArgs, CodeContext, CodeHttpResponse, CodeWriteContext, RecordOutcome, WriteRecord } from '@mandate/connector-sdk';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { CodeArgs, CodeContext, CodeWriteContext, RecordOutcome, WriteRecord } from '@mandate/connector-sdk';
 import { isKeyOf, isLine, isProjectKey } from './args.js';
 import { lookupOutcome, writeEach, writeOutcome } from './batch.js';
 import { API, isRecord, toTransitions, type Version } from './issue.js';
 import { type IssueNow, type Lookup, readIssueNow, readVersions } from './lookup.js';
+
+/** The waits before the second request of a record is tried again. A full batch of them stays inside the 300 seconds of a write. */
+const RETRY_DELAYS_MS = [1000, 3000] as const;
+
+/** Waits; false as soon as the signal aborts. */
+export async function pause(ms: number, signal: AbortSignal): Promise<boolean> {
+  try {
+    await sleep(ms, undefined, { signal });
+    return true;
+  } catch (err) {
+    if (signal.aborted) return false;
+    throw err;
+  }
+}
 
 interface Target {
   readonly key: string;
@@ -23,11 +40,13 @@ interface Target {
   readonly milestone?: string | null;
 }
 
-function toTarget(record: WriteRecord, scope: string): Target | undefined {
+function toTarget(record: WriteRecord, scope: string, rollback: boolean): Target | undefined {
   const { id, title, state, milestone } = record;
   // The record's `scope` is what core's read answered for it (`write.carry_fields`).
   if (record.scope !== scope || !isKeyOf(id, scope)) return undefined;
   if (title !== undefined && !isLine(title)) return undefined;
+  // Jira may strip an outer space, and the issue would hold another title than the change-set. A title Jira held is restored as it was read.
+  if (title !== undefined && !rollback && title !== title.trim()) return undefined;
   if (state !== undefined && !isLine(state)) return undefined;
   // An issue that had several versions was read as a list: no value to write back.
   if (milestone !== undefined && milestone !== null && !isLine(milestone)) return undefined;
@@ -45,8 +64,9 @@ async function transitionTo(ctx: CodeContext, key: string, state: string): Promi
 }
 
 /** Writes each record's title, status and fix version. A record of another project than the call names is `failed` unsent (POL-2). */
-export async function updateFields(ctx: CodeWriteContext, records: readonly WriteRecord[], args: CodeArgs): Promise<readonly RecordOutcome[]> {
+export async function updateFields(ctx: CodeWriteContext, records: readonly WriteRecord[], args: CodeArgs, wait: typeof pause = pause): Promise<readonly RecordOutcome[]> {
   const { scope } = args;
+  const rollback = ctx.direction === 'rollback';
   if (!isProjectKey(scope)) return records.map(() => 'failed');
   let versions: Lookup<Version[]> | undefined;
 
@@ -63,7 +83,7 @@ export async function updateFields(ctx: CodeWriteContext, records: readonly Writ
 
   return writeEach(
     records,
-    (record) => toTarget(record, scope),
+    (record) => toTarget(record, scope, rollback),
     async ({ key, title, state, milestone }) => {
       const now = await readIssueNow(ctx, scope, key);
       if (!now.ok) return lookupOutcome(now);
@@ -75,19 +95,33 @@ export async function updateFields(ctx: CodeWriteContext, records: readonly Writ
         if (typeof value === 'string') return value;
         fields.fixVersions = value;
       }
-      const steps: (() => Promise<CodeHttpResponse>)[] = [];
-      if (Object.keys(fields).length > 0) steps.push(() => ctx.http.send({ method: 'PUT', path: `${API}/issue/${key}`, body: { fields } }));
-      if (state !== undefined && state !== now.value.state) {
+      const from = now.value.state;
+      const steps: ((again: boolean) => Promise<RecordOutcome>)[] = [];
+      if (Object.keys(fields).length > 0) steps.push(async () => writeOutcome(await ctx.http.send({ method: 'PUT', path: `${API}/issue/${key}`, body: { fields } })));
+      if (state !== undefined && state !== from) {
         const way = await transitionTo(ctx, key, state);
         if (typeof way === 'string') return way;
-        steps.push(() => ctx.http.send({ method: 'POST', path: `${API}/issue/${key}/transitions`, body: { transition: { id: way.id } } }));
+        steps.push(async (again) => {
+          if (again) {
+            // The attempt before may have landed without an answer; a transition is not performed twice.
+            const seen = await readIssueNow(ctx, scope, key);
+            if (!seen.ok) return lookupOutcome(seen);
+            if (seen.value === 'elsewhere') return 'failed';
+            if (seen.value.state !== from) return seen.value.state === state ? 'ok' : 'failed';
+          }
+          return writeOutcome(await ctx.http.send({ method: 'POST', path: `${API}/issue/${key}/transitions`, body: { transition: { id: way.id } } }));
+        });
       }
       // Backwards the other way round: a status may forbid editing, so the one that allowed it comes first.
-      if (ctx.direction === 'rollback') steps.reverse();
+      if (rollback) steps.reverse();
 
       let landed = false;
       for (const step of steps) {
-        const outcome = writeOutcome(await step());
+        let outcome = await step(false);
+        for (const delay of landed ? RETRY_DELAYS_MS : []) {
+          if (outcome !== 'retriable' || !(await wait(delay, ctx.signal))) break;
+          outcome = await step(true);
+        }
         // `failed` would say that nothing changed. With one half applied, `ok` makes core's verify
         // read find the other half missing and report the record as it is.
         if (outcome === 'failed' && landed) return 'ok';
