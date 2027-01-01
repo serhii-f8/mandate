@@ -49,15 +49,20 @@ started on: it has no input that could make it publish.
 **What is published.** `ghcr.io/<owner>/mandate-api` and `mandate-worker`, for `linux/amd64` and
 `linux/arm64`, as `<version>`, `<major>.<minor>` and `latest`. Each carries BuildKit's provenance
 (`mode=max`) and an SBOM, and a signed attestation that `gh attestation verify` checks. `mode=max` publishes
-the values of build arguments; the only one is the version. A pre-release tag gets its version alone.
+the values of build arguments; the only one is the version. Pre-releases are not published: the version
+check refuses every tag that is not `v` and three numbers.
 
 `latest` is what a first-time reader types. The guides and the Compose file name the version.
 
 **Actions are named by their major tag**, as in the other workflows of the repository. A test holds the list.
 
 **An installation works from a release tag**, so that the Compose file, the configuration and the images are
-of one version. The Compose file of `main` between releases names images that do not exist yet; Compose then
-builds them, which is what a contributor wants.
+of one version. On `main` it depends on the version the checkout names:
+
+- After the version was raised and before its tag, the images it names do not exist yet. Compose builds them,
+  which is what a contributor wants.
+- Between a release's tag and the next raise, they are the published ones. A plain `up` then runs the release and
+  not the checkout; such a checkout needs `up --build`.
 
 **`publish` uses no build cache**, neither to read nor to write. BuildKit's cache is unsigned, and runs with fewer
 rights can write it. It would be the one input to the signed image that is not the tagged commit or something the
@@ -74,9 +79,9 @@ build downloads by itself.
 ## Consequences
 
 - **The workflow has not run.** GitHub offers a start by hand only once the file is on the default branch, so
-  the first dry run comes after the merge to `main` and before the tag of 1.7.0. It shows what this machine cannot: the time on a runner, the
-  disk (14 GB for the two platforms and the cache), and the GitHub cache. If `publish` comes near its limit of
-  90 minutes, take the native runner; if that is not available, `amd64` only.
+  the first dry run comes after the merge to `main` and before the tag of 1.7.0. It shows what this machine
+  cannot: the time on a runner, and whether its disk (14 GB) holds the two platforms. If `publish` comes near its
+  limit of 90 minutes, take the native runner; if that is not available, `amd64` only.
 - A dry run does not exercise the login, the push or the attestation. The first tag does.
 - Between the push of a tag and the end of the workflow, the tag's Compose file names images that are not
   there.

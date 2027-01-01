@@ -18,8 +18,9 @@ docker compose up -d --wait
   Compose file of a release names the `api` and `worker` images of that release.
 - `docker compose pull` fetches those images, and the current image of every other service. It works on
   a release tag from 1.7.0 on, the first release with published images. On a checkout whose images are
-  not published (an older release, or `main` between releases) it exits 1 and says so: run
-  `docker compose build` instead.
+  not published (an older release, or `main` once it names the next version) it exits 1 and says so: run
+  `docker compose build` instead. A checkout of `main` that still names the last release gets that
+  release's images, not its own code: build there too.
 - If your working copy carries its own changes to the source, run `docker compose build` instead of
   `docker compose pull`: a published image does not contain them.
 - If you pin images by digest in `MANDATE_IMAGE_API` and `MANDATE_IMAGE_WORKER` (see

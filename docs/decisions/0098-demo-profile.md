@@ -129,15 +129,20 @@ How many people:
 
 - **The close of the increment.** 2027-01-01, on the same machine, at commit `05bcc7c`:
   - `scripts/ci.sh` passed, run in a container: once with Turborepo's cache and once with `TURBO_FORCE=true`, so
-    that no result was a replayed one. `scripts/secret-scan.sh` found no leak.
+    that no result was a replayed one. 26 unit tests are skipped without a live sandbox: 17 of `gitea-issues` and
+    9 of `magento2-catalog`. `scripts/secret-scan.sh` found no leak.
   - `scripts/acceptance/demo.sh` passed its 14 checks. `up -d --wait` returned after **44 s** again, 5 s for a second
     `up`, and 49 s for `down -v` and a new start. The images came from the build cache.
   - `process.sh`, `phase-9.sh` (all four groups) and `phase-1.sh` passed: the main Compose file still starts and
     restarts, and carries an approved change, without the demo file.
-  - `phase-10.sh` **failed**. Its `docs-install` passed: the install block of `installation.md` starts the images
-    built from the clone. So did `docs-lint`. `docs-attach-magento` failed while it installed the Magento sandbox:
+  - `phase-10.sh` **failed**. Its `docs-install` and `docs-lint` passed; the install block of `installation.md`
+    starts the images built from the clone. `docs-attach-magento` failed while it installed the Magento sandbox:
     Composer refuses `predis/predis`, which Mage-OS 4.0.0 requires, because of security advisories. That is not
     worked around. The sections `role`, `bulk`, `backup` and `rollback` need the sandbox and did not run.
+  - Not run: `phase-3.sh` and `phase-4.sh`, for the same Magento sandbox. Nor were the other scripts that start the
+    changed Compose file: `phase-2.sh`, `phase-5.sh` to `phase-8.sh`, `restart.sh`, `triggers.sh`, `reports.sh`,
+    `packages.sh`, `trackers.sh` and `release.sh`.
+  - The branch has not been pushed. CI, with its new job `demo`, has never run on this increment.
 
 ### By hand
 
@@ -152,7 +157,6 @@ Times of `up -d --wait`, every third-party image already on the machine:
 
 Not run:
 
-- `phase-3.sh` and `phase-4.sh`, for the same Magento sandbox;
 - the quick start on a machine that never had the repository, with every image downloaded;
 - Docker Desktop on a Mac, or any `arm64` machine;
 - the CI job `demo` on a runner: the image downloads fall inside its timed `up`, so its time is not known;
@@ -161,3 +165,7 @@ Not run:
   look of the demo line on the pages;
 - Claude Code as the client, end to end, with its login in a browser;
 - Claude or ChatGPT through a tunnel.
+
+For the walk by hand at the real tag: a machine that has built this branch holds images under the release names,
+`ghcr.io/serhii-f8/mandate-api:1.7.0` and `ghcr.io/serhii-f8/mandate-worker:1.7.0`, and a plain `up` runs those
+without pulling. Start with `docker image rm` of both, or with `docker compose pull`.

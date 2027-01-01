@@ -15,6 +15,9 @@ cd mandate
 docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait
 ```
 
+Run this in a fresh clone, not in a checkout that serves a real installation: Compose would read that
+installation's `.env`, with its ports, addresses and passwords.
+
 `up` downloads the images and returns when everything is ready. How long that takes depends on your
 connection, and has not been measured. With every image already on the machine it took 44 seconds on the
 one machine it was timed on. If the `api` and `worker` images cannot be pulled, Compose builds them from
@@ -197,6 +200,9 @@ and ends the old one:
 ```bash
 docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml run --rm -e DEMO_NEW_TOKEN=1 demo-seed
 ```
+
+Take the new token from the output of this command: the `logs` command of step 2 does not show it, and where
+it still shows a token, that is the old one, which no longer works.
 
 To take the server out of Claude Code, run `claude mcp remove mandate`.
 
