@@ -35,8 +35,10 @@ RUN cp -r apps/web/dist /out/web \
     done
 
 FROM node:22-bookworm-slim AS runtime
-# The product version (NFR-18); api and worker inherit it from this stage.
-LABEL org.opencontainers.image.version="1.7.0"
+# The product version (NFR-18, NFR-20); api and worker inherit it from this stage. The default is the
+# root package version; tooling/versioning/release-version.mjs compares the two.
+ARG MANDATE_VERSION=1.7.0
+LABEL org.opencontainers.image.version="${MANDATE_VERSION}"
 ENV NODE_ENV=production
 WORKDIR /app
 # Audit archive directory (AUD-7), owned by node so a fresh named volume mounted here inherits it.

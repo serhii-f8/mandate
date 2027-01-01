@@ -42,9 +42,11 @@ describe('NFR-18 repository files for contributors', () => {
     expect(read('CODE_OF_CONDUCT.md')).toContain('https://www.contributor-covenant.org/version/2/1/code_of_conduct/');
   });
 
-  it('NFR-18 the image version label equals the root package version', () => {
+  it('NFR-20 NFR-18 the image version label is a build argument whose default equals the root package version', () => {
     const version = (JSON.parse(read('package.json')) as { version: string }).version;
-    const label = /^LABEL org\.opencontainers\.image\.version="([^"]+)"/m.exec(read('deploy/Dockerfile'));
-    expect(label?.[1]).toBe(version);
+    const dockerfile = read('deploy/Dockerfile');
+    expect(/^ARG MANDATE_VERSION=(\S+)$/m.exec(dockerfile)?.[1]).toBe(version);
+    const label = /^LABEL org\.opencontainers\.image\.version=(.+)$/m.exec(dockerfile);
+    expect(label?.[1]).toBe('"${MANDATE_VERSION}"');
   });
 });
