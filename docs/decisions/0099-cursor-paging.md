@@ -60,7 +60,7 @@ not `none`, and the semver gate refuses it.
   The loader refuses a selector bound to an operation with cursor paging.
 - **A direct call** of such a read answers `next_cursor` in its structured data while there is a further
   page, and a fixed text that names the argument to set. The cursor is upstream data: it is not in that
-  text, the log or the audit (SEC-5).
+  text, the log or the audit (SEC-5). The JSON block that repeats the structured data holds it too (MCP-4).
 - A next cursor that cannot be handed back fails the read `invalid_response`: an object, a negative or
   inexact number, a string over 2048 characters or with a control character. Taken for "no cursor", it
   would end a walk early. `null` and `''` are "no cursor"; a whole number is answered as its digits.
@@ -68,6 +68,8 @@ not `none`, and the semver gate refuses it.
   operation the fixed name `nextCursor`), so no other read looks for one.
 - A create or delete whose `read_before` answers a next cursor fails `incomplete_read`, as one shorter
   than its total does (CS-7, ADR 0071): the record may be on a later page. It is not walked.
+  A lookup page (OPS-7) and a verification read (EXE-12) that answer a next cursor are incomplete by the
+  same rule, for an update too.
 - Code that handles `OperationPaging` must tell three forms apart; `isCursorPaging` does.
 - The JSON Schema of the configuration describes `upstream` as an open value, so `next_cursor` does not
   appear in it. The loader checks the key.

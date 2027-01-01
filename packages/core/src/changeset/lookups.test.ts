@@ -143,5 +143,10 @@ describe('OPS-7 lookups', () => {
       const complete = new FakeErp({ ok: true, items: [{ code: 'A', cost: 1 }], total: 1, truncated: false });
       expect((await readLookups(input(['A', 'B'], complete))).get('erp')?.size).toBe(1);
     });
+
+    it('OPS-7 PRC-5 a page that answers a next cursor rejects incomplete_read, never "not found"', async () => {
+      const more = new FakeErp({ ok: true, items: [{ code: 'A', cost: 1 }], truncated: false, nextCursor: 'c2' });
+      await expect(readLookups(input(['A', 'B'], more))).rejects.toMatchObject({ code: 'incomplete_read' });
+    });
   });
 });

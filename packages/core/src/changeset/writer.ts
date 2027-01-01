@@ -3,7 +3,7 @@
 import type { ManifestDefinition, OperationDefinition } from '../policy-model.js';
 import { CanonicalJsonError, canonicalJson } from './canonical.js';
 import { itemFields, manifestAction } from './fields.js';
-import { existenceReadIncomplete, inScope, readableId, recordsById, touchedFields } from './items.js';
+import { existenceReadIncomplete, inScope, moreThanPage, readableId, recordsById, touchedFields } from './items.js';
 import type { ChangeItemRecord, ChangeSetRecord } from './model.js';
 import type { BatchContext, ChangeWriter, ItemOutcome, PlanEntry, ReadPage, UpstreamReader } from './ports.js';
 import { resolveTemplates } from './templates.js';
@@ -446,8 +446,8 @@ export type CurrentRecordsRead =
       readonly ok: true;
       /** The read records by their `idField` as a string; a record without one is skipped and the first wins. */
       readonly records: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
-      /** The page holds fewer records than the `total` the upstream reports (only possible for an update). */
-      readonly shorterThanTotal: boolean;
+      /** The upstream holds more than the page: a larger `total` or a next cursor (only possible for an update). */
+      readonly morePages: boolean;
       /**
        * The page holds a record without a readable identifier (only possible for an update; skipped in
        * `records`). The writer reads such a page as before; verification treats it as a failed read (EXE-12).
@@ -483,7 +483,7 @@ export async function readCurrentRecords(input: {
   return {
     ok: true,
     records: recordsById(manifest, page.items),
-    shorterThanTotal: page.total !== undefined && page.total > page.items.length,
+    morePages: moreThanPage(page),
     unidentified: page.items.some((record) => !readableId(manifest, record)),
   };
 }

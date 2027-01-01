@@ -162,7 +162,7 @@ async function currentRecords(input: Parameters<typeof verifyChunk>[0]): Promise
   });
   // A record without a readable identifier is a failed read for an update too: dropping it would read
   // as "no record" and confirm `absent: { record }` for an item that was never seen.
-  if (!read.ok || read.shorterThanTotal || read.unidentified) throw new VerifyReadFailed();
+  if (!read.ok || read.morePages || read.unidentified) throw new VerifyReadFailed();
   if (manifestAction(manifest) !== 'update') return read.records;
   const scoped = new Map<string, Fields>();
   for (const [id, record] of read.records) if (inScope(manifest, args, record)) scoped.set(id, record);

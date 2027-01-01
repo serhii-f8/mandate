@@ -130,6 +130,15 @@ export function readableId(manifest: ManifestDefinition, record: Readonly<Record
 }
 
 /**
+ * Whether the upstream says that it holds more than this page: a `total` above the items (a default
+ * page size), or a next cursor (PRC-5). The one rule for `read_before`, lookups and verification, so a
+ * record on a later page is never taken for an absent one.
+ */
+export function moreThanPage(page: { readonly items: readonly unknown[]; readonly total?: number; readonly nextCursor?: string }): boolean {
+  return page.nextCursor !== undefined || (page.total !== undefined && page.total > page.items.length);
+}
+
+/**
  * For a create or delete the `read_before` decides existence (CS-7, ADR 0071), so a page shorter than
  * the total the upstream reports, one that answers a next cursor (PRC-5), or one holding a record
  * without a readable identifier, could hide a target that exists: the read is incomplete. Keyed on the
@@ -141,8 +150,7 @@ export function existenceReadIncomplete(
   page: { readonly items: readonly Readonly<Record<string, unknown>>[]; readonly total?: number; readonly nextCursor?: string },
 ): boolean {
   if (manifestAction(manifest) === 'update') return false;
-  if (page.nextCursor !== undefined) return true;
-  if (page.total !== undefined && page.total > page.items.length) return true;
+  if (moreThanPage(page)) return true;
   return page.items.some((record) => !readableId(manifest, record));
 }
 

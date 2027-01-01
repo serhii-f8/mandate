@@ -47,11 +47,12 @@ class FakeReader implements UpstreamReader {
   }
 }
 
-const ok = (items: Record<string, unknown>[], extra: { total?: number; truncated?: boolean } = {}): ReadPage => ({
+const ok = (items: Record<string, unknown>[], extra: { total?: number; truncated?: boolean; nextCursor?: string } = {}): ReadPage => ({
   ok: true,
   items,
   truncated: extra.truncated ?? false,
   ...(extra.total === undefined ? {} : { total: extra.total }),
+  ...(extra.nextCursor === undefined ? {} : { nextCursor: extra.nextCursor }),
 });
 
 const failed = (status: number): ReadPage => ({ ok: false, code: 'http_status', status });
@@ -100,6 +101,7 @@ describe('EXE-12 verify-after', () => {
     ['a failed read', failed(500)],
     ['a truncated read', ok([{ sku: 'a', price: 2 }, { sku: 'b', price: 2 }], { truncated: true })],
     ['a page shorter than its total', ok([{ sku: 'a', price: 2 }], { total: 5 })],
+    ['a page with a next cursor (PRC-5)', ok([{ sku: 'a', price: 2 }, { sku: 'b', price: 2 }], { nextCursor: 'c2' })],
   ])('EXE-12 %s of a lookup makes every item of the chunk verify_read_failed', async (_name, page) => {
     const reader = new FakeReader({ 'shop.read': () => page });
     expect(await verifyChunk(input(reader))).toEqual(allFailed);
@@ -136,6 +138,7 @@ describe('EXE-12 verify-after', () => {
     ['a failed read', failed(503)],
     ['a truncated read', ok([{ sku: 'a', store_id: 's1', status: 'live' }], { truncated: true })],
     ['a page shorter than its total', ok([{ sku: 'a', store_id: 's1', status: 'live' }], { total: 2 })],
+    ['a page with a next cursor (PRC-5)', ok([{ sku: 'a', store_id: 's1', status: 'live' }], { nextCursor: 'c2' })],
     // An update too: dropping the record would read as "no record" and confirm `absent: { record }`.
     ['a record without a readable identifier', ok([{ sku: 'a', store_id: 's1', status: 'live' }, { sku: { id: 'b' }, store_id: 's1', status: 'live' }])],
   ])('EXE-12 %s of the current records makes every item of the chunk verify_read_failed', async (_name, page) => {
@@ -169,6 +172,7 @@ describe('EXE-12 verify-after', () => {
 
   it.each([
     ['a page shorter than its total', ok([{ sku: 'b', store_id: 's1' }], { total: 2 })],
+    ['a page with a next cursor (PRC-5)', ok([{ sku: 'b', store_id: 's1' }], { nextCursor: 'c2' })],
     ['a record without a readable identifier', ok([{ sku: { id: 'b' }, store_id: 's1' }])],
   ])('EXE-12 for a delete, %s is an incomplete read: verify_read_failed', async (_name, page) => {
     const reader = new FakeReader({ 'catalog.get': () => page });
