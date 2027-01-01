@@ -52,6 +52,36 @@ describe('NFR-22 development secrets', () => {
     expect(developmentSecrets({ databaseUrl, masterKeys, temporalKeys })).toEqual([]);
   });
 
+  it('NFR-22 a password is found where the driver reads it: also as a parameter, and with a socket address', () => {
+    const secretsOf = (databaseUrl: string): readonly string[] => developmentSecrets({ ...real(), databaseUrl });
+    for (const databaseUrl of [
+      `postgres://m@db/mandate?password=${MARKED_PASSWORD}`,
+      'postgres://m@db/mandate?sslmode=disable&password=dev%2Donly%2Dmade-up',
+      // No host: a Unix socket. `URL` refuses the first form and the driver does not.
+      `postgres://m:${MARKED_PASSWORD}@/mandate?host=/var/run/postgresql`,
+      `postgres://m@/mandate?host=/var/run/postgresql&password=${MARKED_PASSWORD}`,
+      `postgres:///mandate?host=/var/run/postgresql&user=m&password=${MARKED_PASSWORD}`,
+      // The parameter wins over the password before the host, and the last of two parameters over the first.
+      `postgres://m:made-up@db/mandate?password=${MARKED_PASSWORD}`,
+      `postgres://m@db/mandate?password=made-up&password=${MARKED_PASSWORD}`,
+      // An empty parameter does not.
+      `postgres://m:${MARKED_PASSWORD}@db/mandate?password=`,
+    ]) {
+      expect(secretsOf(databaseUrl), databaseUrl).toEqual(['DATABASE_URL']);
+    }
+    for (const databaseUrl of [
+      'postgres://m@db/mandate?password=made-up',
+      'postgres://m:made-up@/mandate?host=/var/run/postgresql',
+      'postgres://m@/mandate?host=/var/run/postgresql&password=made-up',
+      'postgres://m:100%zz@/mandate?host=/var/run/postgresql',
+      // The marker in another parameter is no password, and a password that is not used is not in use.
+      'postgres://m:made-up@/mandate?host=/var/run/postgresql&application_name=dev-only-name',
+      `postgres://m:${MARKED_PASSWORD}@db/mandate?password=made-up`,
+    ]) {
+      expect(secretsOf(databaseUrl), databaseUrl).toEqual([]);
+    }
+  });
+
   it('NFR-22 SEC-3 the answer holds names, never a value', () => {
     const names = developmentSecrets(marked);
     expect(names).toEqual(['DATABASE_URL', 'MANDATE_MASTER_KEYS', 'MANDATE_TEMPORAL_KEYS', 'OIDC_WEB_CLIENT_SECRET']);

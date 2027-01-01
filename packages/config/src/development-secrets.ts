@@ -32,16 +32,28 @@ export function developmentSecretsWarning(names: readonly string[]): string {
   return `development secrets in use: ${names.join(', ')}. Not for real data.`;
 }
 
+/**
+ * The password the database driver would use (`parse` of `pg-connection-string`): the parameter
+ * `password` before the one in front of the host, and the last of several parameters.
+ */
 function databasePassword(databaseUrl: string): string {
-  if (!URL.canParse(databaseUrl)) return '';
-  const { password } = new URL(databaseUrl);
+  const url = databaseAddress(databaseUrl);
+  if (url === undefined) return '';
+  const parameter = url.searchParams.getAll('password').at(-1);
+  if (parameter !== undefined && parameter !== '') return parameter;
   try {
-    return decodeURIComponent(password);
+    return decodeURIComponent(url.password);
   } catch (error) {
     // A lone `%`: the password is looked at as it is written.
-    if (error instanceof URIError) return password;
+    if (error instanceof URIError) return url.password;
     throw error;
   }
+}
+
+/** `user:password@/database` has no host (a Unix socket), which `URL` refuses; the driver puts one in, and so does this. */
+function databaseAddress(databaseUrl: string): URL | undefined {
+  const address = URL.canParse(databaseUrl) ? databaseUrl : databaseUrl.replace('@/', '@socket/');
+  return URL.canParse(address) ? new URL(address) : undefined;
 }
 
 /** Any key of the list: an older one still opens what was sealed under it. */
