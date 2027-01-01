@@ -27,6 +27,37 @@ function defaultImage(service: 'api' | 'worker'): { repository: string; tag: str
   return { repository: match?.[1] ?? image, tag: match?.[2] ?? 'none' };
 }
 
+interface Starts {
+  /** How many `compose up` commands the script has. */
+  ups: number;
+  /** Whether the script builds from the checkout at all. */
+  building: boolean;
+  /** The `up` commands that may run an image this script has not built. */
+  unbuilt: string[];
+}
+
+/** Reads a script's `compose up` and `compose build` as commands, not the words in a message or a comment. */
+function starts(script: string): Starts {
+  const code = script.replace(/^[ \t]*#.*$/gm, '');
+  // `compose build` counts for a later `compose up` only when both are the one function of the script, on one project.
+  const oneProject = [...code.matchAll(/\bPROJECT=/g)].length === 1 && [...code.matchAll(/^compose\(\) \{ docker compose -p "\$PROJECT" /gm)].length === 1;
+  const found: Starts = { ups: 0, building: false, unbuilt: [] };
+  let built = false;
+  for (const match of code.matchAll(/(?:^[ \t]*|\bif |\$\(|&& |\|\| |; )((?:docker )?compose (up|build)\b[^;&|)\n]*)/gm)) {
+    const command = (match[1] ?? '').trim();
+    if (match[2] === 'build') {
+      // Without the name of a service: the whole project.
+      if (oneProject && /^compose build(?: >|$)/.test(command)) built = found.building = true;
+      continue;
+    }
+    found.ups += 1;
+    if (command.includes(' --build')) found.building = true;
+    // --no-deps starts one service of the running stack again.
+    else if (!command.includes(' --no-deps') && !(built && command.startsWith('compose up'))) found.unbuilt.push(command);
+  }
+  return found;
+}
+
 describe('NFR-20 Compose names the released images', () => {
   it('NFR-20 the default image tag of api and worker equals the product version', () => {
     expect(productVersion).toBe(version);
@@ -58,22 +89,32 @@ describe('NFR-20 Compose names the released images', () => {
     const scripts = readdirSync(join(root, 'scripts/acceptance')).filter((name) => name.endsWith('.sh'));
     const starting: string[] = [];
     for (const name of scripts) {
-      // `compose up` as a command, not the words in a message or a comment.
-      const ups = [
-        ...read(`scripts/acceptance/${name}`).matchAll(
-          /(?:^[ \t]*|\bif |\$\(|&& |\|\| |; )((?:docker )?compose up\b[^;&|)\n]*)/gm,
-        ),
-      ].map((match) => match[1] ?? '');
-      if (ups.length === 0) continue;
+      const { ups, building, unbuilt } = starts(read(`scripts/acceptance/${name}`));
+      if (ups === 0) continue;
       starting.push(name);
-      expect(ups.some((up) => up.includes(' --build')), name).toBe(true);
-      // Without --build only what runs again what this script has built: one service of the running
-      // stack (--no-deps), or phase-1's second start after `down`.
-      const again = ups.filter((up) => !up.includes(' --build') && !up.includes(' --no-deps'));
-      expect(again.length, `${name}: ${again.join(' / ')}`).toBeLessThanOrEqual(name === 'phase-1.sh' ? 1 : 0);
+      expect(building, name).toBe(true);
+      // phase-1's second start, after `down`, runs again what its first one built.
+      expect(unbuilt.length, `${name}: ${unbuilt.join(' / ')}`).toBeLessThanOrEqual(name === 'phase-1.sh' ? 1 : 0);
     }
     // The pattern still finds the starts: a script written another way must not pass unread.
-    expect(starting.length).toBeGreaterThanOrEqual(14);
+    expect(starting.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it('NFR-20 a start without --build counts as built only after a build of the whole project in the same script', () => {
+    const frame = 'PROJECT="mandate-x-$$"\ncompose() { docker compose -p "$PROJECT" -f compose.yaml "$@"; }\n';
+    const build = 'if compose build >"$WORK/build.log" 2>&1; then\n  pass built\nfi\n';
+    const up = 'if compose up -d --wait >"$WORK/up.log" 2>&1; then\n  pass up\nfi\n';
+    const refused = { ups: 1, building: false, unbuilt: ['compose up -d --wait >"$WORK/up.log" 2>'] };
+
+    expect(starts(frame + build + up)).toEqual({ ups: 1, building: true, unbuilt: [] });
+
+    expect(starts(frame + up)).toEqual(refused);
+    // Too late, one service only, another project, or only words in a comment.
+    expect(starts(frame + up + build).unbuilt).toEqual(refused.unbuilt);
+    expect(starts(frame + build.replace('compose build', 'compose build api') + up)).toEqual(refused);
+    expect(starts(frame + build.replace('compose build', 'docker compose build') + up)).toEqual(refused);
+    expect(starts(`${frame}${build}PROJECT=other\n${up}`).unbuilt).toEqual(refused.unbuilt);
+    expect(starts(`${frame}# first; compose build\n${up}`)).toEqual(refused);
   });
 
   it('NFR-20 the guide block the clean-room acceptance runs starts the stack with --build', () => {

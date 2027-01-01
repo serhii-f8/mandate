@@ -58,6 +58,27 @@ describe('PRC-7 TRG-2 RPT-4 EXT-2 PSET-14 CI runs the Gitea acceptance scripts',
   });
 });
 
+describe('NFR-21 CI proves the demo', () => {
+  const job = workflow.jobs.demo;
+  const RUN = 'bash scripts/acceptance/demo.sh';
+
+  it('NFR-21 CI runs the demo acceptance on push and pull request, with a time limit and the logs of a failure', () => {
+    expect(Object.keys(workflow.on)).toEqual(expect.arrayContaining(['push', 'pull_request']));
+    expect(job?.if).toBe("github.event_name != 'schedule'");
+    expect(job?.['timeout-minutes']).toBe(30);
+    const steps = job?.steps ?? [];
+    const runs = steps.map((s) => s.run);
+    expect(runs).toContain('pnpm install --frozen-lockfile');
+    expect(runs.indexOf(RUN)).toBeGreaterThan(runs.indexOf('pnpm install --frozen-lockfile'));
+    // The script clones HEAD: a shallow checkout has nothing to clone from.
+    const checkout = steps.find((s) => s.uses?.startsWith('actions/checkout@')) as { with?: { 'fetch-depth'?: number } } | undefined;
+    expect(checkout?.with?.['fetch-depth']).toBe(0);
+    expect(steps.find((s) => s.run === RUN)?.env?.MANDATE_ACCEPT_LOG_DIR).toBe('${{ runner.temp }}/acceptance-logs');
+    expect(steps.find((s) => s.if === 'failure()')?.run).toContain('acceptance-logs');
+    expect(readFileSync(join(root, 'scripts/acceptance/demo.sh'), 'utf8')).toContain('"$MANDATE_ACCEPT_LOG_DIR/demo.log"');
+  });
+});
+
 describe('PSET-14 CI proves the tracker profile on the other two trackers once a week', () => {
   const job = workflow.jobs['trackers-weekly'];
   const RUN = 'bash scripts/acceptance/trackers.sh ${{ matrix.tracker }}';

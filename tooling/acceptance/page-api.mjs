@@ -10,6 +10,7 @@
 //   page-api.mjs <api-base-url> put-credential <ref> [field]
 //                                                         → {"status":204}  (body: {"<field>": stdin}; field `token`, the
 //                                                           bearer scheme's, unless given: `key` for api_key, `url` for webhook_url)
+//   page-api.mjs <api-base-url> credentials               → {"status":<n>,"body":[{"ref","set",…}]} (UI-5; whether one is stored, never the secret)
 //   page-api.mjs <api-base-url> test <connection-id>      → {"status":200,"body":<CONN-7 report>}
 //   page-api.mjs <api-base-url> approvals [after] | changeset <id> | items <id> [after]
 //   page-api.mjs <api-base-url> process-run <id>          → {"status":<n>,"body":<the run's page view>} (UI-8)
@@ -23,6 +24,7 @@
 //   page-api.mjs <api-base-url> decide <id> <approve|reject|return> <hash> <count> [comment] | start <id>
 //                                                         → {"status":<n>,"body":<json>} (APR-7)
 //   page-api.mjs <api-base-url> rollback <id> <hash>      → {"status":<n>,"body":<json>} (EXE-8, UI-4; needs a fresh login)
+//   page-api.mjs <api-base-url> audit [query]             → {"status":<n>,"body":{"events":[…],"nextCursor"?}} (AUD-6); query as `changeset=<id>&limit=100`
 //   page-api.mjs <api-base-url> export <id> <csv|xlsx> <outfile>
 //                                                         → {"status":200,"contentType":…,"disposition":…,"bytes":<n>}, body in <outfile> (CS-8);
 //                                                           any other status → {"status":<n>,"body":<json>}
@@ -34,10 +36,11 @@ import { writeFile } from 'node:fs/promises';
 const [base, command, ...args] = process.argv.slice(2);
 const cookie = process.env.MANDATE_PAGE_COOKIE;
 const USAGE =
-  'usage: page-api.mjs <api-base-url> session | put-credential <ref> [token|key|url] | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | process-runs [query] | processes | reports | report-result <id> <input-json> | report-export <id> <input-json> <block> <outfile> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | export <id> <csv|xlsx> <outfile>';
+  'usage: page-api.mjs <api-base-url> session | credentials | put-credential <ref> [token|key|url] | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | process-runs [query] | processes | reports | report-result <id> <input-json> | report-export <id> <input-json> <block> <outfile> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | audit [query] | export <id> <csv|xlsx> <outfile>';
 // Required and optional argument counts per subcommand.
 const ARITY = {
   session: [0, 0],
+  credentials: [0, 0],
   'put-credential': [1, 2],
   test: [1, 1],
   approvals: [0, 1],
@@ -52,6 +55,7 @@ const ARITY = {
   decide: [4, 5],
   start: [1, 1],
   rollback: [2, 2],
+  audit: [0, 1],
   export: [3, 3],
 };
 const arity = Object.hasOwn(ARITY, command ?? '') ? ARITY[command] : undefined;
@@ -112,6 +116,8 @@ if (command === 'put-credential') {
   // A refusal body holds a fixed error code only; it never echoes the secret.
   const body = await response.json().catch(() => undefined);
   console.log(JSON.stringify({ status: response.status, ...(body === undefined ? {} : { error: body.error }) }));
+} else if (command === 'credentials') {
+  await printResponse(await fetch(new URL('/api/v1/credentials', api), { headers: { cookie } }));
 } else if (command === 'test') {
   await printResponse(await fetch(new URL(`/api/v1/connections/${id}/test`, api), { method: 'POST', headers }));
 } else if (command === 'approvals') {
@@ -123,6 +129,8 @@ if (command === 'put-credential') {
 } else if (command === 'process-runs') {
   // The query goes as it was given: a malformed one is what the caller wants answered (400).
   await printResponse(await fetch(new URL(`/api/v1/process-runs${name === undefined ? '' : `?${name}`}`, api), { headers: { cookie } }));
+} else if (command === 'audit') {
+  await printResponse(await fetch(new URL(`/api/v1/audit${name === undefined ? '' : `?${name}`}`, api), { headers: { cookie } }));
 } else if (command === 'processes') {
   await printResponse(await fetch(new URL('/api/v1/processes', api), { headers: { cookie } }));
 } else if (command === 'reports') {

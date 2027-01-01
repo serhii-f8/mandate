@@ -109,6 +109,14 @@ How many people:
   `gitea/gitea:28.3.0`, `postgres:17`, `quay.io/keycloak/keycloak:26.8.2`, `temporalio/server:1.32.2`,
   `temporalio/admin-tools:1.32.2`, `axllent/mailpit:v1.29.0` and `node:22-bookworm-slim`. Of ours, which are not
   published, the worker was built for `arm64` on this machine (ADR 0097) and the api was not.
+- **The walk.** 2027-01-01, `scripts/acceptance/demo.sh` from a fresh clone, on WSL 2 on Windows with Docker
+  Desktop, other containers running beside it: `up -d --wait` returned after **44 s**, every image on the machine and
+  api and worker built just before (the limit is 300 s). `alice` asked for `wontfix` on the two open issues of milestone
+  1.1, was refused as their approver, `dave` approved, Gitea had the labels, and the rollback put the old ones back.
+  `issues.set_labels` gives every issue of a call the same complete set of labels. The two issues carry different ones, so the
+  request is two change-sets, and two approvals.
+- **Without the credential** the connection test answers `preset code failed` and not that the credential is
+  missing, because the preset's search is code. The credential page shows that none is stored.
 
 ### By hand
 
@@ -126,6 +134,6 @@ Not run:
 - the quick start on a machine that never had the repository, with every image downloaded;
 - Docker Desktop on a Mac, or any `arm64` machine;
 - a start with the published images (none is published yet);
-- the walk from a request to an approval and a rollback in a browser;
+- the walk from a request to an approval and a rollback in a browser (the script uses the pages' API);
 - Claude Code as the client, end to end;
 - Claude or ChatGPT through a tunnel.

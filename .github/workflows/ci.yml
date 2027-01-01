@@ -85,6 +85,28 @@ jobs:
       - if: failure()
         run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
 
+  # The quick start's path: the demo from a fresh clone to a change that was approved and rolled back,
+  # with the images built from the checkout. Fails when the start takes more than five minutes.
+  demo:
+    if: github.event_name != 'schedule'
+    name: demo acceptance (NFR-21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/acceptance/demo.sh
+        env:
+          MANDATE_ACCEPT_LOG_DIR: ${{ runner.temp }}/acceptance-logs
+      - if: failure()
+        run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
+
   # The tracker profile on the two trackers whose sandboxes are too heavy for every push (GitLab
   # needs about 4 GiB and several minutes to start): once a week, with the dependency scan.
   trackers-weekly:
