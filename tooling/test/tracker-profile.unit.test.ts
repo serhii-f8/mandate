@@ -27,6 +27,12 @@ function rows(text: string): Map<string, string[]> {
 
 const codeSpans = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? '');
 
+/**
+ * The arguments an Operations cell names. `cursor`, the alternative to `page`, is written without a
+ * code span: the contract tests of the presets that page by number read the spans as what they take.
+ */
+const argumentsOf = (cell: string): string[] => [...codeSpans(cell), ...(cell.includes('(or cursor)') ? ['cursor'] : [])];
+
 /** The text of the section of `text` under the heading `## <title>`, up to the next `## `. */
 function section(text: string, title: string): string {
   const start = text.indexOf(`\n## ${title}\n`);
@@ -55,6 +61,14 @@ describe('NFR-19 tracker profile', () => {
     for (const [id, cells] of profile) {
       expect(cells[0], id).toMatch(/^(read|write|write_opaque)$/);
       expect(codeSpans(cells[1] ?? '').length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('PSET-14 the profile names cursor as the alternative to page on the two lists that page by argument', () => {
+    for (const id of OPERATIONS) {
+      const taken = argumentsOf(profile.get(id)?.[1] ?? '');
+      expect(taken.includes('cursor'), id).toBe(id === 'issues.search' || id === 'issues.milestones');
+      if (taken.includes('cursor')) expect(taken, id).toContain('page');
     }
   });
 
@@ -129,7 +143,7 @@ describe('NFR-19 tracker profile', () => {
         if (!status.startsWith('conforms')) continue;
         expect(operation, `${preset} ${id}`).toBeDefined();
         expect(operation?.risk, `${preset} ${id}`).toBe(profile.get(id)?.[0]);
-        const allowed = new Set([...codeSpans(profile.get(id)?.[1] ?? ''), 'scope']);
+        const allowed = new Set([...argumentsOf(profile.get(id)?.[1] ?? ''), 'scope']);
         const taken = Object.keys(operation?.input_schema.properties ?? {});
         for (const argument of taken) expect(allowed.has(argument), `${preset} ${id} argument ${argument}`).toBe(true);
         // What a row says it is without is a profile name, and the operation does not take it.

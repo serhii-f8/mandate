@@ -98,8 +98,8 @@ interface ProfileEntry {
    * (`values_arg`), so a write carries them there and not in arguments of their own.
    */
   readonly changes?: Readonly<Record<string, ArgumentType>>;
-  /** `pair`: pages by `page` and `page_size`. `declared`: that pair, or `none`. */
-  readonly paging?: 'pair' | 'declared';
+  /** `required`: pages by `page` and `page_size`, or by `cursor` and `page_size`. `declared`: either, or `none`. */
+  readonly paging?: 'required' | 'declared';
   /** The profile operations a write's manifest may read before through. */
   readonly readBefore?: readonly string[];
   /** A record of this read has `open`. */
@@ -110,15 +110,15 @@ const PROFILE: Readonly<Record<string, ProfileEntry>> = {
   search: {
     risk: 'read',
     needs: ['fields'],
-    args: { q: 'string', state: 'any', open: 'boolean', labels: 'strings', milestone: 'string', page: 'integer', page_size: 'integer', fields: 'strings', ids: 'strings' },
-    paging: 'pair',
+    args: { q: 'string', state: 'any', open: 'boolean', labels: 'strings', milestone: 'string', page: 'integer', cursor: 'string', page_size: 'integer', fields: 'strings', ids: 'strings' },
+    paging: 'required',
     open: true,
   },
   get_many: { risk: 'read', needs: ['ids', 'fields'], args: { ids: 'strings', fields: 'strings' }, paging: 'declared', open: true },
   update_fields: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { title: 'string', state: 'any', milestone: 'string' }, readBefore: ['get_many', 'search'] },
   set_labels: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { labels: 'strings' }, readBefore: ['get_many', 'search'] },
   comment: { risk: 'write_opaque', needs: ['id', 'body'], args: { id: 'string', body: 'string' } },
-  milestones: { risk: 'read', needs: ['fields'], args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', page_size: 'integer' }, paging: 'declared', open: true },
+  milestones: { risk: 'read', needs: ['fields'], args: { state: 'any', open: 'boolean', ids: 'strings', fields: 'strings', page: 'integer', cursor: 'string', page_size: 'integer' }, paging: 'declared', open: true },
   close_milestone: { risk: 'write', needs: ['ids', 'changes'], args: { ids: 'strings' }, changes: { open: 'boolean' }, readBefore: ['milestones'] },
 };
 
@@ -195,18 +195,30 @@ export function trackerProfileFindings(input: TrackerProfileInput): readonly Tra
     }
 
     if (entry.paging !== undefined) {
-      const paging = operation.paging;
-      if (operation.cursorPaging !== undefined) {
-        say(`pages by the cursor ${operation.cursorPaging.cursorArg}; the profile says page and page_size`);
-      } else if (paging === undefined) {
-        say(entry.paging === 'pair' ? 'declares no paging; the profile pages it by page and page_size' : 'declares no paging; a list read declares page and page_size, or none');
-      } else if (paging === 'none') {
-        if (entry.paging === 'pair') say('declares paging none; the profile pages it by page and page_size');
-      } else {
-        if (paging.pageArg !== 'page' || paging.pageSizeArg !== 'page_size') say(`pages by ${paging.pageArg} and ${paging.pageSizeArg}; the profile says page and page_size`);
-        if (operation.maxItems !== undefined && paging.pageSize > operation.maxItems) {
-          say(`its page of ${String(paging.pageSize)} is larger than the ${String(operation.maxItems)} records an answer may hold`);
+      if (Object.hasOwn(properties, 'cursor') && Object.hasOwn(properties, 'page')) say('takes both cursor and page; a list pages by one of them');
+      const { paging, cursorPaging } = operation;
+      // The page declaration of either form: the argument that says where a page starts, and the one the profile names for it.
+      const declared =
+        cursorPaging !== undefined
+          ? { startArg: cursorPaging.cursorArg, wanted: 'cursor', ...cursorPaging }
+          : paging === undefined || paging === 'none'
+            ? undefined
+            : { startArg: paging.pageArg, wanted: 'page', ...paging };
+      if (declared !== undefined) {
+        if (declared.startArg !== declared.wanted || declared.pageSizeArg !== 'page_size') {
+          say(`pages by ${declared.startArg} and ${declared.pageSizeArg}; the profile says ${declared.wanted} and page_size`);
         }
+        if (operation.maxItems !== undefined && declared.pageSize > operation.maxItems) {
+          say(`its page of ${String(declared.pageSize)} is larger than the ${String(operation.maxItems)} records an answer may hold`);
+        }
+      } else if (paging === undefined) {
+        say(
+          entry.paging === 'required'
+            ? 'declares no paging; the profile pages it by page and page_size, or by cursor and page_size'
+            : 'declares no paging; a list read declares page and page_size, cursor and page_size, or none',
+        );
+      } else if (entry.paging === 'required') {
+        say('declares paging none; the profile pages it by page and page_size, or by cursor and page_size');
       }
     }
 

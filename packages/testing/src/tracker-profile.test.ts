@@ -88,30 +88,66 @@ describe('PSET-14 the tracker profile as a suite', () => {
     expect(withOperation({ ...search, inputSchema: schema({ open: { type: 'string' }, page: { type: 'integer' }, page_size: { type: 'integer' }, fields: STRINGS }) })).toEqual(['issues.search: the argument open must be a boolean']);
   });
 
-  it('PSET-14 a search that does not page by page and page_size is a finding, and so is a list read without a declaration', () => {
+  it('PSET-14 a search that does not page by page or by cursor is a finding, and so is a list read without a declaration', () => {
     const { paging: _none, ...undeclared } = search; // eslint-disable-line @typescript-eslint/no-unused-vars -- the declaration is what is left out
-    expect(withOperation(undeclared)).toEqual(['issues.search: declares no paging; the profile pages it by page and page_size']);
+    expect(withOperation(undeclared)).toEqual(['issues.search: declares no paging; the profile pages it by page and page_size, or by cursor and page_size']);
+    expect(withOperation({ ...search, paging: 'none' })).toEqual(['issues.search: declares paging none; the profile pages it by page and page_size, or by cursor and page_size']);
     expect(withOperation({ ...search, paging: { pageArg: 'page', pageSizeArg: 'limit', pageSize: 50 } })).toEqual(['issues.search: pages by page and limit; the profile says page and page_size']);
     const { paging: _gone, ...bare } = milestones; // eslint-disable-line @typescript-eslint/no-unused-vars -- as above
-    expect(withOperation(bare)).toEqual(['issues.milestones: declares no paging; a list read declares page and page_size, or none']);
+    expect(withOperation(bare)).toEqual(['issues.milestones: declares no paging; a list read declares page and page_size, cursor and page_size, or none']);
   });
 
-  it('PSET-14 PRC-5 a list read that pages by cursor is a finding: the profile pages by page and page_size', () => {
-    const cursorPaging = { cursorArg: 'cursor', pageSizeArg: 'page_size', pageSize: 50 } as const;
-    const [cursorSearch, cursorMilestones] = profileOperationsOf({
-      policy: { operations: [search, milestones] },
-      paging: new Map([['issues.search', cursorPaging], ['issues.milestones', cursorPaging]]),
-      bindings: new Map(),
-    });
-    if (cursorSearch === undefined || cursorMilestones === undefined) throw new Error('two operations were given');
-    expect(cursorSearch).toMatchObject({ cursorPaging });
-    expect(cursorSearch).not.toHaveProperty('paging');
-    expect(withOperation(cursorSearch)).toEqual(['issues.search: pages by the cursor cursor; the profile says page and page_size']);
-    expect(withOperation(cursorMilestones)).toEqual(['issues.milestones: pages by the cursor cursor; the profile says page and page_size']);
+  const CURSOR = { cursorArg: 'cursor', pageSizeArg: 'page_size', pageSize: 50 } as const;
+  /** The operation as a preset that pages by cursor declares it: `cursor` in place of `page`, `cursorPaging` in place of `paging`. */
+  const byCursor = (operation: ProfileOperation, cursorPaging: NonNullable<ProfileOperation['cursorPaging']> = CURSOR): ProfileOperation => {
+    const { paging: _paging, ...rest } = operation; // eslint-disable-line @typescript-eslint/no-unused-vars -- a cursor replaces the page declaration
+    const { page: _page, ...properties } = (operation.inputSchema as { properties: Record<string, unknown> }).properties; // eslint-disable-line @typescript-eslint/no-unused-vars -- and the page argument
+    return { ...rest, inputSchema: schema({ ...properties, [cursorPaging.cursorArg]: { type: 'string' }, page_size: { type: 'integer' } }), cursorPaging };
+  };
+
+  it('PSET-14 a list read pages by page or by cursor: search and milestones with cursor and page_size have no finding', () => {
+    expect(withOperation(byCursor(search))).toEqual([]);
+    expect(withOperation(byCursor(milestones))).toEqual([]);
+    expect(withOperation({ ...milestones, paging: PAGED, inputSchema: schema({ ids: STRINGS, fields: STRINGS, page: { type: 'integer' }, page_size: { type: 'integer' } }) })).toEqual([]);
+    // get_many is read by ids: the profile names no paging argument for it, so only the declaration is looked at.
+    const { paging: _paging, ...bare } = getMany; // eslint-disable-line @typescript-eslint/no-unused-vars -- each form is given in turn
+    for (const declared of [{ paging: 'none' }, { paging: PAGED }, { cursorPaging: CURSOR }] as const) expect(withOperation({ ...bare, ...declared })).toEqual([]);
+  });
+
+  it('PSET-14 PRC-5 a list read pages by cursor under the names cursor and page_size; others are a finding', () => {
+    expect(withOperation(byCursor(search, { ...CURSOR, cursorArg: 'after' }))).toEqual([
+      'issues.search: takes the argument after, which the profile does not have for it',
+      'issues.search: pages by after and page_size; the profile says cursor and page_size',
+    ]);
+    expect(withOperation({ ...byCursor(milestones), cursorPaging: { ...CURSOR, pageSizeArg: 'limit' } })).toEqual(['issues.milestones: pages by cursor and limit; the profile says cursor and page_size']);
+  });
+
+  it('PSET-14 the argument cursor is a string', () => {
+    const operation = byCursor(search);
+    const { properties } = operation.inputSchema as { properties: Record<string, unknown> };
+    expect(withOperation({ ...operation, inputSchema: schema({ ...properties, cursor: { type: 'integer' } }) })).toEqual(['issues.search: the argument cursor must be a string']);
+  });
+
+  it('PSET-14 a list read that takes both cursor and page is a finding, whichever of the two it declares', () => {
+    const both = ['issues.search: takes both cursor and page; a list pages by one of them'];
+    const operation = byCursor(search);
+    const { properties } = operation.inputSchema as { properties: Record<string, unknown> };
+    const inputSchema = schema({ ...properties, page: { type: 'integer' } });
+    expect(withOperation({ ...operation, inputSchema })).toEqual(both);
+    expect(withOperation({ ...search, inputSchema })).toEqual(both);
+  });
+
+  it('PSET-14 PRC-5 the cursor declaration of a loaded configuration is what the check reads', () => {
+    const [loaded] = profileOperationsOf({ policy: { operations: [byCursor(search)] }, paging: new Map([['issues.search', CURSOR]]), bindings: new Map() });
+    if (loaded === undefined) throw new Error('one operation was given');
+    expect(loaded).toMatchObject({ cursorPaging: CURSOR });
+    expect(loaded).not.toHaveProperty('paging');
+    expect(withOperation(loaded)).toEqual([]);
   });
 
   it('PSET-14 a page larger than an answer of the operation may be is a finding', () => {
     expect(withOperation({ ...search, paging: { ...PAGED, pageSize: 200 }, maxItems: 100 })).toEqual(['issues.search: its page of 200 is larger than the 100 records an answer may hold']);
+    expect(withOperation({ ...byCursor(search, { ...CURSOR, pageSize: 200 }), maxItems: 100 })).toEqual(['issues.search: its page of 200 is larger than the 100 records an answer may hold']);
   });
 
   it('PSET-14 a write whose manifest does not read before through the profile is a finding', () => {

@@ -13,12 +13,12 @@ The profile is in addition to the [rules for presets](presets.md), which bind ev
 
 | Operation | Risk | Arguments | Fields of a record |
 | --- | --- | --- | --- |
-| `issues.search` | read | `q`, `state`, `open`, `labels`, `milestone`, `page`, `page_size`, `fields`, `ids` | `id`, `title`, `state`, `open`, `labels`, `milestone`, `assignees`, `updated_at`, `url` |
+| `issues.search` | read | `q`, `state`, `open`, `labels`, `milestone`, `page` (or cursor), `page_size`, `fields`, `ids` | `id`, `title`, `state`, `open`, `labels`, `milestone`, `assignees`, `updated_at`, `url` |
 | `issues.get_many` | read | `ids`, `fields` | as `issues.search`, plus `body` |
 | `issues.update_fields` | write | `ids`, `changes` (`title`, `state`, `milestone`) | |
 | `issues.set_labels` | write | `ids`, `changes` (`labels`) | |
 | `issues.comment` | write_opaque | `id`, `body` | |
-| `issues.milestones` | read | `state`, `open`, `ids`, `fields`, `page`, `page_size` | `id`, `title`, `state`, `open`, `due_on` |
+| `issues.milestones` | read | `state`, `open`, `ids`, `fields`, `page` (or cursor), `page_size` | `id`, `title`, `state`, `open`, `due_on` |
 | `issues.close_milestone` | write | `ids`, `changes` (`open`) | |
 
 A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `issues.search`
@@ -44,11 +44,13 @@ A `write` on issues has a manifest whose `read_before` is `issues.get_many` or `
   maps it to the tracker's states and its README says how. `state` stays beside it, with the
   tracker's own values. A process or a report written to the profile filters and counts by `open`
   and never names a state.
-- **Paging.** `issues.search` declares `paging` with `page` and `page_size`
-  ([processes](../guide/processes.md)), and its page is no larger than one answer may hold
-  (`response.max_items`). Every other list read declares `paging` too: the same pair, or `none`
-  when the tracker answers the whole list at once. A read that does not say how it pages cannot
-  feed a process step or a report.
+- **Paging.** `issues.search` declares `paging` and pages by `page` and `page_size`, or by
+  `cursor` and `page_size` ([processes](../guide/processes.md)), and its page is no larger than one
+  answer may hold (`response.max_items`). Every other list read declares `paging` too: one of the
+  two forms, or `none` when the tracker answers the whole list at once. A read that does not say
+  how it pages cannot feed a process step or a report. `cursor` is the alternative to `page`, for a
+  tracker that names the next page by a string: an operation takes one of the two, never both, and
+  a README does not list the other under `without`.
 - **A write takes its values in `changes`**, a required object with the keys the table names. A
   manifest takes the values of a change-set from one object argument (`values_arg`), so a value
   cannot be an argument of its own and cannot be implied by the operation's name.
