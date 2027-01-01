@@ -36,9 +36,10 @@ calls.
   of a configuration repository.
 - `api` and `worker` log each warning once when they load a revision (`configuration warning`), and
   the `config.load` audit row carries their number as `warnings`.
-- The warnings of this version: a paging declaration whose `page_arg` equals its `page_size_arg`,
+- The warnings of this version: a paging declaration whose `page_arg` or `cursor_arg` equals its `page_size_arg`,
   or whose `page_size` is larger than the operation's `response.max_items`;
-  a process step or report source that sets a page argument itself; a role that lists a process or
+  a `response.next_cursor` on an operation that does not page by cursor;
+  a process step or report source that sets a page or cursor argument itself; a role that lists a process or
   a report without granting an operation it calls; an `equals` or `in` condition of a report `where` over an input
   that is not required; a `wait_until` whose `args` refer to the record it waits for; a package of processes
   and reports only that declares `mandate.code`.
@@ -141,7 +142,7 @@ connections:
 | `fields_arg` | string | none | 1-128 characters; the argument that selects returned fields; for a write it defaults to, and must equal, `manifest.values_arg` or `manifest.records_arg` |
 | `manifest` | object | none | Required for `write`; allowed on `destructive`; not allowed on `read` or `write_opaque` |
 | `files` | list | none | Since 1.4.0. 1-5 file arguments; only on `write_opaque`, or `destructive` without a manifest, with an HTTP binding; see below |
-| `paging` | `none` or object | none | Since 1.5.0. Only on `read`. `none`: the upstream answers the whole list at once. Otherwise `page_arg` and `page_size_arg` (arguments of the operation; pages count from 1) and `page_size` (1-1000, default 100). A process step may take the items or the count of a read only when its operation declares `paging` |
+| `paging` | `none` or object | none | Since 1.5.0. Only on `read`. `none`: the upstream answers the whole list at once. By page number: `page_arg` and `page_size_arg` (arguments of the operation; pages count from 1) and `page_size` (1-1000, default 100). By cursor, since 1.8.0: `cursor_arg` (an optional string argument) in place of `page_arg`; an operation with an HTTP binding then needs `response.next_cursor`. A process step may take the items or the count of a read only when its operation declares `paging` |
 
 `upstream` takes one of three forms, chosen by its keys:
 
@@ -150,8 +151,8 @@ connections:
   `query`, `headers` and `body` take literals, `{ arg: name, default, join }` or
   `{ record: name, default, join }`. Each entry of `path_params`, `query` and `headers` is one such value, and
   `body` as a whole is one: to send an object, take it as one argument. Optional `response` has `items` (a dotted path to the list, or
-  `$` when the response body is the list itself), `total`, `flatten`,
-  `fields_from_arg` and `max_items` (1-500, default 100). `bulk` (not together with `body`) maps a
+  `$` when the response body is the list itself), `total`, `next_cursor` (since 1.8.0: a dotted path to
+  the cursor of the next page, for `paging` by cursor), `flatten`, `fields_from_arg` and `max_items` (1-500, default 100). `bulk` (not together with `body`) maps a
   bulk endpoint: `batch_id`, `body.wrap`, `body.nest`, and `status` with `path` (contains only
   `{batch_id}`), `items`, `index` or `key` (exactly one), `state` and `states` lists `ok`,
   `retriable`, `failed`, `open`. `idempotency.header` names the idempotency header of a

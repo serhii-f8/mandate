@@ -48,6 +48,7 @@ How much a source reads depends on what the operation declares:
 | The operation declares | The source reads | Complete |
 | --- | --- | --- |
 | `paging: { page_arg, page_size_arg }` | page after page until an empty page | yes, unless it reached `max_records` |
+| `paging: { cursor_arg, page_size_arg }` | page after page, each asked for with the cursor the one before it answered, until a page answers none | yes, unless it reached `max_records` |
 | `paging: none` | one call | yes, unless the upstream cut the answer |
 | no `paging` | one call | never: nothing says it was the whole list |
 
@@ -55,7 +56,8 @@ How much a source reads depends on what the operation declares:
 first `max_records` and marks everything computed from it as incomplete. So does a source whose
 upstream says there are more records than it returned, and a source that needs more than 100
 pages. A tracker that answers the same page twice fails the report (`read_failed`,
-`paging_ignored`): its operation declares paging the tracker does not do. Two pages count as
+`paging_ignored`): its operation declares paging the tracker does not do. So does one that answers
+the cursor it was asked for with, or five empty pages in a row with a cursor each. Two pages count as
 the same only when the records of the page differ from one another, so a source that asks for
 `fields: [open]` alone, to count, is read to its end.
 

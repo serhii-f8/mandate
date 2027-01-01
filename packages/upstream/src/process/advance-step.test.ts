@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
 import type { AuditEventInput, ProcessDefinition, ProcessRun, ProcessStep, RateCounter, ReadPage, UpstreamReader } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryChangeSetRepository, InMemoryProcessRunRepository, InMemoryRateCounter } from '@mandate/testing';
-import { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError } from './advance-step.js';
+import { MAX_EMPTY_CURSOR_PAGES } from '../repeated-page.js';
+import { createStepAdvancer, MAX_STEP_RECORDS, ProcessRunMissingError, readStep } from './advance-step.js';
 
 const yaml = (options: { approval?: 'always' | 'never'; callsPerMinute?: number; pageSize?: number; withoutMilestoneGrant?: boolean; expireAfterHours?: number; results?: readonly string[] } = {}): string => `version: 1
 ${options.results === undefined ? '' : `notifications:\n${options.results.map((id) => `  - { id: ${id}, kind: email, to: [${id}@example.test] }\n`).join('')}`}${options.expireAfterHours === undefined ? '' : `process_runs: { expire_after_hours: ${String(options.expireAfterHours)} }\n`}connections:
@@ -279,6 +280,86 @@ describe('PRC-3 PRC-7 a run goes on only while a role of its starter lists the p
   });
 });
 
+describe('PRC-5 a walk by cursor', () => {
+  const page = (items: readonly Record<string, unknown>[], nextCursor?: string, truncated = false): ReadPage => ({ ok: true, items, truncated, ...(nextCursor === undefined ? {} : { nextCursor }) });
+  const empty = (n: number): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `e${String(i + 1)}`));
+  /** Reads a step over an upstream that answers `pages` in order; a call past the last one fails the read. */
+  async function walk(pages: readonly ReadPage[], args: Record<string, unknown> = { state: 'open' }, pageSize = 2) {
+    const reader: FakeReader = new FakeReader(() => pages[reader.calls.length - 1] ?? { ok: false, code: 'not_scripted' });
+    const read = await readStep(reader, 'issues.search', args, { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize }, new Set(['id']));
+    return { read, calls: reader.calls.map((c) => c.args) };
+  }
+  const list = (n: number) => ({ ok: true, result: { kind: 'list', items: Array.from({ length: n }, (_, i) => ({ id: String(i + 1) })) }, items: n });
+  const ignored = { ok: false, stopCode: 'read_failed', code: 'paging_ignored' };
+
+  it('PRC-5 asks for the first page without a cursor, then with the cursor of the page before, and ends on the page without one', async () => {
+    const { read, calls } = await walk([page(issues(2), 'c1'), page(issues(2, 3), 'c2'), page(issues(2, 5))]);
+    expect(read).toEqual(list(6));
+    expect(calls).toEqual([
+      { state: 'open', limit: 2 },
+      { state: 'open', limit: 2, cursor: 'c1' },
+      { state: 'open', limit: 2, cursor: 'c2' },
+    ]);
+  });
+
+  it('PRC-5 a cursor or a page size among the arguments of the step is not sent: the walk starts at the first page', async () => {
+    const { calls } = await walk([page(issues(1))], { state: 'open', cursor: 'from-the-step', limit: 99 });
+    expect(calls).toEqual([{ state: 'open', limit: 2 }]);
+  });
+
+  it('PRC-5 ends on an empty page without a cursor', async () => {
+    expect((await walk([page(issues(2), 'c1'), page([])])).read).toEqual(list(2));
+    expect((await walk([page([])])).read).toEqual(list(0));
+  });
+
+  it('PRC-5 a short page and an empty page that answer a cursor do not end the walk', async () => {
+    expect((await walk([page(issues(1), 'c1'), page([], 'c2'), page(issues(2, 2))])).read).toEqual(list(3));
+  });
+
+  it('PRC-5 a cursor equal to the one sent stops the read paging_ignored', async () => {
+    const { read, calls } = await walk([page(issues(2), 'c1'), page(issues(2, 3), 'c1')]);
+    expect(read).toEqual(ignored);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('PRC-5 five empty pages in a row that each answer a new cursor stop the read paging_ignored', async () => {
+    const { read, calls } = await walk([page(issues(2), 'c1'), ...empty(MAX_EMPTY_CURSOR_PAGES), page(issues(1, 3))]);
+    expect(read).toEqual(ignored);
+    expect(calls).toHaveLength(1 + 5);
+  });
+
+  it('PRC-5 four empty pages followed by a full one do not stop the read, and the count starts again after it', async () => {
+    expect((await walk([...empty(4), page(issues(2), 'c1'), ...empty(4), page(issues(2, 3))])).read).toEqual(list(4));
+  });
+
+  it('PRC-5 a fifth empty page without a cursor is the end of the list', async () => {
+    expect((await walk([...empty(4), page([])])).read).toEqual(list(0));
+  });
+
+  it('PRC-5 a page equal to the one before it stops the read paging_ignored, also under a new cursor', async () => {
+    expect((await walk([page(issues(2), 'c1'), page(issues(2), 'c2')])).read).toEqual(ignored);
+  });
+
+  it('PRC-5 more records than a run may hold stop the read too_many_records', async () => {
+    const pages = [page(issues(MAX_STEP_RECORDS), 'c1'), page(issues(1, MAX_STEP_RECORDS + 1), 'c2')];
+    const { read, calls } = await walk(pages, {}, 1000);
+    expect(read).toEqual({ ok: false, stopCode: 'read_truncated', code: 'too_many_records' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('PRC-5 a page the upstream cut short stops the read, also when it answers a cursor: following it would skip the cut records', async () => {
+    const truncated = { ok: false, stopCode: 'read_truncated', code: 'truncated' };
+    expect((await walk([page(issues(2), undefined, true)])).read).toEqual(truncated);
+    const cut = await walk([page(issues(2), 'c1', true), page(issues(2, 3))]);
+    expect(cut.read).toEqual(truncated);
+    expect(cut.calls).toHaveLength(1);
+  });
+
+  it('PRC-5 a page that fails fails the read with its code', async () => {
+    expect((await walk([page(issues(2), 'c1'), { ok: false, code: 'timeout' }])).read).toEqual({ ok: false, stopCode: 'read_failed', code: 'timeout' });
+  });
+});
+
 describe('PRC-5 read steps', () => {
   it('PRC-5 PRC-7 a read whose operation no longer declares its paging, and whose items a later step takes, stops the run instead of reading one page', async () => {
     const t = await setup();
@@ -288,12 +369,14 @@ describe('PRC-5 read steps', () => {
     expect(t.reader.calls).toHaveLength(0);
   });
 
-  it('PRC-5 PRC-7 a read that pages by cursor is not read as if it paged by number: the run stops before a call', async () => {
-    const t = await setup();
+  it('PRC-5 a run walks a read that pages by cursor to its end, reduced to the referenced fields', async () => {
+    const answers: ReadPage[] = [{ ok: true, items: issues(2), truncated: false, nextCursor: 'c1' }, { ok: true, items: issues(1, 3), truncated: false }];
+    const t = await setup({ reader: new FakeReader(() => answers.shift() ?? { ok: false, code: 'not_scripted' }) });
     t.state.configuration = { ...t.state.configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 2 }]]) };
-    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'ended', status: 'stopped', stopCode: 'read_truncated' });
-    expect(await t.stepRow(0)).toMatchObject({ status: 'stopped', code: 'paging_undeclared' });
-    expect(t.reader.calls).toHaveLength(0);
+    expect(await t.activities.advanceStep(RUN, 0, CS)).toEqual({ kind: 'next' });
+    expect(await t.stepRow(0)).toMatchObject({ status: 'read_done', result: { kind: 'list', items: [{ id: '1' }, { id: '2' }, { id: '3' }] } });
+    // PRC-4: one step is one decision, however many pages it has.
+    expect(t.rows('policy.decision')).toHaveLength(1);
   });
 
   it('PRC-5 a paged read is walked to its end and kept reduced to the referenced fields', async () => {

@@ -33,6 +33,14 @@ both `page_arg` and `cursor_arg` is refused.
 dotted path like `items` and `total`. A code operation returns `nextCursor` beside its `items`. No cursor
 means that there is no further page. The cursor is opaque to the platform.
 
+**The walk.** A process step, its guard and a report source share one walk. The first page is asked for
+without a cursor, also when the arguments hold one; the walk ends at the page that answers none. It fails
+`paging_ignored` when a page answers the cursor it was asked for with, when five empty pages in a row each
+answer a next cursor, or when a page repeats the one before it. A page that was cut short ends it as
+before, whatever cursor it answers: the records cut off are not behind that cursor. A run keeps its limit
+of 5000 records. A report source may take 100 pages whatever its `max_records`, because pages by cursor may
+be short or empty before the end; by page number the limit is still derived from `max_records`.
+
 **What the loader checks.** The checks of the page form apply, with the same messages and `cursor_arg` in
 place of `page_arg`. New ones:
 
@@ -76,4 +84,18 @@ not `none`, and the semver gate refuses it.
 
 ## Verified
 
-To be completed when the walkers follow the cursor.
+2027-01-01, on this branch, against a fake upstream; no live system was called:
+
+- `pnpm --filter @mandate/upstream test`: 340 tests passed. The walk of a step and of a report source:
+  the cursors sent, the end, a cursor that does not move, four and five empty pages, a repeated page, a
+  cut page that answers a cursor, the record and page limits. The tests of the page-number walk are
+  unchanged and pass.
+- `pnpm --filter @mandate/worker test:int`: 31 files, 386 tests passed, the replay of every committed
+  workflow history among them. `cursor-paging.int.test.ts` reads an operation mapped with
+  `response.next_cursor` through the production reader and adapter. A process wrote every record of three
+  pages, the second of them empty. Its guard found a record that had appeared behind an empty first page,
+  and nothing was written. A report over the same read was complete.
+- The unit suites of `packages/testing` (368), `packages/config` (871), `packages/extension-kit` (29) and
+  `tooling` (315) passed.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint`: exit 0. `node tooling/versioning/api-report.mjs <name> --check`
+  for the four reports: current. `node tooling/versioning/semver-gate.mjs`: all four changes additive.

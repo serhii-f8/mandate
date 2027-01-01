@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { loadConfigurationSources, type LoadedConfiguration } from '@mandate/config';
+import { loadConfigurationSources, type LoadedConfiguration, type OperationPaging } from '@mandate/config';
 import type { RateCounter, ReadPage, ReportDefinition, UpstreamReader } from '@mandate/core';
 import { InMemoryAuditLog, InMemoryRateCounter } from '@mandate/testing';
-import { runReport } from './run-report.js';
+import { MAX_EMPTY_CURSOR_PAGES } from '../repeated-page.js';
+import { MAX_REPORT_SOURCE_PAGES, runReport } from './run-report.js';
 
 const yaml = (options: { callsPerMinute?: number; pageSize?: number; maxRecords?: number; onlyOpen?: boolean; pinned?: boolean; denyTitle?: boolean; reportsPerMinute?: number; whereKind?: boolean; whereAbsentKind?: boolean } = {}): string => `version: 1
 connections:
@@ -114,6 +115,91 @@ async function setup(options: Parameters<typeof yaml>[0] & { reader?: FakeReader
   return { run, audit, reader, configuration };
 }
 
+describe('RPT-4 PRC-5 a source that pages by cursor', () => {
+  const page = (items: readonly Record<string, unknown>[], nextCursor?: string, rest: { truncated?: boolean; total?: number } = {}): ReadPage => ({ ok: true, items, truncated: false, ...rest, ...(nextCursor === undefined ? {} : { nextCursor }) });
+  const from = (first: number, n: number): Record<string, unknown>[] => issues(first + n - 1).slice(first - 1);
+  const empty = (n: number): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `e${String(i + 1)}`));
+  /** Views the report over a tracker that answers `pages` of issues in order; a call past the last one fails. */
+  async function view(pages: readonly ReadPage[] | ((call: number) => ReadPage), options: { maxRecords?: number } = {}) {
+    let call = 0;
+    const reader = tracker(0, (operationId) => {
+      if (operationId !== 'issues.search') return undefined;
+      call += 1;
+      return typeof pages === 'function' ? pages(call) : (pages[call - 1] ?? { ok: false, code: 'not_scripted' });
+    });
+    const paging = new Map<string, OperationPaging>([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 2 }], ['milestones.list', 'none']]);
+    const t = await setup({ ...options, reader, paging });
+    const outcome = await t.run();
+    return { stat: outcome.ok ? outcome.result.blocks[0] : outcome, table: outcome.ok ? outcome.result.blocks[3] : undefined, calls: reader.calls.filter((c) => c.operationId === 'issues.search').map((c) => c.args) };
+  }
+  const whole = (value: number) => ({ kind: 'stat', title: 'Issues', value, complete: true });
+  const cut = (value: number) => ({ kind: 'stat', title: 'Issues', value, complete: false, read: value });
+  const ignored = { ok: false, code: 'read_failed', source: 'issues', reason: 'paging_ignored' };
+
+  it('RPT-4 asks for the first page without a cursor, then with the cursor of the page before, and is complete at the page without one', async () => {
+    const { stat, table, calls } = await view([page(from(1, 2), 'c1'), page(from(3, 2), 'c2'), page(from(5, 2))]);
+    expect(stat).toEqual(whole(6));
+    expect(table).toMatchObject({ rows: ['1', '2', '3', '4', '5', '6'].map((id) => [id, `Issue ${id}`]) });
+    const args = { state: 'open', fields: ['id', 'title'], limit: 2 };
+    expect(calls).toEqual([args, { ...args, cursor: 'c1' }, { ...args, cursor: 'c2' }]);
+  });
+
+  it('RPT-4 is complete at an empty page without a cursor, and goes on after a short or an empty page with one', async () => {
+    expect((await view([page(from(1, 2), 'c1'), page([])])).stat).toEqual(whole(2));
+    expect((await view([page(from(1, 1), 'c1'), page([], 'c2'), page(from(2, 1))])).stat).toEqual(whole(2));
+  });
+
+  it('RPT-4 a cursor equal to the one sent fails the report', async () => {
+    expect((await view([page(from(1, 2), 'c1'), page(from(3, 2), 'c1')])).stat).toEqual(ignored);
+  });
+
+  it('RPT-4 five empty pages in a row that each answer a new cursor fail the report; four followed by a full page do not', async () => {
+    const five = await view([...empty(MAX_EMPTY_CURSOR_PAGES), page(from(1, 2))]);
+    expect(five.stat).toEqual(ignored);
+    expect(five.calls).toHaveLength(5);
+    expect((await view([...empty(4), page(from(1, 2), 'c1'), ...empty(4), page(from(3, 2))])).stat).toEqual(whole(4));
+  });
+
+  it('RPT-4 a page equal to the one before it fails the report: no record is counted twice', async () => {
+    expect((await view([page(from(1, 2), 'c1'), page(from(1, 2), 'c2')])).stat).toEqual(ignored);
+  });
+
+  it('RPT-4 more than max_records is cut and incomplete; exactly max_records is complete', async () => {
+    const over = await view([page(from(1, 2), 'c1'), page(from(3, 2), 'c2'), page(from(5, 2))], { maxRecords: 3 });
+    expect(over.stat).toEqual(cut(3));
+    expect(over.calls).toHaveLength(2);
+    expect((await view([page(from(1, 2), 'c1'), page(from(3, 2))], { maxRecords: 4 })).stat).toEqual(whole(4));
+  });
+
+  it('RPT-4 pages shorter than the declared size do not make a list within max_records incomplete', async () => {
+    // Four records, one a page: more pages than max_records / page_size allows for.
+    const pages = [page(from(1, 1), 'c1'), page(from(2, 1), 'c2'), page(from(3, 1), 'c3'), page(from(4, 1))];
+    expect((await view(pages, { maxRecords: 4 })).stat).toEqual(whole(4));
+  });
+
+  it('RPT-5 is never read for more than 100 pages, and a list that ends on the hundredth is complete', async () => {
+    const endless = await view((call) => page(from(call, 1), `c${String(call)}`));
+    expect(endless.stat).toEqual(cut(100));
+    expect(endless.calls).toHaveLength(MAX_REPORT_SOURCE_PAGES);
+    expect((await view((call) => page(from(call, 1), call === 100 ? undefined : `c${String(call)}`))).stat).toEqual(whole(100));
+  });
+
+  it('RPT-4 a total above what was read is incomplete, a total equal to it complete', async () => {
+    expect((await view([page(from(1, 2), 'c1', { total: 10 }), page(from(3, 1))])).stat).toEqual(cut(3));
+    expect((await view([page(from(1, 2), 'c1', { total: 3 }), page(from(3, 1), undefined, { total: 3 })])).stat).toEqual(whole(3));
+  });
+
+  it('RPT-4 a page the upstream cut short ends the source incomplete, also when it answers a cursor: following it would skip the cut records', async () => {
+    const { stat, calls } = await view([page(from(1, 2), 'c1', { truncated: true }), page(from(3, 2))]);
+    expect(stat).toEqual(cut(2));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('RPT-5 a page that fails fails the report with its code', async () => {
+    expect((await view([page(from(1, 2), 'c1'), { ok: false, code: 'timeout' }])).stat).toEqual({ ...ignored, reason: 'timeout' });
+  });
+});
+
 describe('RPT-5 running a report as its viewer', () => {
   it('RPT-5 reads every source as the viewer, walks the pages, and answers the computed report', async () => {
     const t = await setup();
@@ -191,12 +277,6 @@ describe('RPT-5 running a report as its viewer', () => {
     expect(reader.calls.filter((c) => c.operationId === 'issues.search')).toHaveLength(2);
     // AUD-1: the attempt is on record with its code, and nothing of what was asked or answered.
     expect(t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.outcome, r.details])).toEqual([['error', { code: 'read_failed', source: 'issues', reason: 'paging_ignored' }]]);
-  });
-
-  it('RPT-4 PRC-5 a source that pages by cursor is not read as if it paged by number: the report fails before a call of it', async () => {
-    const t = await setup({ paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 2 }]]) });
-    expect(await t.run()).toEqual({ ok: false, code: 'read_failed', source: 'issues', reason: 'paging_undeclared' });
-    expect(t.reader.calls).toHaveLength(0);
   });
 
   const viewed = (t: { audit: InMemoryAuditLog }) => t.audit.events.filter((r) => r.action === 'report.viewed').map((r) => [r.actor, r.subject, r.outcome, r.details]);

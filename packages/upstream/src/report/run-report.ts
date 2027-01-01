@@ -11,7 +11,7 @@
  */
 import { isCursorPaging, type LoadedConfiguration } from '@mandate/config';
 import { computeReport, reportTableRows, reportWhereInputs, resolveArgs, resolveWindow, rolesOf, type ActivityRecords, type ReportCallSource, type ReportRecordsSource, type AuditLog, type Caller, type RateCounter, type ReportDefinition, type ReportResult, type ReportTableRows, type ReportSourceData, type UpstreamReader } from '@mandate/core';
-import { repeatedPage } from '../repeated-page.js';
+import { pageWalk } from '../repeated-page.js';
 import { authorizeOperationCall } from '../call/authorize.js';
 import { minuteWindow } from '../call/rate-window.js';
 import { snapshotOf } from '../call/snapshot.js';
@@ -58,7 +58,7 @@ export const MAX_REPORT_SOURCE_PAGES = 100;
 
 /**
  * Reads one source: every page up to its record limit. Complete only when nothing says there is
- * more: no cut answer, no total above what was read, and a walk that reached an empty page.
+ * more: no cut answer, no total above what was read, and a walk that reached its end.
  */
 async function readSource(
   reader: UpstreamReader,
@@ -76,24 +76,22 @@ async function readSource(
     const more = read.truncated || paging === undefined || (read.total !== undefined && read.total > items.length);
     return items.length > source.maxRecords || more ? cut() : { items, complete: true };
   }
-  // RPT-4: no walk by cursor yet; increment 15 task 5 replaces this stop with it.
-  if (isCursorPaging(paging)) return { failed: 'paging_undeclared' };
-  const lastPage = Math.min(Math.ceil(source.maxRecords / paging.pageSize) + 1, MAX_REPORT_SOURCE_PAGES);
-  let previous: readonly Record<string, unknown>[] | undefined;
+  // By page number a full source ends within its record limit and one empty page. By cursor a page may
+  // be short or empty before the end, so the record limit says nothing about the number of pages.
+  const lastPage = isCursorPaging(paging) ? MAX_REPORT_SOURCE_PAGES : Math.min(Math.ceil(source.maxRecords / paging.pageSize) + 1, MAX_REPORT_SOURCE_PAGES);
+  const walk = pageWalk(paging, args);
   let total: number | undefined;
   for (let page = 1; page <= lastPage; page += 1) {
-    const read = await reader.read(source.call, { ...args, [paging.pageArg]: page, [paging.pageSizeArg]: paging.pageSize });
+    const read = await reader.read(source.call, walk.args());
     if (!read.ok) return { failed: read.code };
-    // An upstream that ignores the page argument answers the same page again: counting it twice
-    // would show a number that is too high, so the report fails instead.
-    if (repeatedPage(read.items, previous)) return { failed: 'paging_ignored' };
-    previous = read.items;
+    const next = walk.take(read);
+    // Counting a page twice would show a number that is too high, so the report fails instead.
+    if (next === 'ignored') return { failed: 'paging_ignored' };
     if (read.total !== undefined) total = Math.max(total ?? 0, read.total);
     items.push(...read.items);
     if (read.truncated || items.length > source.maxRecords) return cut();
-    // Only an empty page ends the walk: an upstream may cap its pages below the declared size.
     // An upstream that named a larger total stopped serving before its end.
-    if (read.items.length === 0) return total !== undefined && total > items.length ? cut() : { items, complete: true };
+    if (next === 'end') return total !== undefined && total > items.length ? cut() : { items, complete: true };
   }
   return cut();
 }

@@ -25,9 +25,16 @@ export const STARTER = 'alice';
 /** TRG-1: the trigger of `release.close` in the test configuration. */
 export const TRIGGER_ID = 'nightly';
 
+/** Where `issues.walk` is read: a fake cursor upstream in the tests that read it. */
+const TRACKER_URL = 'https://tracker.example.test';
+export const TRACKER_CREDENTIAL = 'tracker-token';
+/** RPT-4: the report over `issues.walk`. */
+export const WALK_REPORT = 'issues.walked';
+
 const SOURCE = `version: 1
 connections:
   - { id: magento, adapter: openapi, base_url: https://shop.example.test/rest, credential_ref: magento-integration, auth: { scheme: bearer } }
+  - { id: tracker, adapter: openapi, base_url: ${TRACKER_URL}, credential_ref: ${TRACKER_CREDENTIAL}, auth: { scheme: bearer }, allow_private_network: true }
 changesets: { expire_after_hours: 10, failure_threshold: 0.5, items_per_workflow_run: 100 }
 operations:
   - id: issues.search
@@ -42,6 +49,19 @@ operations:
       properties: { state: { type: string }, fields: { type: array, items: { type: string } }, page: { type: integer }, limit: { type: integer } }
     fields_arg: fields
     paging: { page_arg: page, page_size_arg: limit, page_size: 2 }
+  # Pages by cursor (ADR 0099).
+  - id: issues.walk
+    connection: tracker
+    risk: read
+    description: Every issue in a state.
+    upstream: { method: GET, path: /issues, query: { state: { arg: state }, cursor: { arg: cursor }, limit: { arg: limit } }, response: { items: issues, next_cursor: page.next, fields_from_arg: fields } }
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [state, fields]
+      properties: { state: { type: string }, fields: { type: array, items: { type: string } }, cursor: { type: string }, limit: { type: integer } }
+    fields_arg: fields
+    paging: { cursor_arg: cursor, page_size_arg: limit, page_size: 2 }
   - id: catalog.get_products
     connection: magento
     risk: read
@@ -83,13 +103,24 @@ processes:
       - { id: nightly, schedule: { cron: '0 2 * * *' }, as: release-bot, input: { state: closed } }
     steps:
       - { id: declared, call: issues.search, args: { state: { input: state }, fields: [id] } }
+reports:
+  - id: ${WALK_REPORT}
+    title: Issues
+    input_schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string } } }
+    sources:
+      - { id: issues, call: issues.walk, args: { state: { input: state }, fields: [id] } }
+    blocks:
+      - stat: { title: Issues, source: issues, count: true }
+      - table: { title: List, source: issues, columns: [id] }
 service_accounts:
   - { client_id: release-bot, role: releaser }
 roles:
   - id: releaser
     processes: [release.close]
+    reports: [${WALK_REPORT}]
     grants: &grants
       - { operation: issues.search, scope: { state: [open, closed] } }
+      - { operation: issues.walk, scope: { state: [open, closed] } }
       - { operation: catalog.update_content, scope: { brand: [acme] } }
     approval: { required: never }
   - id: approving_releaser
@@ -110,8 +141,8 @@ role_mapping:
   - { group: reviewers, roles: [reviewer] }
 `;
 
-export async function processConfiguration(): Promise<LoadedConfiguration> {
-  const loaded = await loadConfigurationSources([{ file: 'process.yaml', text: SOURCE }]);
+export async function processConfiguration(trackerUrl = TRACKER_URL): Promise<LoadedConfiguration> {
+  const loaded = await loadConfigurationSources([{ file: 'process.yaml', text: SOURCE.replace(TRACKER_URL, trackerUrl) }]);
   if (!loaded.ok) throw new Error(`process test configuration invalid: ${JSON.stringify(loaded.issues)}`);
   return loaded.configuration;
 }

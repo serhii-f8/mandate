@@ -82,6 +82,24 @@ Two rules for you:
 - Keep `MANDATE_TEMPORAL_KEYS` and `MANDATE_MASTER_KEYS` the same across the upgrade, and never remove a
   key that open workflows or stored credentials still use.
 
+## Upgrading to 1.8.0
+
+1.8.0 is additive: the configuration schema is 1.7.0 and the connector SDK 1.6.0, and a configuration
+or a preset that loads on 1.7.0 loads unchanged. There is no migration.
+
+New and optional: a read may declare that it pages by a cursor, and a process or a report then reads it
+to its end ([Processes](processes.md#declare-it)). To use it in a preset of your own:
+
+1. Give the operation an optional string argument for the cursor.
+2. Say where the next cursor is: `response.next_cursor` for an HTTP binding, `nextCursor` beside `items`
+   in what a code operation returns. Leave it out on the last page, and only there.
+3. Declare `paging: { cursor_arg, page_size_arg, page_size }` in place of `page_arg`.
+4. Declare `"sdk": "^1.6.0"` in `package.json` (`mandate.sdk`). An older platform then refuses the preset
+   with `preset_sdk_incompatible` instead of failing on a key it does not know.
+
+Replace every `worker` and `api` instance before you apply a configuration that uses the form: an
+instance still on 1.7.0 refuses it.
+
 ## Upgrading to 1.7.0
 
 1.7.0 is additive for configurations: a configuration that loads on 1.6.0 loads on 1.7.0, with

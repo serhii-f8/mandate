@@ -146,7 +146,8 @@ A preset that uses a feature added in a minor declares that minor: one that decl
 SDK 1.1.0 and says `"sdk": "^1.1.0"` (see [Presets](presets.md#parameters)); one that uses
 `records_arg`, `action`, `checks` or `lookups` needs SDK 1.2.0 and says `"sdk": "^1.2.0"`; one that uses
 `verify_after` needs SDK 1.3.0 and says `"sdk": "^1.3.0"`; one that uses `files` needs SDK 1.4.0 and says
-`"sdk": "^1.4.0"`; one that declares `paging` on an operation needs SDK 1.5.0 and says `"sdk": "^1.5.0"`.
+`"sdk": "^1.4.0"`; one that declares `paging` on an operation needs SDK 1.5.0 and says `"sdk": "^1.5.0"`;
+one whose `paging` names a `cursor_arg` needs SDK 1.6.0 and says `"sdk": "^1.6.0"`.
 Presets before 1.0 declared `^0.6.0`; that range does not match 1.0.0, so a preset you wrote earlier
 needs its range changed, and a rebuild, after you upgrade. See [Presets](presets.md).
 

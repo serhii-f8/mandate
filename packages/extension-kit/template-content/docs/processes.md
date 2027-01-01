@@ -71,10 +71,28 @@ What the parts mean:
   the submission to the starter in both cases.
 
 A step that takes the items or the count of a read needs to know it has the whole list. The read
-operation says so with `paging`: `none` when the upstream answers everything at once, or its page
-and page-size arguments. A run asks for page after page until one is empty, so a server that caps its
-pages below the declared size is still read to its end. The loader refuses a process whose list read declares neither, and a run
-that reads more than 5000 records, or gets an answer the upstream cut short, stops instead of acting
+operation says so with `paging`, in one of three forms:
+
+- `none`: the upstream answers everything at once.
+- `{ page_arg, page_size_arg }`: the run asks for page after page until one is empty, so a server that
+  caps its pages below the declared size is still read to its end.
+- `{ cursor_arg, page_size_arg }`, since 1.8.0: each page answers the cursor of the next. The run asks
+  for the first page without a cursor and hands each cursor back, until a page answers none. A short or
+  an empty page with a cursor is not the end.
+
+An operation mapped to HTTP says with `response.next_cursor` where the cursor is:
+
+```yaml
+upstream:
+  method: GET
+  path: /issues
+  query: { cursor: { arg: cursor }, limit: { arg: limit } }
+  response: { items: issues, next_cursor: page.next }
+paging: { cursor_arg: cursor, page_size_arg: limit, page_size: 100 }
+```
+
+The loader refuses a process whose list read declares none of them, and a run
+that reads more than 5000 records, or gets an answer that was cut short, stops instead of acting
 on part of the list.
 
 ### When a guard is checked
@@ -183,7 +201,7 @@ last one. A run that cannot go on ends `stopped` with one code:
 | `invalid_arguments` | The resolved arguments are not valid for the operation. |
 | `requirement_failed` | A `require` of the step did not hold, when it was prepared or [before its write](#when-a-guard-is-checked); the step carries the requirement's code. |
 | `read_truncated` | A read gave more than 5000 records, or an answer the upstream cut short. |
-| `read_failed` | A read failed upstream, or the upstream answered the same page twice (step code `paging_ignored`): it ignores the page argument the operation declares. Pages whose records are all alike, as when the read asks only for `open`, are not taken for a repeat. |
+| `read_failed` | A read failed upstream, or the upstream answered the same page twice (step code `paging_ignored`): it ignores the page argument the operation declares. A read by cursor ends the same way when a page answers the cursor it was asked for with, or when five empty pages in a row each answer another. Pages whose records are all alike, as when the read asks only for `open`, are not taken for a repeat. |
 | `operation_missing` | The operation is no longer defined or enabled. |
 | `preparation_failed` | The step could not be prepared. |
 | `expired` | No progress for `process_runs.expire_after_hours` (168 by default). A step that waits as declared is progress. |

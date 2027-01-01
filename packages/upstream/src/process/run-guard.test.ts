@@ -287,12 +287,26 @@ describe('PRC-15 the guards of a run step are asked again before its first write
     expect(t.calls).toHaveLength(0);
   });
 
-  it('PRC-15 PRC-5 a guard over a read that pages by cursor is not read as if it paged by number', async () => {
+  it('PRC-15 PRC-5 a guard over a read that pages by cursor walks the whole list', async () => {
     const configuration = await config();
-    const t = await setup({ configuration: { ...configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 50 }]]) } });
-    expect(await t.check()).toEqual({ ok: false, outcome: 'read_truncated' });
-    expect(await t.stepRow()).toMatchObject({ code: 'paging_undeclared' });
-    expect(t.calls).toHaveLength(0);
+    const t = await setup({
+      configuration: { ...configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 50 }]]) },
+      // Nothing on the first page, one open issue on the page its cursor leads to.
+      answer: (operationId, args) => (operationId === 'issues.milestone' ? page([{ state: 'open' }]) : args.cursor === 'c1' ? page([{ id: '7' }]) : { ...page([]), nextCursor: 'c1' }),
+    });
+    expect(await t.check()).toEqual({ ok: false, outcome: 'requirement_failed' });
+    expect(await t.stepRow()).toMatchObject({ code: 'issues_still_open' });
+    expect(t.calls.filter((c) => c.operationId === 'issues.search').map((c) => [c.args.cursor, c.args.limit])).toEqual([[undefined, 50], ['c1', 50]]);
+  });
+
+  it('PRC-15 PRC-5 a guard read whose cursor does not move is thrown, so it is retried', async () => {
+    const configuration = await config();
+    const t = await setup({
+      configuration: { ...configuration, paging: new Map([['issues.search', { cursorArg: 'cursor', pageSizeArg: 'limit', pageSize: 50 }]]) },
+      answer: () => ({ ...page([]), nextCursor: 'c1' }),
+    });
+    await expect(t.check()).rejects.toThrow('guard read: paging_ignored');
+    expect(t.calls).toHaveLength(2);
   });
 
   it('PRC-15 a read that fails is thrown, so it is retried: the run stays running and the next check decides', async () => {
