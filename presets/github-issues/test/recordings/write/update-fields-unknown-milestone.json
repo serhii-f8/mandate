@@ -89,6 +89,21 @@
           }
         ]
       }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
     }
   ]
 }

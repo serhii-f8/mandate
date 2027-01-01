@@ -7,8 +7,9 @@
  * filtered by number, and GitHub answers pull requests among the issues. Errors name the response
  * code and status only, never upstream text (SEC-3, SEC-5).
  *
- * Both lists page by cursor (PRC-5). The cursor is GitHub's page number; a page that is not full is
- * the last one. The code sees no response header, so GitHub's own `Link` cannot be followed.
+ * Both lists page by cursor (PRC-5). The cursor is GitHub's page number, and a list ends on an empty
+ * page only: GitHub does not promise that a page before the last is full, and the code sees no
+ * response header, so GitHub's own `Link` cannot be followed.
  */
 import type { CodeContext, CodeReadResult, WriteRecord } from '@mandate/connector-sdk';
 import { parseGetManyArgs, parseMilestonesArgs, parseSearchArgs } from './args.js';
@@ -66,6 +67,7 @@ export async function searchIssues(ctx: CodeContext, args: unknown): Promise<Cod
     const res = await send(ctx, { method: 'GET', path: `${base}/issues`, query: { ...filter, page } });
     if (!res.ok) throw failure('issue search', res);
     if (!Array.isArray(res.json)) throw new Error('issue search: invalid response');
+    if (res.json.length === 0) return { items: [] };
     const items: WriteRecord[] = [];
     for (const raw of res.json as unknown[]) {
       const issue = issueOrSkip(raw, 'issue search');
@@ -79,7 +81,6 @@ export async function searchIssues(ctx: CodeContext, args: unknown): Promise<Cod
       delete found.body;
       items.push(found);
     }
-    if (res.json.length < a.pageSize) return { items };
     if (items.length > 0) return { items, nextCursor: String(page + 1) };
   }
   return { items: [], nextCursor: String(end) };
@@ -132,7 +133,7 @@ export async function listMilestones(ctx: CodeContext, args: unknown): Promise<C
     if (!res.ok) throw failure('milestone list', res);
     if (!Array.isArray(res.json)) throw new Error('milestone list: invalid response');
     const items = (res.json as unknown[]).map((raw) => ({ ...milestoneOrThrow(raw) }));
-    return items.length < a.pageSize ? { items } : { items, nextCursor: next };
+    return items.length === 0 ? { items } : { items, nextCursor: next };
   }
   const found: WriteRecord[] = [];
   for (const id of a.ids) {

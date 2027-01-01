@@ -79,6 +79,21 @@
           }
         ]
       }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "6"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
     }
   ]
 }

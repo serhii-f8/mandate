@@ -138,6 +138,15 @@
           "per_page": "2",
           "page": "5"
         }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/issues",
+        "query": {
+          "state": "all",
+          "per_page": "2",
+          "page": "6"
+        }
       }
     ],
     "expect": {
@@ -177,6 +186,15 @@
       },
       {
         "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
+        }
+      },
+      {
+        "method": "GET",
         "path": "/repos/acme/website/issues",
         "query": {
           "state": "open",
@@ -190,6 +208,7 @@
       "ids": [
         "9"
       ],
+      "next_cursor": "2",
       "open": true,
       "milestone": "1.1"
     }
@@ -227,6 +246,7 @@
       "ids": [
         "9"
       ],
+      "next_cursor": "2",
       "open": true
     }
   },
@@ -260,6 +280,7 @@
         "5",
         "2"
       ],
+      "next_cursor": "2",
       "open": false
     }
   },
@@ -296,7 +317,8 @@
       "ids": [
         "9",
         "2"
-      ]
+      ],
+      "next_cursor": "2"
     }
   },
   {
@@ -357,6 +379,15 @@
       },
       {
         "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
+        }
+      },
+      {
+        "method": "GET",
         "path": "/repos/acme/website/issues",
         "query": {
           "state": "all",
@@ -371,6 +402,7 @@
         "9",
         "5"
       ],
+      "next_cursor": "2",
       "milestone": "1.1"
     }
   },
@@ -396,6 +428,15 @@
           "state": "all",
           "per_page": "100",
           "page": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
         }
       }
     ],
@@ -510,6 +551,7 @@
         "1",
         "2"
       ],
+      "next_cursor": "2",
       "titles": [
         "1.0",
         "1.1"
@@ -546,6 +588,7 @@
       "ids": [
         "2"
       ],
+      "next_cursor": "2",
       "open": true
     }
   },
@@ -579,6 +622,7 @@
       "ids": [
         "1"
       ],
+      "next_cursor": "2",
       "open": false
     }
   },

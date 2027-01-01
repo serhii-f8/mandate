@@ -12,6 +12,15 @@
         }
       },
       {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
+        }
+      },
+      {
         "method": "PATCH",
         "path": "/repos/acme/website/issues/4",
         "body": {
@@ -33,6 +42,15 @@
           "per_page": "100",
           "page": "1"
         }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/milestones",
+        "query": {
+          "state": "all",
+          "per_page": "100",
+          "page": "2"
+        }
       }
     ]
   },
@@ -45,6 +63,14 @@
         "query": {
           "per_page": "100",
           "page": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/labels",
+        "query": {
+          "per_page": "100",
+          "page": "2"
         }
       },
       {
@@ -68,6 +94,14 @@
         "query": {
           "per_page": "100",
           "page": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/repos/acme/website/labels",
+        "query": {
+          "per_page": "100",
+          "page": "2"
         }
       }
     ]

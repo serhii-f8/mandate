@@ -76,7 +76,7 @@ describe('OPS-6 GitHub field writer', () => {
   });
 
   it('OPS-6 null removes the milestone without a lookup, and the list is read once for the batch', async () => {
-    const r = replay([patch(1, { milestone: null }), milestones([milestone(1, '1.0'), milestone(7, '1.1')]), patch(2, { milestone: 7 }), patch(3, { state: 'closed', milestone: 1 })]);
+    const r = replay([patch(1, { milestone: null }), milestones([milestone(1, '1.0'), milestone(7, '1.1')]), milestones([], 200, 2), patch(2, { milestone: 7 }), patch(3, { state: 'closed', milestone: 1 })]);
     expect(await updateFields(r.ctx, [rec(1, { milestone: null }), rec(2, { milestone: '1.1' }), rec(3, { state: 'closed', milestone: '1.0' })], ARGS)).toEqual(['ok', 'ok', 'ok']);
     expect(r.pending()).toBe(0);
   });
@@ -84,17 +84,17 @@ describe('OPS-6 GitHub field writer', () => {
   it('PSET-10 a title no milestone has, or two have, fails the record unsent; the others are written', async () => {
     const recorded = replay(await recording('write/update-fields-unknown-milestone'));
     expect(await updateFields(recorded.ctx, [rec(4, { title: 'x', milestone: 'no-such-milestone' })], ARGS)).toEqual(['failed']);
-    expect(recorded.calls()).toBe(1);
-    const r = replay([milestones([milestone(1, '1.0'), milestone(2, '1.0'), milestone(3, '1.1')]), patch(2, { milestone: 3 })]);
+    expect(recorded.calls()).toBe(2);
+    const r = replay([milestones([milestone(1, '1.0'), milestone(2, '1.0'), milestone(3, '1.1')]), milestones([], 200, 2), patch(2, { milestone: 3 })]);
     expect(await updateFields(r.ctx, [rec(1, { milestone: '1.0' }), rec(2, { milestone: '1.1' })], ARGS)).toEqual(['failed', 'ok']);
   });
 
   it('OPS-6 a failed milestone lookup decides like a write: retriable on 5xx, failed on 403 or a malformed list', async () => {
     const two = [rec(1, { milestone: '1.0' }), rec(2, { milestone: '1.0' })];
-    for (const [lookup, outcome] of [[milestones(null, 503), 'retriable'], [milestones(null, 403), 'failed'], [milestones([{ number: 1 }]), 'failed']] as const) {
-      const r = replay([lookup]);
+    for (const [lookup, outcome] of [[[milestones(null, 503)], 'retriable'], [[milestones(null, 403)], 'failed'], [[milestones([{ number: 1 }]), milestones([], 200, 2)], 'failed']] as const) {
+      const r = replay(lookup);
       expect(await updateFields(r.ctx, two, ARGS)).toEqual([outcome, outcome]);
-      expect(r.calls()).toBe(1);
+      expect(r.pending()).toBe(0);
     }
   });
 
@@ -117,13 +117,13 @@ describe('OPS-6 GitHub label writer', () => {
     for (const names of [['feature', 'no-such-label'], ['Bug']]) {
       const r = replay(await recording('write/set-labels-unknown-name'));
       expect(await setLabels(r.ctx, [rec(4, { labels: names })], ARGS), names.join()).toEqual(['failed']);
-      expect(r.calls()).toBe(1);
+      expect(r.calls()).toBe(2);
     }
   });
 
-  it('OPS-6 the list is read once for the batch, to its last page, and not at all for an empty set', async () => {
+  it('OPS-6 the list is read once for the batch, past a short page to the empty one, and not at all for an empty set', async () => {
     const first = Array.from({ length: 100 }, (_, i) => `l-${String(i)}`);
-    const r = replay([put(1, []), labels(first), labels(['zz'], 2), put(2, ['l-5', 'zz']), put(3, ['l-1'])]);
+    const r = replay([put(1, []), labels(first.slice(0, 40)), labels(['zz'], 2), labels([], 3), put(2, ['l-5', 'zz']), put(3, ['l-1'])]);
     expect(await setLabels(r.ctx, [rec(1, { labels: [] }), rec(2, { labels: ['l-5', 'zz'] }), rec(3, { labels: ['l-1'] })], ARGS)).toEqual(['ok', 'ok', 'ok']);
     expect(r.pending()).toBe(0);
   });
@@ -135,14 +135,14 @@ describe('OPS-6 GitHub label writer', () => {
     expect(r.calls()).toBe(0);
   });
 
-  it('OPS-6 a failed label list decides the group, and a list that does not end after 20 pages fails it', async () => {
+  it('OPS-6 a failed label list decides the group, and a list with more than 20 pages of entries fails it', async () => {
     const two = [rec(1, { labels: ['bug'] }), rec(2, { labels: ['bug'] })];
     expect(await setLabels(replay([labels([], 1, 502)]).ctx, two, ARGS)).toEqual(['retriable', 'retriable']);
     expect(await setLabels(replay([labels([], 1, 403)]).ctx, two, ARGS)).toEqual(['failed', 'failed']);
-    expect(await setLabels(replay([list('/labels', 1, [{ id: 1 }])]).ctx, two, ARGS)).toEqual(['failed', 'failed']);
-    const r = replay(Array.from({ length: 20 }, (_, p) => labels(Array.from({ length: 100 }, (_unused, i) => `l-${String(p)}-${String(i)}`), p + 1)));
+    expect(await setLabels(replay([list('/labels', 1, [{ id: 1 }]), labels([], 2)]).ctx, two, ARGS)).toEqual(['failed', 'failed']);
+    const r = replay(Array.from({ length: 21 }, (_, p) => labels(Array.from({ length: 100 }, (_unused, i) => `l-${String(p)}-${String(i)}`), p + 1)));
     expect(await setLabels(r.ctx, [rec(1, { labels: ['l-0-1'] })], ARGS)).toEqual(['failed']);
-    expect(r.calls()).toBe(20);
+    expect(r.calls()).toBe(21);
   });
 });
 

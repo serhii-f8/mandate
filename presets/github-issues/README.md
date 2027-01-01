@@ -96,9 +96,14 @@ therefore hold fewer issues than `page_size` and is still not the last. A proces
 with `paging_ignored` after five empty pages in a row: at its page of 100, that is a stretch of 5000
 pull requests without a matching issue.
 
-The end of a list is a page that is not full, because the preset sees no response header and so not
-GitHub's `Link`. The list is newest first: an issue created during a walk shifts the pages, and the
-walk may then see an issue twice.
+A list ends on an **empty** page of GitHub's, never on one that is merely not full: GitHub does not
+promise full pages, and the preset sees no response header and so not GitHub's `Link`. A walk
+therefore takes one read more than there are pages, and its last read answers nothing and no cursor.
+
+GitHub's pages are counted from the top of a list that may change during a walk. An issue created
+meanwhile moves the others back, and the walk may see one twice. An issue that leaves the filter
+meanwhile (closed during a walk over the open ones, say) moves the later ones forward, and **the walk
+may miss one**.
 
 ### `labels` and `milestone` of `issues.search`
 
@@ -149,8 +154,9 @@ fails that record.
   sorted by code point. A record in another order is failed and nothing is sent.
 - **A milestone is found by its exact title**, among all milestones of the repository. None or two of
   that title fail the record unsent. `null` removes the milestone.
-- A repository with 2000 labels or more fails `issues.set_labels`; one with 2000 milestones or more
-  fails a search by milestone and a write of one.
+- The label list and the milestone list are read to their empty page, at most 20 pages with entries
+  (2000 when they are full). A repository with more labels fails `issues.set_labels`; one with more
+  milestones fails a search by milestone and a write of one.
 
 ### Why every operation is code
 
@@ -199,6 +205,9 @@ The contract test proves it with the profile's suite (PSET-14).
   say whether the issue or the repository moved. Leave its number out.
 - **No GitHub App authentication.** An installation token expires after an hour and the connection has
   no way to renew it. Use a personal access token.
+- **A list that changes during a walk can lose an issue** or show one twice, because GitHub counts
+  pages; see [Paging by `cursor`](#paging-by-cursor). Run the process or the report again when the
+  result must be complete.
 - **A very large page fails.** The platform reads at most 5 MB of an answer. Search with a smaller
   `page_size` if issues have very long texts; a process or a report always asks for 100.
 - When GitHub retires API version 2026-03-10, every request is answered 410. The lists then fail;
@@ -227,7 +236,7 @@ The contract test proves it with the profile's suite (PSET-14).
 These rest on GitHub's documents, or on the absence of a statement in them, and need a live test:
 
 - every request and answer of the recordings, including that an open pull request has no `merged_at`;
-- that a page before the last is always full;
+- that an empty page comes only after the end of a list;
 - that `labels` finds the issues with all the names, and an unknown name none (checked again in code,
   so a different answer can cost pages but not add a wrong issue);
 - that a number of another repository's milestone is unknown in this one;

@@ -323,20 +323,20 @@ describe('NFR-17 CONN-8 GitHub preset contract', () => {
       const args = { scope: SCOPE, ids: ['4'], changes: values };
       const done = await write('issues.update_fields', 'update-fields-4', { id: '4', scope: SCOPE, ...values }, args);
       expect(done.outcomes).toEqual(['ok']);
-      expect(done.sent[1]).toEqual({ method: 'PATCH', path: `${BASE_PATH}/repos/acme/website/issues/4`, body: { ...values, milestone: 2 } });
+      expect(done.sent[2]).toEqual({ method: 'PATCH', path: `${BASE_PATH}/repos/acme/website/issues/4`, body: { ...values, milestone: 2 } });
       const unknown = { milestone: 'no-such-milestone' };
       const refused = await write('issues.update_fields', 'update-fields-unknown-milestone', { id: '4', scope: SCOPE, ...unknown }, { ...args, changes: unknown });
-      expect([refused.outcomes, refused.sent.map((r) => r.method)]).toEqual([['failed'], ['GET']]);
+      expect([refused.outcomes, refused.sent.map((r) => r.method)]).toEqual([['failed'], ['GET', 'GET']]);
     });
 
     it('OPS-6 issues.set_labels puts the complete set; an unknown label is refused unsent', async () => {
       const args = (labels: string[]): Record<string, unknown> => ({ scope: SCOPE, ids: ['4'], changes: { labels } });
       const done = await write('issues.set_labels', 'set-labels-4', { id: '4', scope: SCOPE, labels: ['bug', 'docs'] }, args(['bug', 'docs']));
       expect(done.outcomes).toEqual(['ok']);
-      expect(done.sent[1]).toEqual({ method: 'PUT', path: `${BASE_PATH}/repos/acme/website/issues/4/labels`, body: { labels: ['bug', 'docs'] } });
+      expect(done.sent[2]).toEqual({ method: 'PUT', path: `${BASE_PATH}/repos/acme/website/issues/4/labels`, body: { labels: ['bug', 'docs'] } });
       const names = ['feature', 'no-such-label'];
       const refused = await write('issues.set_labels', 'set-labels-unknown-name', { id: '4', scope: SCOPE, labels: names }, args(names));
-      expect([refused.outcomes, refused.sent.map((r) => r.method)]).toEqual([['failed'], ['GET']]);
+      expect([refused.outcomes, refused.sent.map((r) => r.method)]).toEqual([['failed'], ['GET', 'GET']]);
     });
 
     it('EXE-8 issues.close_milestone closes by number; a rollback reopens what was open and leaves closed what was closed', async () => {

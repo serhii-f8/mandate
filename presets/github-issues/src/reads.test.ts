@@ -50,21 +50,39 @@ describe('PRC-5 GitHub issue search pages by cursor', () => {
     expect(r.pending()).toBe(0);
   });
 
-  it('PRC-5 the same read answers no cursor when page 3 was the last', async () => {
+  it('PRC-5 a short page does not end the walk: it answers the next cursor, and the walk ends one read later on an empty page', async () => {
     const [second, third] = await recording('walk-website-page-2-only-pull-requests');
     if (second === undefined || third === undefined) throw new Error('two exchanges expected');
-    const last = { ...third, response: { ...third.response, body: (third.response.body as unknown[]).slice(0, 1) } };
-    const answered = await searchIssues(replay([second, last]).ctx, { ...ARGS, cursor: '2', page_size: 2 });
+    const short = { ...third, response: { ...third.response, body: (third.response.body as unknown[]).slice(0, 1) } };
+    const answered = await searchIssues(replay([second, short]).ctx, { ...ARGS, cursor: '2', page_size: 2 });
     expect(idsOf(answered.items)).toEqual(['5']);
-    expect(answered).not.toHaveProperty('nextCursor');
+    expect(answered.nextCursor).toBe('4');
+    expect(await searchIssues(replay([page(4, [])]).ctx, { ...ARGS, cursor: '4', page_size: 2 })).toEqual({ items: [] });
   });
 
-  it('PRC-5 a last page of only pull requests answers no items and no cursor', async () => {
+  it('PRC-5 a short page in the middle of the list loses nothing behind it, with or without an issue on it', async () => {
+    const walk = async (pages: RecordedExchange[]): Promise<unknown[]> => {
+      const r = replay(pages);
+      const ids: unknown[] = [];
+      let cursor: string | undefined;
+      do {
+        const answered = await searchIssues(r.ctx, { ...ARGS, page_size: 2, ...(cursor === undefined ? {} : { cursor }) });
+        ids.push(...idsOf(answered.items));
+        cursor = answered.nextCursor;
+      } while (cursor !== undefined);
+      expect(r.pending()).toBe(0);
+      return ids;
+    };
+    expect(await walk([page(1, [issue(9)]), page(2, [issue(8), issue(7)]), page(3, [])])).toEqual(['9', '8', '7']);
+    expect(await walk([page(1, [pull(9)]), page(2, [issue(8), issue(7)]), page(3, [])])).toEqual(['8', '7']);
+  });
+
+  it('PRC-5 pull requests and then the empty page answer no items and no cursor', async () => {
     const r = replay(await recording('walk-website-page-5-last-only-pull-requests'));
     expect(await searchIssues(r.ctx, { ...ARGS, cursor: '5', page_size: 2 })).toEqual({ items: [] });
     expect(r.pending()).toBe(0);
-    // Also when it is reached by skipping, and when the page after a full one is empty.
-    expect(await searchIssues(replay([page(1, [pull(9), pull(8)]), page(2, [pull(7)])]).ctx, { ...ARGS, page_size: 2 })).toEqual({ items: [] });
+    // The pages of pull requests may be full or short.
+    expect(await searchIssues(replay([page(1, [pull(9), pull(8)]), page(2, [pull(7)]), page(3, [])]).ctx, { ...ARGS, page_size: 2 })).toEqual({ items: [] });
     expect(await searchIssues(replay([page(1, [pull(9), pull(8)]), page(2, [])]).ctx, { ...ARGS, page_size: 2 })).toEqual({ items: [] });
   });
 
@@ -118,6 +136,7 @@ describe('OPS-5 GitHub issue search', () => {
           scope: SCOPE,
         },
       ],
+      nextCursor: '2',
     });
   });
 
@@ -142,9 +161,9 @@ describe('OPS-5 GitHub issue search', () => {
     expect(idsOf((await searchIssues(replay([page(1, some, 30)]).ctx, { ...ARGS, labels: [] })).items)).toEqual(['3', '2', '1']);
   });
 
-  it('OPS-5 milestone is resolved from title to number, over every page of the list', async () => {
+  it('OPS-5 milestone is resolved from title to number, over every page of the list, a short one in its middle included', async () => {
     const first = Array.from({ length: 100 }, (_, i) => milestone(i + 1, `m-${String(i + 1)}`));
-    const r = replay([titles(1, first), titles(2, [milestone(101, '2.0')]), page(1, [issue(5, { milestone: milestone(101, '2.0') })], 30, { milestone: '101' })]);
+    const r = replay([titles(1, first.slice(0, 40)), titles(2, [milestone(101, '2.0')]), titles(3, []), page(1, [issue(5, { milestone: milestone(101, '2.0') })], 30, { milestone: '101' })]);
     expect(idsOf((await searchIssues(r.ctx, { ...ARGS, milestone: '2.0' })).items)).toEqual(['5']);
     expect(r.pending()).toBe(0);
   });
@@ -154,16 +173,19 @@ describe('OPS-5 GitHub issue search', () => {
     for (const title of ['no-such-milestone', '2', '*', 'none']) {
       const r = replay(recorded);
       expect(await searchIssues(r.ctx, { ...ARGS, milestone: title }), title).toEqual({ items: [] });
-      expect(r.calls(), title).toBe(1);
+      expect(r.calls(), title).toBe(2);
     }
   });
 
   it('OPS-5 a title two milestones have, or a list that does not end, fails the search', async () => {
-    await expect(searchIssues(replay([titles(1, [milestone(1, '1.0', 'closed'), milestone(2, '1.0')])]).ctx, { ...ARGS, milestone: '1.0' })).rejects.toThrow('more than one milestone');
+    await expect(searchIssues(replay([titles(1, [milestone(1, '1.0', 'closed'), milestone(2, '1.0')]), titles(2, [])]).ctx, { ...ARGS, milestone: '1.0' })).rejects.toThrow('more than one milestone');
     const full = (n: number): RecordedExchange => titles(n, Array.from({ length: 100 }, (_, i) => milestone((n - 1) * 100 + i + 1, `m-${String(n)}-${String(i)}`)));
-    const r = replay(Array.from({ length: 20 }, (_, i) => full(i + 1)));
+    const twenty = Array.from({ length: 20 }, (_, i) => full(i + 1));
+    // Twenty pages of entries and the empty one that ends them are a whole list.
+    expect(await searchIssues(replay([...twenty, titles(21, [])]).ctx, { ...ARGS, milestone: '1.0' })).toEqual({ items: [] });
+    const r = replay([...twenty, full(21)]);
     await expect(searchIssues(r.ctx, { ...ARGS, milestone: '1.0' })).rejects.toThrow('too many');
-    expect(r.calls()).toBe(20);
+    expect(r.calls()).toBe(21);
   });
 
   it('SEC-3 a failed or malformed answer throws the code and the status only; a 403 is a failure and is not sent again', async () => {
@@ -203,11 +225,12 @@ describe('OPS-5 GitHub issues by number', () => {
 describe('OPS-5 GitHub milestones', () => {
   const list = (n: number, size: number, body: unknown): RecordedExchange => ({ request: { method: 'GET', path: '/repos/acme/website/milestones', query: { state: 'all', per_page: String(size), page: String(n) } }, response: { status: 200, body } });
 
-  it('PRC-5 pages by the same cursor: a full page answers the next, a short or empty one none', async () => {
+  it('PRC-5 pages by the same cursor: a full or a short page answers the next, only the empty one none', async () => {
     const full = await listMilestones(replay([list(2, 2, [milestone(3, 'c'), milestone(4, 'd')])]).ctx, { ...ARGS, cursor: '2', page_size: 2 });
     expect([idsOf(full.items), full.nextCursor]).toEqual([['3', '4'], '3']);
-    expect(await listMilestones(replay([list(3, 2, [milestone(5, 'e')])]).ctx, { ...ARGS, cursor: '3', page_size: 2 })).not.toHaveProperty('nextCursor');
-    expect(await listMilestones(replay([list(3, 2, [])]).ctx, { ...ARGS, cursor: '3', page_size: 2 })).toEqual({ items: [] });
+    const short = await listMilestones(replay([list(3, 2, [milestone(5, 'e')])]).ctx, { ...ARGS, cursor: '3', page_size: 2 });
+    expect([idsOf(short.items), short.nextCursor]).toEqual([['5'], '4']);
+    expect(await listMilestones(replay([list(4, 2, [])]).ctx, { ...ARGS, cursor: '4', page_size: 2 })).toEqual({ items: [] });
   });
 
   it('OPS-5 id is the number, not the id GitHub gives beside it, and scope comes from the milestone itself', async () => {
