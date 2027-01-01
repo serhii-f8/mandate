@@ -275,7 +275,7 @@ export function buildRegistry(input: RegistryInput): Registry {
     }
     if (validator !== undefined) validators.set(op.id, validator);
     if (preset !== undefined && operation !== undefined) {
-      bindings.set(op.id, { kind: 'code', connection, preset, name: u.code, response: toCodeResponse(u.response) });
+      bindings.set(op.id, { kind: 'code', connection, preset, name: u.code, response: withCursorOf(op, { ...toCodeResponse(u.response), nextCursor: 'nextCursor' }) });
       codeOperations.set(op.id, operation);
     }
   };
@@ -374,7 +374,8 @@ export function buildRegistry(input: RegistryInput): Registry {
       upstreamAt(['response', 'fields_from_arg'], 'requires fields_arg naming the same argument');
     }
 
-    const binding = bindingOf(connection, op, u, entry);
+    const bound = bindingOf(connection, op, u, entry);
+    const binding = bound && { ...bound, mapping: { ...bound.mapping, response: withCursorOf(op, bound.mapping.response) } };
     const { definition, enabled } = definitionOf(located, schema);
     const opaque = isOpaque(definition);
     checkFiles(located, 'http');
@@ -474,6 +475,17 @@ export function sentArguments(op: PresetOperationConfig): ReadonlySet<string> | 
   if (isCodeUpstream(op.upstream)) return undefined;
   if (op.input_schema === undefined && op.upstream.operation !== undefined) return undefined;
   return new Set(templateArgs(op.upstream).map((ref) => ref.arg));
+}
+
+/**
+ * PRC-5: a binding names the next cursor only when its operation pages by one (ADR 0099), so an
+ * adapter reads a cursor, and can fail on one, for those operations only.
+ */
+function withCursorOf(op: PresetOperationConfig, response: ResponseMapping): ResponseMapping {
+  if (typeof op.paging === 'object' && 'cursor_arg' in op.paging) return response;
+  const rest = { ...response };
+  delete rest.nextCursor;
+  return rest;
 }
 
 function bindingOf(connection: string, op: PresetOperationConfig, u: UpstreamConfig, entry: CatalogEntry | undefined): HttpOperationBinding | undefined {

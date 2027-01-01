@@ -19,7 +19,7 @@ function toPage(outcome: ReadOutcome): ReadPage {
   // The adapter's message stays behind: only the fixed code and status (SEC-3).
   if (!outcome.ok) return { ok: false, code: outcome.code, ...(outcome.status === undefined ? {} : { status: outcome.status }) };
   const items = outcome.items ?? (isRecord(outcome.value) ? [outcome.value] : []);
-  return { ok: true, items, ...(outcome.total === undefined ? {} : { total: outcome.total }), truncated: outcome.truncated };
+  return { ok: true, items, ...(outcome.total === undefined ? {} : { total: outcome.total }), truncated: outcome.truncated, ...(outcome.nextCursor === undefined ? {} : { nextCursor: outcome.nextCursor }) };
 }
 
 /** A reader bound to one request's configuration snapshot and correlation ID (SEC-1). */

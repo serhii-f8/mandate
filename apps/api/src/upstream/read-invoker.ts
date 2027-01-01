@@ -5,6 +5,7 @@
  * operation runs from `api` straight through its connection's adapter, as SPEC
  * section 2 says for reads. Writes need change-sets (Phase 4).
  */
+import { isCursorPaging } from '@mandate/config';
 import type { ReadOutcome } from '@mandate/connector-sdk';
 import {
   READ_RESULT_TEXT,
@@ -23,7 +24,7 @@ export type DirectReadInvokerDeps = ReadDeps;
 
 type Details = Record<string, string | number | boolean>;
 
-function fromOutcome(operation: string, base: Details, outcome: ReadOutcome): InvocationResult {
+function fromOutcome(operation: string, base: Details, outcome: ReadOutcome, cursorArg: string | undefined): InvocationResult {
   if (!outcome.ok) {
     // The adapter's message stays out of the result and the audit: only the fixed code (SEC-3).
     const details: Details = { ...base, ...(outcome.status === undefined ? {} : { upstreamStatus: outcome.status }), upstreamMs: outcome.durationMs, errorCode: outcome.code };
@@ -34,6 +35,8 @@ function fromOutcome(operation: string, base: Details, outcome: ReadOutcome): In
     ...(outcome.items === undefined ? { value: outcome.value } : { items: outcome.items }),
     ...(outcome.total === undefined ? {} : { total: outcome.total }),
     truncated: outcome.truncated,
+    ...(outcome.nextCursor === undefined ? {} : { nextCursor: outcome.nextCursor }),
+    ...(cursorArg === undefined ? {} : { cursorArg }),
   });
   const itemCount = outcome.items?.length;
   return {
@@ -65,6 +68,7 @@ export class DirectReadInvoker implements OperationInvoker {
       if (read.code === 'not_get') return notDirect(bound);
       return { ...readErrorResult(operation.id, 'credential_unusable'), auditDetails: { ...bound, errorCode: 'credential_unusable' } };
     }
-    return fromOutcome(operation.id, bound, read.outcome);
+    const paging = this.deps.configuration.paging.get(operation.id);
+    return fromOutcome(operation.id, bound, read.outcome, isCursorPaging(paging) ? paging.cursorArg : undefined);
   }
 }

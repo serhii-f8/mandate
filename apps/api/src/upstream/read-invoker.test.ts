@@ -146,6 +146,17 @@ describe('MCP-4 direct read invoker', () => {
     expect(JSON.parse(result.dataText ?? '')).toEqual(result.structured);
   });
 
+  it('PRC-5 SEC-5 a cursor read names its cursor argument in the text; the cursor is only in the data, not in the audit or the log', async () => {
+    const adapter = new FakeAdapter({ ...OK, nextCursor: 'cursor-sentinel' });
+    const lines: UpstreamCallLog[] = [];
+    const configuration: LoadedConfiguration = { ...CONFIG, paging: new Map([['catalog.search_products', { cursorArg: 'after', pageSizeArg: 'limit', pageSize: 100 }]]) };
+    const invoker = new DirectReadInvoker({ configuration, vault: new MemoryVault(), adapter, log: (l) => lines.push(l) });
+    const result = await invoker.invoke({ operation: op('catalog.search_products'), args: ARGS, caller });
+    expect(result.structured).toMatchObject({ next_cursor: 'cursor-sentinel' });
+    expect(result.text).toMatch(/ More follow: call again with `after` set to next_cursor\.$/);
+    expect(JSON.stringify([result.text, result.auditDetails, lines])).not.toContain('cursor-sentinel');
+  });
+
   it('AUD-1 sets the audit details of a successful read, without argument values', async () => {
     const { invoker } = setup();
     const result = await invoker.invoke({ operation: op('catalog.search_products'), args: ARGS, caller });

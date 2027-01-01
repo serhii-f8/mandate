@@ -166,6 +166,48 @@ describe('OPS-5 code runner', () => {
     }
   });
 
+  describe('PRC-5 the next cursor of a code read', () => {
+    /** What a code read answers for a result with this `nextCursor`; the binding names the cursor only when the operation pages by one. */
+    const readWith = (nextCursor: unknown, pagesByCursor = true) =>
+      runner().codeRead({
+        connection: settings(),
+        name: 'paged',
+        operation: readOp(() => Promise.resolve({ items: [{ id: '1' }], nextCursor } as never)),
+        args: {},
+        response: { maxItems: 10, ...(pagesByCursor ? { nextCursor: 'nextCursor' } : {}) },
+      });
+    const page = { ok: true, status: 200, durationMs: ANY_MS, items: [{ id: '1' }], truncated: false };
+
+    it.each([
+      ['a string', 'abc==', 'abc=='],
+      ['a non-negative integer', 7, '7'],
+    ])('PRC-5 %s is answered as a string', async (_name, cursor, expected) => {
+      expect(await readWith(cursor)).toEqual({ ...page, nextCursor: expected });
+    });
+
+    it.each([
+      ['null', null],
+      ['an empty string', ''],
+      ['undefined', undefined],
+    ])('PRC-5 %s means that there is no further page', async (_name, cursor) => {
+      expect(await readWith(cursor)).toEqual(page);
+    });
+
+    it.each([
+      ['an object', { page: 2 }],
+      ['a negative number', -1],
+      ['a string over 2048 characters', 'c'.repeat(2049)],
+      ['a string with a control character', 'ab\ncd'],
+    ])('PRC-5 %s fails the read invalid_response', async (_name, cursor) => {
+      expect(await readWith(cursor)).toEqual({ ok: false, code: 'invalid_response', durationMs: ANY_MS, message: 'preset code returned an invalid result' });
+    });
+
+    it('PRC-5 a read whose operation does not page by cursor answers none, whatever the code returns', async () => {
+      expect(await readWith('abc', false)).toEqual(page);
+      expect(await readWith({ page: 2 }, false)).toEqual(page);
+    });
+  });
+
   it('OPS-5 SEC-3 a throwing read is upstream_error with a fixed message; onCodeError gets the scrubbed, cut message', async () => {
     const events: { connection: string; operation: string; kind: string; message: string }[] = [];
     const run = runner({ onCodeError: (e) => events.push(e) });

@@ -39,7 +39,7 @@ import { deriveCatalog } from './derive.js';
 import { normaliseSpec, validateSpecDocument } from './normalise.js';
 import { multipartBody, multipartFields, newBoundary } from './multipart.js';
 import { buildRequest, MappingError, resolveTemplate, type HttpRequestSpec } from './request.js';
-import { mapResponse } from './response.js';
+import { InvalidCursorError, mapResponse } from './response.js';
 import { isPlainObject } from './schema-translate.js';
 import { fetchSpecUrl, loadSpecFile } from './spec-source.js';
 
@@ -249,6 +249,7 @@ export function createOpenApiAdapter(deps: OpenApiAdapterDeps = {}): OpenApiAdap
       const mapped = mapResponse(mapping.response, r.json, args, exactValues === true ? { exactValues } : {});
       return { ok: true, status: r.status, durationMs: r.durationMs, ...mapped };
     } catch (err) {
+      if (err instanceof InvalidCursorError) return { ok: false, code: 'invalid_response', status: r.status, durationMs: r.durationMs, message: err.message };
       if (err instanceof MappingError) return { ok: false, code: 'mapping', status: r.status, durationMs: r.durationMs, message: err.message };
       throw err;
     }

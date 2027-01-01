@@ -335,6 +335,19 @@ operations:
     expect(await warningsOf(CURSOR_BASE.replace(`    ${CURSOR}\n`, ''))).toEqual(expected);
   });
 
+  it('PRC-5 the binding names the next cursor only when the operation pages by one', async () => {
+    const responseOf = async (text: string) => {
+      const result = await loadText(text);
+      if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      const binding = result.configuration.bindings.get('issues.search');
+      if (binding?.kind !== 'http') throw new Error('issues.search has no HTTP binding');
+      return binding.mapping.response;
+    };
+    expect(await responseOf(CURSOR_BASE)).toHaveProperty('nextCursor', 'meta.next');
+    expect(await responseOf(CURSOR_BASE.replace(CURSOR, 'paging: none'))).not.toHaveProperty('nextCursor');
+    expect(await responseOf(CURSOR_BASE.replace(`    ${CURSOR}\n`, ''))).not.toHaveProperty('nextCursor');
+  });
+
   it('PRC-5 RPT-4 CFG-2 paging by cursor: a step or a report source that sets the cursor or the page size loads with a warning', async () => {
     const set = 'is set by the platform while it reads the pages; this value is not sent';
     const steps = `      - { id: open, call: issues.search, args: { cursor: abc, limit: 5, fields: [id] } }\n`;

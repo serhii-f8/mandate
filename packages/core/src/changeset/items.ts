@@ -131,16 +131,17 @@ export function readableId(manifest: ManifestDefinition, record: Readonly<Record
 
 /**
  * For a create or delete the `read_before` decides existence (CS-7, ADR 0071), so a page shorter than
- * the total the upstream reports, or holding a record without a readable identifier, could hide a
- * target that exists: the read is incomplete. Keyed on the manifest's action, so the reverse of a
- * create or delete is held to it too. An update reads such a page as before (a missing target is
- * `not_found` at preparation and `gone` at execution).
+ * the total the upstream reports, one that answers a next cursor (PRC-5), or one holding a record
+ * without a readable identifier, could hide a target that exists: the read is incomplete. Keyed on the
+ * manifest's action, so the reverse of a create or delete is held to it too. An update reads such a
+ * page as before (a missing target is `not_found` at preparation and `gone` at execution).
  */
 export function existenceReadIncomplete(
   manifest: ManifestDefinition,
-  page: { readonly items: readonly Readonly<Record<string, unknown>>[]; readonly total?: number },
+  page: { readonly items: readonly Readonly<Record<string, unknown>>[]; readonly total?: number; readonly nextCursor?: string },
 ): boolean {
   if (manifestAction(manifest) === 'update') return false;
+  if (page.nextCursor !== undefined) return true;
   if (page.total !== undefined && page.total > page.items.length) return true;
   return page.items.some((record) => !readableId(manifest, record));
 }

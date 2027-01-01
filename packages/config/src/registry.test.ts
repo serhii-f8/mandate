@@ -827,6 +827,15 @@ describe('OPS-5 code-bound operations', () => {
     expect(config.disabled).toContainEqual({ key: 'fixture.ping', connection: 'items', method: 'CODE', path: 'ping' });
   });
 
+  it('PRC-5 OPS-5 the binding of a code read that pages by cursor names the next cursor of its result', async () => {
+    const preset = (await presetWithoutUpdate()).replace(
+      '        fields: *fields\n      required: [ids, fields]\n      additionalProperties: false\n',
+      '        fields: *fields\n        cursor: { type: string }\n        limit: { type: integer }\n      required: [ids, fields]\n      additionalProperties: false\n    paging: { cursor_arg: cursor, page_size_arg: limit }\n',
+    );
+    const config = ok(await loadCodeFixture(dirs, { preset }));
+    expect(config.bindings.get('fixture.get_many')).toMatchObject({ kind: 'code', response: { fieldsFromArg: 'fields', nextCursor: 'nextCursor', maxItems: 100 } });
+  });
+
   it('OPS-5 upstream.code in a configuration operation is refused', async () => {
     const result = await loadCodeFixture(dirs, {
       preset: await presetWithoutUpdate(),

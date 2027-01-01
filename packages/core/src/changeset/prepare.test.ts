@@ -776,6 +776,12 @@ describe('CS-7 a short read_before page fails a create or delete preparation clo
     expect(await prepare(unidentifiedDelete, deleteArgs, deleteManifest)).toMatchObject({ ok: false, code: 'incomplete_read' });
   });
 
+  it('CS-7 PRC-5 a read_before that answers a next cursor is incomplete for a create and a delete', async () => {
+    const more: ReadPage = { ok: true, items: [], truncated: false, nextCursor: 'c2' };
+    expect(await prepare(more, createArgs, createManifest, 'records')).toMatchObject({ ok: false, code: 'incomplete_read' });
+    expect(await prepare(more, deleteArgs, deleteManifest)).toMatchObject({ ok: false, code: 'incomplete_read' });
+  });
+
   it('CS-7 an update with the same short page prepares as before: the missing target is not_found', async () => {
     const out = await prepare(
       { ok: true, items: [product('A')], total: 2, truncated: false },

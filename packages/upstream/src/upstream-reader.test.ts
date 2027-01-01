@@ -97,6 +97,11 @@ describe('CS-1 upstream reader for preparation', () => {
     expect(adapter.reads[0]?.args).toEqual(ARGS);
   });
 
+  it('PRC-5 a page carries the next cursor the adapter answered', async () => {
+    const { reader } = setup({ ...OK, nextCursor: 'cursor-2' });
+    expect(await reader.read('catalog.get_products', ARGS)).toEqual({ ok: true, items: ITEMS, total: 2, truncated: false, nextCursor: 'cursor-2' });
+  });
+
   it('CS-2 asks the adapter for exact values so before values are never clipped', async () => {
     const { reader, adapter } = setup();
     await reader.read('catalog.get_products', ARGS);

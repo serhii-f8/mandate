@@ -8,6 +8,7 @@ roles:
         scope: { brand: [acme, globex] }
         deny_fields: [cost]
       - operation: catalog.update_product
+      - operation: catalog.list_changes
   - id: support_agent
     grants:
       - operation: support.lookup_order

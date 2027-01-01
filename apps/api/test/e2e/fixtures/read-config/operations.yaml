@@ -18,6 +18,20 @@ operations:
       required: [brand, fields]
       additionalProperties: false
     fields_arg: fields
+  - id: catalog.list_changes
+    connection: shop
+    risk: read
+    description: List catalog changes, one page at a time.
+    upstream:
+      method: GET
+      path: /V1/changes
+      query: { cursor: { arg: after }, limit: { arg: limit } }
+      response: { items: changes, next_cursor: page.next }
+    input_schema:
+      type: object
+      properties: { after: { type: string }, limit: { type: integer } }
+      additionalProperties: false
+    paging: { cursor_arg: after, page_size_arg: limit }
   - id: support.lookup_order
     connection: shop
     risk: read

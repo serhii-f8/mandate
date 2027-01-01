@@ -435,6 +435,8 @@ export type ReadPage =
       readonly items: readonly Record<string, unknown>[];
       readonly total?: number;
       readonly truncated: boolean;
+      /** The cursor of the next page of a read that pages by cursor (PRC-5); absent on the last page. Upstream data. */
+      readonly nextCursor?: string;
     }
   | { readonly ok: false; readonly code: string; readonly status?: number };
 

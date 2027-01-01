@@ -254,6 +254,20 @@ describe('CONN-7 read call end to end', () => {
     expect(r).toMatchObject({ ok: false, code: 'mapping', status: 200, message: 'fields argument is missing' });
   });
 
+  it('PRC-5 a read answers its next cursor; one that cannot be used fails the read invalid_response without its value', async () => {
+    let next: unknown = 'cursor-2';
+    up.route('GET', '/rest/default/V1/products', () => ({ status: 200, body: { items: [], total_count: 0, next } }));
+    const mapping: UpstreamMapping = { ...searchMapping, response: { ...searchMapping.response, nextCursor: 'next' } };
+    const adapter = createOpenApiAdapter();
+    expect(await adapter.read({ connection: settings(), mapping, args: {} })).toMatchObject({ ok: true, items: [], nextCursor: 'cursor-2' });
+    next = null;
+    expect(await adapter.read({ connection: settings(), mapping, args: {} })).not.toHaveProperty('nextCursor');
+    next = 'sentinel\u0000';
+    const bad = await adapter.read({ connection: settings(), mapping, args: {} });
+    expect(bad).toMatchObject({ ok: false, code: 'invalid_response', status: 200, message: 'the next cursor is not valid' });
+    expect(JSON.stringify(bad)).not.toContain('sentinel');
+  });
+
   it('CONN-7 CONN-6 GET reads are retried, other methods are not', async () => {
     let n = 0;
     up.route('GET', '/rest/default/V1/products', () => (++n === 1 ? { status: 503 } : { status: 200, body: magentoBody }));

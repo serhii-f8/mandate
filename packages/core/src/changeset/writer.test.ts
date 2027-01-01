@@ -1357,6 +1357,13 @@ describe('CS-7 OPS-2 create and delete', () => {
       expect(direct.written).toEqual([]);
     });
 
+    it('CS-7 PRC-5 a create whose classify read answers a next cursor throws incomplete_read and sends nothing', async () => {
+      const { reader, direct, batch, writer } = directSetup(undefined, createOperation);
+      reader.pages = [{ ok: true, items: [], truncated: false, nextCursor: 'c2' }];
+      await expect(writer.writeBatch({ changeset: createChangeset({ sku: 'n1', name: 'N' }), items: [created('n1', 'N')], batch })).rejects.toMatchObject({ code: 'incomplete_read' });
+      expect(direct.written).toEqual([]);
+    });
+
     it('CS-7 a delete whose classify read returns a record without a readable identifier throws incomplete_read', async () => {
       const { reader, direct, batch, writer } = directSetup(undefined, deleteOperation);
       reader.pages = [page({ brand: 'acme', name: 'N', price: 1 })];

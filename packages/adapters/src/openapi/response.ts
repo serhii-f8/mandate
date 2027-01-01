@@ -5,6 +5,15 @@ import { MappingError } from './request.js';
 
 const MAX_STRING = 4000;
 const MARKER = '…[truncated]';
+const MAX_CURSOR = 2048;
+
+/** The upstream's next cursor cannot be handed back to it (PRC-5); the message never repeats it. */
+export class InvalidCursorError extends Error {
+  override readonly name = 'InvalidCursorError';
+  constructor() {
+    super('the next cursor is not valid');
+  }
+}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -50,17 +59,34 @@ function flattenItem(item: unknown, f: NonNullable<ResponseMapping['flatten']>):
   return out;
 }
 
+/**
+ * The next cursor as the string the next call sends, never clipped; undefined when there is no
+ * further page (PRC-5). Anything else fails the read: taken for "no cursor", it would end a walk early.
+ */
+function cursorOf(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
+  if (typeof value === 'string' && value.length <= MAX_CURSOR && !/[\x00-\x1f\x7f]/.test(value)) return value;
+  throw new InvalidCursorError();
+}
+
 export function mapResponse(
   mapping: ResponseMapping,
   body: unknown,
   args: Readonly<Record<string, unknown>>,
   options: { readonly exactValues?: boolean } = {},
-): { items?: Record<string, unknown>[]; total?: number; value?: unknown; truncated: boolean } {
-  const result: { items?: Record<string, unknown>[]; total?: number; value?: unknown; truncated: boolean } = { truncated: false };
+): { items?: Record<string, unknown>[]; total?: number; value?: unknown; truncated: boolean; nextCursor?: string } {
+  const result: ReturnType<typeof mapResponse> = { truncated: false };
 
   if (mapping.total !== undefined) {
     const t = dotted(body, mapping.total);
     if (typeof t === 'number' && Number.isFinite(t)) result.total = t;
+  }
+
+  if (mapping.nextCursor !== undefined) {
+    const cursor = cursorOf(dotted(body, mapping.nextCursor));
+    if (cursor !== undefined) result.nextCursor = cursor;
   }
 
   let fields: string[] | undefined;

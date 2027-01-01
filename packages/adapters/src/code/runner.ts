@@ -20,7 +20,7 @@ import type {
 import type { ConnectionClient } from '../http/client.js';
 import { createScrubber } from '../http/scrub.js';
 import { MappingError } from '../openapi/request.js';
-import { mapResponse } from '../openapi/response.js';
+import { InvalidCursorError, mapResponse } from '../openapi/response.js';
 import { createCodeHttpClient } from './http.js';
 
 /** Upper bound of `ctx.http.send` calls per invocation; calls beyond it answer `busy`. */
@@ -188,10 +188,12 @@ export function createCodeRunner(deps: CodeRunnerDeps): CodeAdapter {
     if (!isPlainObject(result) || !Array.isArray(result.items) || !result.items.every(isPlainObject)) return invalid;
     if (result.total !== undefined && !isNonNegativeInteger(result.total)) return invalid;
     try {
+      // `response.nextCursor` is there only when the operation pages by cursor (PRC-5).
       const mapped = mapResponse({ ...response, items: 'items', total: 'total' }, result, args, exactValues === true ? { exactValues } : {});
       // A code read has no HTTP status of its own; 200 stands for a successful read.
       return { ok: true, status: 200, durationMs, ...mapped };
     } catch (err) {
+      if (err instanceof InvalidCursorError) return invalid;
       if (err instanceof MappingError) return { ok: false, code: 'mapping', durationMs, message: err.message };
       throw err;
     }

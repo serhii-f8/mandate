@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { mapResponse } from './response.js';
+import { InvalidCursorError, mapResponse } from './response.js';
 import { MappingError } from './request.js';
 
 const magento = {
@@ -112,5 +112,50 @@ describe('CONN-2 root-array responses', () => {
     expect(r.truncated).toBe(true);
     expect(r.total).toBeUndefined();
     expect(() => mapResponse({ items: '$', maxItems: 10 }, { items: [] }, {})).toThrow(MappingError);
+  });
+});
+
+describe('PRC-5 the next cursor of a read', () => {
+  const next = (cursor: unknown) => mapResponse({ items: 'data', nextCursor: 'meta.next', maxItems: 5 }, { data: [{ id: 1 }], meta: { next: cursor } }, {});
+
+  it.each([
+    ['a string', 'abc==', 'abc=='],
+    ['a string of 2048 characters', 'c'.repeat(2048), 'c'.repeat(2048)],
+    ['a non-negative integer', 42, '42'],
+    ['zero', 0, '0'],
+  ])('PRC-5 %s is answered as a string', (_name, cursor, expected) => {
+    expect(next(cursor)).toEqual({ items: [{ id: 1 }], nextCursor: expected, truncated: false });
+  });
+
+  it.each([
+    ['null', null],
+    ['an empty string', ''],
+    ['undefined', undefined],
+  ])('PRC-5 %s means that there is no further page', (_name, cursor) => {
+    expect(next(cursor)).toEqual({ items: [{ id: 1 }], truncated: false });
+  });
+
+  it('PRC-5 a missing path means that there is no further page', () => {
+    expect(mapResponse({ items: 'data', nextCursor: 'meta.next', maxItems: 5 }, { data: [], meta: null }, {})).toEqual({ items: [], truncated: false });
+    expect(mapResponse({ items: 'data', nextCursor: 'meta.next', maxItems: 5 }, { data: [] }, {})).toEqual({ items: [], truncated: false });
+  });
+
+  it.each([
+    ['an object', { page: 2 }],
+    ['a list', ['a']],
+    ['a boolean', true],
+    ['a negative number', -1],
+    ['a fraction', 1.5],
+    ['an integer JSON cannot carry exactly', 2 ** 53],
+    ['a string over 2048 characters', 'c'.repeat(2049)],
+    ['a string with a control character', 'ab\ncd'],
+    ['a string with DEL', 'ab\x7f'],
+  ])('PRC-5 %s is refused, and the error does not repeat it', (_name, cursor) => {
+    expect(() => next(cursor)).toThrow(new InvalidCursorError());
+  });
+
+  it('PRC-5 a mapping that names no next cursor answers none, whatever the body holds', () => {
+    const body = { data: [], nextCursor: 'x', next_cursor: 'x', meta: { next: { bad: true } } };
+    expect(mapResponse({ items: 'data', maxItems: 5 }, body, {})).toEqual({ items: [], truncated: false });
   });
 });

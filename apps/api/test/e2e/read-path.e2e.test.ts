@@ -133,6 +133,23 @@ describe('MCP-4 read operations return structured results', () => {
   });
 });
 
+describe('PRC-5 a direct call of a read that pages by cursor', () => {
+  it('PRC-5 MCP-4 SEC-5 the next cursor is in the answer until the last page, and never in the text, the audit or the log', async () => {
+    upstream.route('GET', '/rest/V1/changes', (req) =>
+      req.query.get('cursor') === 'cursor-sentinel-2' ? { status: 200, body: { changes: [{ id: 2 }], page: { next: null } } } : { status: 200, body: { changes: [{ id: 1 }], page: { next: 'cursor-sentinel-2' } } },
+    );
+    const first = await call(alice, 'catalog.list_changes', { limit: 1 });
+    expect(first.result.structuredContent).toEqual({ operation: 'catalog.list_changes', items: [{ id: 1 }], returned: 1, truncated: false, next_cursor: 'cursor-sentinel-2' });
+    expect(first.result.content[0]?.text).toBe(`catalog.list_changes returned 1 item(s). ${READ_RESULT_TEXT.dataNote} More follow: call again with \`after\` set to next_cursor.`);
+
+    const last = await call(alice, 'catalog.list_changes', { limit: 1, after: String(first.result.structuredContent?.next_cursor) });
+    expect(last.result.structuredContent).toEqual({ operation: 'catalog.list_changes', items: [{ id: 2 }], returned: 1, truncated: false });
+    expect(last.result.content[0]?.text).toBe(`catalog.list_changes returned 1 item(s). ${READ_RESULT_TEXT.dataNote}`);
+    expect(await allAuditText()).not.toContain('cursor-sentinel');
+    expect(logLines.join('')).not.toContain('cursor-sentinel');
+  });
+});
+
 describe('MCP-9 overridden tool name', () => {
   it('MCP-9 tools/list shows the override name and a call by it reaches the operation', async () => {
     const client = await connectClient({ era: 'modern', baseUrls: [api.url], token: bob });

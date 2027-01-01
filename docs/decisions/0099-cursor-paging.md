@@ -58,6 +58,16 @@ not `none`, and the semver gate refuses it.
 - **A manifest selector cannot use a read that pages by cursor.** The selector has page keys of its own
   (`page_arg`, `page_size_arg`), independent of `paging`, and its walk counts pages. It is not changed.
   The loader refuses a selector bound to an operation with cursor paging.
+- **A direct call** of such a read answers `next_cursor` in its structured data while there is a further
+  page, and a fixed text that names the argument to set. The cursor is upstream data: it is not in that
+  text, the log or the audit (SEC-5).
+- A next cursor that cannot be handed back fails the read `invalid_response`: an object, a negative or
+  inexact number, a string over 2048 characters or with a control character. Taken for "no cursor", it
+  would end a walk early. `null` and `''` are "no cursor"; a whole number is answered as its digits.
+- A binding carries the path of the next cursor only when its operation declares the form (for a code
+  operation the fixed name `nextCursor`), so no other read looks for one.
+- A create or delete whose `read_before` answers a next cursor fails `incomplete_read`, as one shorter
+  than its total does (CS-7, ADR 0071): the record may be on a later page. It is not walked.
 - Code that handles `OperationPaging` must tell three forms apart; `isCursorPaging` does.
 - The JSON Schema of the configuration describes `upstream` as an open value, so `next_cursor` does not
   appear in it. The loader checks the key.

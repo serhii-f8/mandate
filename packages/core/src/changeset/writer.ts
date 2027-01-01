@@ -459,8 +459,8 @@ export type CurrentRecordsRead =
 /**
  * One `read_before` read of `targetIds` with the change-set's arguments: the manifest's templates,
  * the ids and, when the read takes one, the field list. A failed read is `read_failed`, a truncated one
- * `incomplete_read`, and so is, for a create or delete (CS-7), a page shorter than its total or with a
- * record without a readable identifier. Shared by the writer and verification (EXE-12).
+ * `incomplete_read`, and so is, for a create or delete (CS-7), a page shorter than its total, with a
+ * next cursor or with a record without a readable identifier. Shared by the writer and verification (EXE-12).
  */
 export async function readCurrentRecords(input: {
   readonly manifest: ManifestDefinition;

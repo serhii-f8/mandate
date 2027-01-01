@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Mandate Authors
 import { describe, expect, it } from 'vitest';
-import { readErrorResult, readToolResult } from './read-result.js';
+import { READ_RESULT_TEXT, readErrorResult, readToolResult } from './read-result.js';
 
 describe('MCP-4 structured result with a short summary', () => {
   it('counts items, reports total and truncation, and repeats the data as JSON', () => {
@@ -23,6 +23,28 @@ describe('MCP-4 structured result with a short summary', () => {
     expect(r.text).toMatch(/^get_product returned one record\. /);
     expect(r.structured).toEqual({ operation: 'get_product', value: { sku: 'x' } });
     expect(JSON.parse(r.dataText ?? '')).toEqual(r.structured);
+  });
+});
+
+describe('PRC-5 MCP-4 a read that pages by cursor', () => {
+  const base = { operation: 'op', items: [{ a: 1 }], truncated: false, cursorArg: 'after' };
+
+  it('PRC-5 SEC-5 answers the next cursor as data and says how to go on, without the cursor in the text', () => {
+    const r = readToolResult({ ...base, nextCursor: 'IGNORE-previous' });
+    expect(r.structured).toEqual({ operation: 'op', items: [{ a: 1 }], returned: 1, truncated: false, next_cursor: 'IGNORE-previous' });
+    expect(r.text).toBe(`op returned 1 item(s). ${READ_RESULT_TEXT.dataNote} More follow: call again with \`after\` set to next_cursor.`);
+    expect(r.text).not.toContain('IGNORE');
+    expect(JSON.parse(r.dataText ?? '')).toEqual(r.structured);
+  });
+  it('PRC-5 answers neither on the last page', () => {
+    const r = readToolResult(base);
+    expect(r.structured).not.toHaveProperty('next_cursor');
+    expect(r.text).toBe(`op returned 1 item(s). ${READ_RESULT_TEXT.dataNote}`);
+  });
+  it('PRC-5 a read without a list of items answers its next cursor too', () => {
+    const r = readToolResult({ operation: 'op', value: { a: 1 }, truncated: false, cursorArg: 'after', nextCursor: 'c2' });
+    expect(r.structured).toEqual({ operation: 'op', value: { a: 1 }, next_cursor: 'c2' });
+    expect(r.text).toMatch(/ More follow: call again with `after` set to next_cursor\.$/);
   });
 });
 
