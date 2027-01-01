@@ -1,0 +1,29 @@
+# The demo's roles (NFR-21): one person asks, another approves. Every write of the requester
+# waits for a step by the approver role, and nobody approves their own change-set (APR-2).
+version: 1
+roles:
+  - id: requester
+    description: Reads issues, and asks for label and comment changes.
+    grants:
+      - { operation: issues.search, scope: { scope: [acme/website] } }
+      - { operation: issues.get_many, scope: { scope: [acme/website] } }
+      - { operation: issues.milestones, scope: { scope: [acme/website] } }
+      - { operation: issues.set_labels, scope: { scope: [acme/website] } }
+      - { operation: issues.comment, scope: { scope: [acme/website] } }
+    approval: { required: always, steps: [{ role: approver }], allow_widget: false }
+    processes: [triage.defer]
+    reports: [issues.overview]
+  - id: approver
+    description: Approves the changes a requester asks for (APR-1).
+    grants: []
+  - id: integration_admin
+    description: Enters and rotates the tracker's credential on the trusted credential page (SEC-1, UI-5).
+    grants: []
+    manage_credentials: [demo-gitea]
+    view_audit: true
+# The realm's groups. alice is in content and in content-leads, so she holds approver too;
+# dave approves what she asks for. bob (support) gets no role and sees no tool.
+role_mapping:
+  - { group: content, roles: [requester] }
+  - { group: content-leads, roles: [approver] }
+  - { group: admins, roles: [integration_admin] }

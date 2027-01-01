@@ -1,0 +1,19 @@
+# The demo's configuration (NFR-21), mounted into api and worker in place of deploy/config.
+# One connection, `demo`, to the Gitea that the demo stack starts, with the preset
+# @mandate/gitea-issues. Its credential is entered by a person on the trusted credential page
+# (UI-5); nothing here is a secret. Check this directory with
+# `pnpm mandate validate deploy/demo/config --preset-dir presets --strict`.
+version: 1
+presets:
+  - { id: gitea-issues, package: '@mandate/gitea-issues', version: '^2.0.0' }
+connections:
+  - id: demo
+    adapter: openapi
+    base_url: http://gitea:3000/api/v1
+    credential_ref: demo-gitea
+    auth: { scheme: bearer }
+    preset: gitea-issues
+    # Lets the connection reach Gitea on the Compose network, a private address. This is why
+    # this directory is not for production (CONN-5).
+    allow_private_network: true
+    test: { operation: issues.search, args: { scope: acme/website, fields: [id], page_size: 1 } }

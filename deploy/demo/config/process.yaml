@@ -1,0 +1,36 @@
+# A copy of examples/processes/defer-triage.yaml (NFR-21): a configuration directory is mounted whole, so a link
+# out of it would not resolve in the container. A test keeps the two documents equal.
+version: 1
+processes:
+  - id: triage.defer
+    title: Defer untriaged issues
+    description: >-
+      Marks every open issue of a repository that is still labelled triage as bug and wontfix,
+      unless an open issue is already marked wontfix.
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope: { type: string, minLength: 1, maxLength: 200, description: "The repository or project, in the tracker's own form (Gitea: owner/repo)." }
+    steps:
+      # A read, walked to its end by the paging the preset declares: how many open issues are
+      # already deferred.
+      - id: deferred
+        call: issues.search
+        args: { scope: { input: scope }, labels: [wontfix], open: true, fields: [id] }
+      # The issues the write changes: the open ones still labelled triage.
+      - id: untriaged
+        call: issues.search
+        args: { scope: { input: scope }, labels: [triage], open: true, fields: [id] }
+      # The write. It takes the `id` values of the read above as its targets, so the change-set
+      # shows every issue with its labels before and after; with no such issue the step is skipped.
+      # `submit: auto` asks for approval as the starter; without an approval rule the change-set
+      # would wait for the starter instead.
+      - id: defer
+        call: issues.set_labels
+        submit: auto
+        require:
+          - code: already_deferred
+            require: [{ equals: [{ from: deferred, count: true }, { value: 0 }] }]
+        args: { scope: { input: scope }, ids: { from: untriaged, items: id }, changes: { labels: [bug, wontfix] } }
