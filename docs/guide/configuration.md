@@ -786,12 +786,18 @@ becomes `OIDC_WEB_CLIENT_SECRET`).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | OTLP/HTTP collector URL; empty or unset disables trace export |
 | `MANDATE_METRICS_PORT` | 9464 | 0-65535; 0 picks a free port; a blank value means the default |
 | `MANDATE_TRUST_PROXY` | 0 | 0-10 |
+| `MANDATE_DEMO` | off | `1` is on; unset, empty and `0` are off; anything else is refused. Marks a demo installation: see below |
 
 `MANDATE_TRUST_PROXY` (SEC-10) is the number of proxy hops in front of the api whose
 `X-Forwarded-For` is trusted when the api works out the client address for rate limits. 0 trusts
 none, so the address is the socket peer. Set 1 behind one reverse proxy. Never set more hops than
 you run: with too high a value a client can send its own `X-Forwarded-For` and choose the address
 the limiter sees.
+
+`MANDATE_DEMO=1` (NFR-21) makes the api say that the installation is a demo: `demo: true` on `/readyz`,
+the warning `demo installation` at start, and the line "Demo installation with development secrets. Not
+for real data." on every trusted page of a signed-in user. It allows nothing and relaxes no check. The
+shipped `deploy/docker-compose.yml` does not pass it to the container, so setting it in `.env` has no effect.
 
 ### `worker`
 

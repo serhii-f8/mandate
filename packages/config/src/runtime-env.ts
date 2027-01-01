@@ -61,6 +61,8 @@ export interface ApiEnv {
   readonly metricsPort: number;
   /** Proxy hops in front of the api whose `X-Forwarded-For` is trusted (`MANDATE_TRUST_PROXY`, 0..10); 0 trusts none (SEC-10). */
   readonly trustProxy: number;
+  /** A demo installation (`MANDATE_DEMO`): said, never asked when something is allowed (NFR-21). */
+  readonly demo: boolean;
 }
 
 /** Activity timeouts and retries of the operation workflow (same shape as `ActivityTuning` of `@mandate/temporal`). */
@@ -168,6 +170,13 @@ const optionalPublicHttpUrl = optionalHttpUrl.refine(
   { message: 'must not contain user information' },
 );
 
+/** `1` is on; unset, empty and `0` are off. Anything else is refused, so that a flag meant to be on is not silently off. */
+const flag = z
+  .string()
+  .default('')
+  .refine((v) => v === '' || v === '0' || v === '1', { message: 'must be 1 (on) or 0 (off)' })
+  .transform((v) => v === '1');
+
 const SMTP_URL = /^smtps?:\/\/[^/?#\s]+(:\d{1,5})?\/?$/;
 
 /**
@@ -220,6 +229,7 @@ const apiSchema = z.object({
   OTEL_EXPORTER_OTLP_ENDPOINT: optionalHttpUrl,
   MANDATE_METRICS_PORT: portOrZero(9464),
   MANDATE_TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+  MANDATE_DEMO: flag,
 });
 
 /**
@@ -329,6 +339,7 @@ export function parseApiEnv(env: NodeJS.ProcessEnv): ApiEnv {
     ...(e.OTEL_EXPORTER_OTLP_ENDPOINT === undefined ? {} : { otlpEndpoint: new URL(e.OTEL_EXPORTER_OTLP_ENDPOINT) }),
     metricsPort: e.MANDATE_METRICS_PORT,
     trustProxy: e.MANDATE_TRUST_PROXY,
+    demo: e.MANDATE_DEMO,
   };
 }
 

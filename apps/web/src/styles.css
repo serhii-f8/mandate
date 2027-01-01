@@ -429,6 +429,18 @@ body {
   background: var(--seal);
 }
 
+/* NFR-21: a demo installation says so on a line of its own, above the name and the pages. */
+.masthead .demo {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--waiting);
+  border-radius: var(--border-radius-md);
+  color: var(--waiting);
+  font-size: 0.9375rem;
+}
+
 /* Something went wrong, or there is nothing: said in a marked line, not in bare text. */
 .page [role='alert'] {
   max-width: 44rem;

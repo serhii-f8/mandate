@@ -22,6 +22,8 @@ Both processes answer two probes.
   In `.env`, `DATABASE_URL` is set through `MANDATE_DB_PASSWORD` and `OIDC_WEB_CLIENT_SECRET` through
   `MANDATE_WEB_CLIENT_SECRET`. To replace them see
   [Production hardening](production.md#1-replace-every-development-secret).
+- `demo: true` in the `/readyz` body of the `api` means that it runs with `MANDATE_DEMO=1`; otherwise the key
+  is absent. It does not change the status (see [Configuration](configuration.md#environment-variables)).
 
 ```bash
 curl -fsS "http://localhost:${MANDATE_API_PORT:-8400}/readyz"

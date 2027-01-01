@@ -41,6 +41,7 @@ export class HealthController {
       temporal,
       // The fact only: the route is public, and the names are in the start log (NFR-22).
       ...(this.installation.developmentSecrets.length === 0 ? {} : { development_secrets: true }),
+      ...(this.installation.demo ? { demo: true } : {}),
     };
     // The api does not require Temporal: it starts and serves while Temporal is down (ADR 0029).
     res.status(readinessStatus(report, false)).set('cache-control', 'no-store').json(report);

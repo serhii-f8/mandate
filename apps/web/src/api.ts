@@ -18,6 +18,8 @@ export interface Session {
   viewAudit: boolean;
   /** UI-10: the frame links the processes page. Absent from an api older than the page. */
   processes?: boolean;
+  /** NFR-21: a demo installation; the frame says so. Absent on any other. */
+  demo?: boolean;
 }
 
 export interface CredentialListEntry extends CredentialRow {

@@ -96,6 +96,24 @@ describe('NFR-22 api readiness on development secrets', () => {
   });
 });
 
+describe('NFR-21 api readiness of a demo installation', () => {
+  it('NFR-21 /readyz answers demo: true only when the flag is on, with the same status', async () => {
+    const serving = connection(() => Promise.resolve({ status: 1 }));
+    const dbDown = () => database(() => Promise.reject(new Error('db down')));
+    for (const [db, status] of [
+      [dbOk, 200],
+      [dbDown, 503],
+    ] as const) {
+      const off = await readyz(new HealthController(db(), active, serving, REAL));
+      const on = await readyz(new HealthController(db(), active, serving, { ...REAL, demo: true }));
+      expect(off.status).toBe(status);
+      expect(on.status).toBe(status);
+      expect(off.body).not.toHaveProperty('demo');
+      expect(on.body).toEqual({ ...(off.body as object), demo: true });
+    }
+  });
+});
+
 describe('NFR-10 api liveness', () => {
   it('NFR-10 /healthz reports the product version', () => {
     expect(new HealthController(dbOk(), active, null, REAL).live()).toEqual({ ok: true, version: '1.7.0' });

@@ -15,8 +15,9 @@ export const DATABASE = Symbol('Database');
 export const MCP_HANDLER = Symbol('McpHttpHandler');
 /** The staged-file store (CS-10). */
 export const FILE_STORE = Symbol('FileStore');
-/** What kind of installation this is, built once in `main.ts` (NFR-22). It decides nothing about what is allowed. */
+/** What kind of installation this is, built once in `main.ts` (NFR-21, NFR-22). It decides nothing about what is allowed. */
 export interface Installation {
+  /** Read by the readiness answer, the start log and the session answer only; a test holds the list (NFR-21). */
   readonly demo: boolean;
   /** Names of the variables that hold a shipped development secret; never a value (SEC-3). */
   readonly developmentSecrets: readonly string[];

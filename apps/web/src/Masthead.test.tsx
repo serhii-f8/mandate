@@ -70,4 +70,28 @@ describe('UI-10 the frame of every trusted page', () => {
     expect(screen.getByRole('link', { name: 'Credentials' })).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
   });
+
+  it('NFR-21 UI-10 the frame shows the demo line when the session says so, and none without it or without a session', async () => {
+    const LINE = 'Demo installation with development secrets. Not for real data.';
+    stubSession(200, { username: 'alice', demo: true });
+    render(<Masthead current="index" />);
+    const line = await screen.findByText(LINE);
+    expect([line.tagName, line.className, line.getAttribute('role')]).toEqual(['P', 'demo', 'note']);
+    expect(line.compareDocumentPosition(screen.getByRole('navigation')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    cleanup();
+
+    stubSession(200, { username: 'alice' });
+    render(<Masthead current="index" />);
+    await screen.findByText('alice');
+    expect(screen.queryByText(LINE)).toBeNull();
+    cleanup();
+
+    // Without a session nothing the answer says is shown.
+    stubSession(401, { demo: true });
+    render(<Masthead current="index" />);
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalled();
+    });
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
 });

@@ -20,6 +20,7 @@ Two uses of a change-set whose process run has ended no longer work; see
 - Guide: [Connecting Claude and ChatGPT](docs/guide/connecting-clients.md).
 - Released images: `ghcr.io/serhii-f8/mandate-api` and `ghcr.io/serhii-f8/mandate-worker` for `linux/amd64` and `linux/arm64`, published from the release's tag as `<version>`, `<major>.<minor>` and `latest`, with provenance, an SBOM and a signed attestation. `MANDATE_IMAGE_API` and `MANDATE_IMAGE_WORKER` name others, or the same by digest (NFR-20, ADR 0097).
 - `api` and `worker` say when they run on a secret shipped for development: a warning at start that names the variables, and `development_secrets: true` on `/readyz`, whose status does not change. A list of keys counts when any of its keys is one (NFR-22, NFR-10).
+- `MANDATE_DEMO=1` marks a demo installation: `demo: true` on `/readyz` of the `api`, a warning at start and a line on every trusted page. It allows nothing, and it is off unless set (NFR-21).
 
 ### Changed
 

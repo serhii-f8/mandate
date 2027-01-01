@@ -11,6 +11,8 @@ export interface ReadinessReport {
   readonly temporal: Probe;
   /** Present only when a shipped development secret is in use (NFR-22); it does not change the status. */
   readonly development_secrets?: true;
+  /** Present only on a demo installation, and only from `api` (NFR-21); it does not change the status. */
+  readonly demo?: true;
 }
 
 /** 200 when every required part is ready (NFR-10); `requireTemporal` is false for api, true for worker. */

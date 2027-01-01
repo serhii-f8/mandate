@@ -9,7 +9,7 @@ import type { AuditLog } from '@mandate/core';
 import { mayViewAudit } from '../audit/access.js';
 import { refusedByAnonymousLimit } from '../http/anonymous-limit.js';
 import type { EndpointRateLimiter } from '../http/rate-limiter.js';
-import { API_ENV, AUDIT_LOG, CONFIGURATION, LOGGER, OIDC_CLIENT, PAGE_CHECKS, PAGE_SESSIONS, RATE_LIMITER } from '../tokens.js';
+import { API_ENV, AUDIT_LOG, CONFIGURATION, INSTALLATION, LOGGER, OIDC_CLIENT, PAGE_CHECKS, PAGE_SESSIONS, RATE_LIMITER, type Installation } from '../tokens.js';
 import { PageAccess, pageDenial, pageOf, Public, type PageChecks, type PageRequest } from './access.js';
 import { pageCorrelation } from './correlation.js';
 import type { OidcClient } from './oidc-client.js';
@@ -179,6 +179,7 @@ export class SessionController {
   constructor(
     @Inject(PAGE_CHECKS) private readonly checks: PageChecks,
     @Inject(CONFIGURATION) private readonly configuration: ConfigurationHolder,
+    @Inject(INSTALLATION) private readonly installation: Installation,
   ) {}
 
   @Get('session')
@@ -200,6 +201,8 @@ export class SessionController {
       // UI-10: whether the frame links the processes page: a role lists a process, or the session
       // sees every run. The routes check for themselves; a run one started is reachable without the link.
       processes: mayViewAudit(this.configuration.current, roles) || roles.some((role) => (this.configuration.current.processGrants.get(role)?.size ?? 0) > 0),
+      // NFR-21: the frame says so on every page. It allows nothing.
+      ...(this.installation.demo ? { demo: true } : {}),
     });
   }
 }

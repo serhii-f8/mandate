@@ -9,7 +9,7 @@ import type { AuditEventInput, AuditLog } from '@mandate/core';
 import type { SessionRow } from '@mandate/db';
 import type { EndpointRateLimiter, LimitCheck, LimitResult } from '../http/rate-limiter.js';
 import type { PageRequest } from './access.js';
-import { AuthController } from './auth.controller.js';
+import { AuthController, SessionController } from './auth.controller.js';
 import type { OidcClient } from './oidc-client.js';
 import type { SessionService } from './session.service.js';
 
@@ -178,4 +178,22 @@ describe('SEC-10 SEC-1 the page login routes are limited per address', () => {
       expect(res.headers.has('set-cookie')).toBe(false);
     });
   }
+});
+
+describe('NFR-21 the session answer of a demo installation', () => {
+  it('NFR-21 the session answer carries demo only when the flag is on', () => {
+    const answer = (demo: boolean): unknown => {
+      const res = new FakeResponse();
+      const loaded = { current: { roles: new Map(), processGrants: new Map() } } as unknown as ConfigurationHolder;
+      const checks = { publicOrigin: 'https://mandate.example.test', freshAuthSeconds: 300 };
+      const req = { headers: {}, page: { session, roles: [] } } as unknown as PageRequest;
+      new SessionController(checks, loaded, { demo, developmentSecrets: [] }).current(req, res as unknown as Response);
+      expect(res.statusCode).toBe(200);
+      return res.body;
+    };
+    const off = answer(false);
+    expect(off).toMatchObject({ subject: 'carol-id' });
+    expect(off).not.toHaveProperty('demo');
+    expect(answer(true)).toEqual({ ...(off as object), demo: true });
+  });
 });

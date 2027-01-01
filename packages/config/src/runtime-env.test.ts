@@ -43,6 +43,7 @@ describe('api runtime environment', () => {
       prepareWaitMs: 20_000,
       metricsPort: 9464,
       trustProxy: 0,
+      demo: false,
     });
   });
 
@@ -500,6 +501,23 @@ describe('SEC-10 proxy trust environment', () => {
         expect((error as EnvError).issues.map((i) => i.variable)).toEqual(['MANDATE_TRUST_PROXY']);
         expect((error as EnvError).message).not.toContain(bad);
       }
+    }
+  });
+});
+
+describe('NFR-21 demo flag environment', () => {
+  it('NFR-21 MANDATE_DEMO is on for 1, off for unset, empty and 0, and refused otherwise', () => {
+    expect(parseApiEnv({ ...API, MANDATE_DEMO: '1' }).demo).toBe(true);
+    for (const off of [{}, { MANDATE_DEMO: '' }, { MANDATE_DEMO: '0' }]) expect(parseApiEnv({ ...API, ...off }).demo).toBe(false);
+    for (const bad of ['true', 'yes', '2', '01', ' 1', 'on']) {
+      let error: unknown;
+      try {
+        parseApiEnv({ ...API, MANDATE_DEMO: bad });
+      } catch (e) {
+        error = e;
+      }
+      expect(error, bad).toBeInstanceOf(EnvError);
+      expect((error as EnvError).issues).toEqual([{ variable: 'MANDATE_DEMO', reason: 'must be 1 (on) or 0 (off)' }]);
     }
   });
 });

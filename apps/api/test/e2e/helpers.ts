@@ -151,6 +151,7 @@ export function testApiEnv(
     prepareWaitMs: options.prepareWaitMs ?? 20_000,
     metricsPort: 0,
     trustProxy: options.trustProxy ?? 0,
+    demo: false,
     ...(options.documentationUrl === undefined ? {} : { documentationUrl: options.documentationUrl }),
   };
 }

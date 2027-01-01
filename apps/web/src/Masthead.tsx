@@ -15,6 +15,7 @@ const PAGES: readonly { href: string; label: string; kinds: readonly Route['kind
  * signed in. The audit link is offered only to a session that may view the log, and the processes
  * link only to one a role of which lists a process (or that sees every run); the api enforces
  * both regardless (SEC-1). Without a session it names nobody: the page below starts the login.
+ * A demo installation is said above everything else (NFR-21).
  */
 export function Masthead({ current }: { current: Route['kind'] }): ReactElement {
   const api = useMemo(() => createApi(), []);
@@ -43,6 +44,11 @@ export function Masthead({ current }: { current: Route['kind'] }): ReactElement 
   ];
   return (
     <header className="masthead">
+      {session?.demo === true ? (
+        <p className="demo" role="note">
+          Demo installation with development secrets. Not for real data.
+        </p>
+      ) : null}
       <a className="brand" href="/app/">
         Mandate
       </a>
