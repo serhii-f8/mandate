@@ -104,7 +104,7 @@ Open, for the owner:
 
 ## Verified
 
-2027-01-01, on this branch.
+2027-01-01, as committed with `d7d4b9e`, unless a commit is named.
 
 **Documentation read**, all on 2027-01-01. Some pages were read through a tool that summarizes; the
 parameters and fields the code uses were checked against the OpenAPI documents.
@@ -149,12 +149,27 @@ Jira:
   commit and after its correction, and the end-to-end suite of `apps/api` with both registered, 459 tests
   passed.
 
-**Not run**
+**The close of the increment.** 2027-01-02, at commit `6d35c68`:
+
+- `scripts/ci.sh`: ADR 0099 has its three runs, one of which failed on a race in
+  `tooling/test/tracker-live.unit.test.ts`, the test of the live tracker run. In the last run, with nothing
+  replayed from a cache, everything passed: `presets/github-issues` 95 unit tests, `presets/jira-issues` 116,
+  `packages/extension-kit` 30, `tooling` 340, and the 459 end-to-end tests of `apps/api`.
+- `scripts/acceptance/trackers.sh gitea`: passed its 8 checks. This increment changed lines of the script that
+  all trackers share.
+- `scripts/acceptance/trackers.sh github` and `jira`, without their variables: printed
+  `skipped: no github sandbox configured` and `skipped: no jira sandbox configured`, exit 0. Nothing else of
+  them ran.
+- `scripts/acceptance/release.sh`, with Gitea as `code` and OpenProject as `plan`: passed its 15 checks, with
+  the package at version 1.1.1.
+- `scripts/acceptance/demo.sh` failed twice while its stack started (ADR 0099).
+
+**Not run**, up to and including the close
 
 - Any request to GitHub's API or to an Atlassian site.
 - `presets/github-issues/scripts/record.mjs` and `presets/jira-issues/scripts/record.mjs`. Only their
   replacement functions and their exit without the variables are tested.
 - `scripts/acceptance/trackers.sh github` and `jira` against a live system, by hand or in the weekly
-  job. Both know the two and skip without their variables (secrets, in the job).
+  job, which has not run with them. Both know the two and skip without their variables (secrets, in the job).
 - `scripts/acceptance/release.sh` with either preset: it knows neither.
 - A process or a report of the release package with GitHub and Jira, not even against a fake.

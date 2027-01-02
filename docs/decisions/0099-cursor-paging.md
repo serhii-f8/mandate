@@ -98,7 +98,7 @@ not `none`, and the semver gate refuses it.
 
 ## Verified
 
-2027-01-01, on this branch, against a fake upstream; no live system was called:
+2027-01-01, as committed with `cebf95f` and `dfb39de`, against a fake upstream; no live system was called:
 
 - `pnpm --filter @mandate/upstream test`: 342 tests passed. The walk of a step and of a report source:
   the cursors sent, the end, a cursor that comes back at once or later, four and five empty pages, pages
@@ -113,3 +113,34 @@ not `none`, and the semver gate refuses it.
   `tooling` (315) passed.
 - `pnpm build`, `pnpm typecheck`, `pnpm lint`: exit 0. `node tooling/versioning/api-report.mjs <name> --check`
   for the four reports: current. `node tooling/versioning/semver-gate.mjs`: all four changes additive.
+
+**The close of the increment.** 2027-01-02, at commit `6d35c68`, on WSL 2 with Docker Desktop:
+
+- `scripts/ci.sh`, run in a container, three times:
+  - With Turborepo's cache: passed. Lint, type-check, build and unit tests were replayed from the cache;
+    the integration and end-to-end tests ran.
+  - With `TURBO_FORCE=true`, so that nothing is replayed: **failed** at the unit tests. All 340 tests of
+    `tooling` passed, but Vitest caught an unhandled `write EPIPE` from `tooling/test/tracker-live.unit.test.ts`.
+    Its helper writes to the standard input of a script that may already have ended, and does not handle
+    that error. The steps after the unit tests did not run.
+  - With `TURBO_FORCE=true` again, nothing changed: passed. Unit tests: `packages/core` 703, `packages/adapters`
+    490, `packages/upstream` 345, `packages/config` 871, `packages/testing` 372, `apps/api` 1010, `apps/worker`
+    160, `tooling` 340. Integration tests: `apps/worker` 386, the replay of every committed workflow history
+    among them, `packages/db` 443, `packages/adapters` 35. End-to-end tests of `apps/api`: 459. 26 unit tests
+    are skipped without a live sandbox: 17 of `gitea-issues` and 9 of `magento2-catalog`.
+  - That test file alone, 20 more times: no failure. The race is not fixed.
+- `scripts/secret-scan.sh`: no leak found.
+- `scripts/acceptance/process.sh` (12 checks), `reports.sh` (14) and `packages.sh` (8), against the Gitea
+  sandbox: passed. Gitea's preset pages by number, so these show that the older walk still works. They do not
+  exercise a cursor.
+- `scripts/acceptance/demo.sh` **failed, twice**. The images were built (`demo-built`), and
+  `demo-up` failed: Gitea did not become healthy in the time its
+  health check allows, about two minutes. The checks after it did not run. Gitea's log stops where it opens
+  its new SQLite database. The likely cause is this machine's slow disk. PostgreSQL in the same stack needed
+  21 s and 23 s to sync one checkpoint. The same Gitea image alone, without Mandate, was healthy after 93 s on
+  a disk volume and after 3 s in memory. In this increment only the product version changed in the demo's
+  Compose files. So the demo has not been shown to work at this commit.
+
+Not run: a walk by cursor against a live system, GitHub and Jira included (ADR 0100), and the acceptance scripts
+not named here or in ADR 0100. No commit of this
+increment has been pushed, so CI has never run on it.
