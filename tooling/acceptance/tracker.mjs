@@ -3,19 +3,21 @@
 // What a tracker sandbox itself says, read through the tracker's own API and not through Mandate:
 // the numbers scripts/acceptance/trackers.sh compares a report with, and the labels it checks a
 // process run against and puts back.
-// Usage: TRACKER_TOKEN=<token> node tooling/acceptance/tracker.mjs <gitea|gitlab|openproject> <base-url> <command> <scope> [id...]
-//   expected  gitea, gitlab: {"open":n,"closed":n,"byLabel":[{label,value}…],"triage":["<id>"…]}
+// Usage: TRACKER_TOKEN=<token> node tooling/acceptance/tracker.mjs <gitea|gitlab|openproject|github|jira> <base-url> <command> <scope> [id...]
+//   expected  all but openproject: {"open":n,"closed":n,"byLabel":[{label,value}…],"triage":["<id>"…]}
 //             openproject (scope is the project's identifier): {"project":"<id>","open":n,"closed":n}
 //   labels    {"<id>":[names sorted by code point]…} of the issues named
 //   restore   puts the seeded labels bug and triage back on the issues named
 // On a failure it prints {"error":"…"} and exits 0, so the caller's comparison fails with the reason.
-// The token comes from the environment only (argv shows in `ps`) and is never printed.
-import { request } from 'node:http';
+// The token comes from the environment only (argv shows in `ps`) and is never printed. Jira also
+// takes TRACKER_EMAIL, the account of the token. github's scope is owner/repo, jira's the project key.
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 
 const [tracker, baseArg, command, scope, ...ids] = process.argv.slice(2);
 const token = process.env.TRACKER_TOKEN;
-if (!['gitea', 'gitlab', 'openproject'].includes(tracker) || !['expected', 'labels', 'restore'].includes(command) || scope === undefined || !token) {
-  console.error('usage: TRACKER_TOKEN=<token> tracker.mjs <gitea|gitlab|openproject> <base-url> <expected|labels|restore> <scope> [id...]');
+if (!['gitea', 'gitlab', 'openproject', 'github', 'jira'].includes(tracker) || !['expected', 'labels', 'restore'].includes(command) || scope === undefined || !token) {
+  console.error('usage: TRACKER_TOKEN=<token> tracker.mjs <gitea|gitlab|openproject|github|jira> <base-url> <expected|labels|restore> <scope> [id...]');
   process.exit(2);
 }
 const base = baseArg.replace(/\/+$/, '');
@@ -27,11 +29,15 @@ const AUTH = {
   gitlab: { 'private-token': token },
   // OpenProject answers only for this host name.
   openproject: { authorization: `Bearer ${token}`, host: 'openproject-sandbox' },
+  github: { authorization: `Bearer ${token}`, 'user-agent': 'mandate-acceptance', 'x-github-api-version': '2026-03-10' },
+  jira: { authorization: `Basic ${Buffer.from(`${process.env.TRACKER_EMAIL}:${token}`).toString('base64')}` },
 };
 const ROOT = {
   gitea: `${base}/api/v1/repos/${scope}`,
   gitlab: `${base}/api/v4/projects/${encodeURIComponent(scope)}`,
   openproject: `${base}/api/v3`,
+  github: `${base}/repos/${scope}`,
+  jira: `${base}/rest/api/3`,
 };
 
 /**
@@ -42,11 +48,11 @@ function send(method, url, headers, body) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    const req = request(
+    const req = (target.protocol === 'https:' ? httpsRequest : httpRequest)(
       {
         method,
         host: target.hostname,
-        port: target.port === '' ? 80 : Number(target.port),
+        ...(target.port === '' ? {} : { port: Number(target.port) }),
         path: `${target.pathname}${target.search}`,
         headers: { ...headers, ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }) },
       },
@@ -64,27 +70,49 @@ function send(method, url, headers, body) {
 async function call(method, path, body) {
   const res = await send(method, `${ROOT[tracker]}${path}`, { ...AUTH[tracker], 'content-type': 'application/json' }, body);
   if (res.status < 200 || res.status > 299) throw new Error(`${method} ${path}: HTTP ${res.status}`);
-  return JSON.parse(res.text);
+  return res.text === '' ? undefined : JSON.parse(res.text);
 }
 
 /** Every issue of the scope as { id, open, labels }, read page by page until an empty page. */
 async function issues() {
+  if (tracker === 'jira') return jiraIssues();
   const all = [];
   for (let page = 1; ; page += 1) {
-    const batch =
-      tracker === 'gitea'
-        ? await call('GET', `/issues?type=issues&state=all&limit=50&page=${page}`)
-        : await call('GET', `/issues?scope=all&per_page=100&page=${page}`);
+    const batch = await call(
+      'GET',
+      {
+        gitea: `/issues?type=issues&state=all&limit=50&page=${page}`,
+        gitlab: `/issues?scope=all&per_page=100&page=${page}`,
+        github: `/issues?state=all&per_page=100&page=${page}`,
+      }[tracker],
+    );
     if (batch.length === 0) return all;
     for (const issue of batch) {
+      // GitHub lists pull requests among the issues.
+      if (issue.pull_request !== undefined && tracker === 'github') continue;
       all.push(
-        tracker === 'gitea'
+        tracker === 'gitea' || tracker === 'github'
           ? { id: String(issue.number), open: issue.state === 'open', labels: issue.labels.map((l) => l.name) }
           : { id: String(issue.iid), open: issue.state === 'opened', labels: issue.labels },
       );
     }
   }
 }
+
+/** Jira's search, page by page until the page that says it is the last. */
+async function jiraIssues() {
+  const all = [];
+  const query = new URLSearchParams({ jql: `project = "${scope}" ORDER BY created DESC`, fields: 'labels,status', maxResults: '100' });
+  for (;;) {
+    const page = await call('GET', `/search/jql?${query}`);
+    for (const { key, fields } of page.issues) all.push({ id: key, open: fields.status.statusCategory.key !== 'done', labels: fields.labels });
+    if (page.isLast === true || page.nextPageToken === undefined) return all;
+    query.set('nextPageToken', page.nextPageToken);
+  }
+}
+
+/** The number of an issue: the id itself, or what follows the project key. */
+const numberOf = (id) => Number(id.slice(id.lastIndexOf('-') + 1));
 
 async function expected() {
   if (tracker === 'openproject') {
@@ -105,20 +133,28 @@ async function expected() {
   const triage = open
     .filter((i) => i.labels.includes('triage'))
     .map((i) => i.id)
-    .sort((a, b) => Number(a) - Number(b));
+    .sort((a, b) => numberOf(a) - numberOf(b));
   return { open: open.length, closed: all.length - open.length, byLabel, triage };
 }
 
 async function labels() {
   const out = {};
   for (const id of ids) {
-    const issue = await call('GET', `/issues/${id}`);
-    out[id] = (tracker === 'gitea' ? issue.labels.map((l) => l.name) : issue.labels).sort(byCodePoint);
+    const issue = await call('GET', tracker === 'jira' ? `/issue/${id}?fields=labels` : `/issues/${id}`);
+    const names = { gitea: () => issue.labels.map((l) => l.name), github: () => issue.labels.map((l) => l.name), gitlab: () => issue.labels, jira: () => issue.fields.labels };
+    out[id] = names[tracker]().sort(byCodePoint);
   }
   return out;
 }
 
 async function restore() {
+  if (tracker === 'github' || tracker === 'jira') {
+    for (const id of ids) {
+      if (tracker === 'github') await call('PUT', `/issues/${id}/labels`, { labels: SEEDED });
+      else await call('PUT', `/issue/${id}`, { fields: { labels: SEEDED } });
+    }
+    return { restored: ids.length };
+  }
   if (tracker === 'gitlab') {
     for (const id of ids) await call('PUT', `/issues/${id}`, { labels: SEEDED.join(',') });
     return { restored: ids.length };
@@ -132,7 +168,10 @@ async function restore() {
 
 try {
   if (tracker === 'openproject' && command !== 'expected') throw new Error('openproject has no labels');
-  if (ids.some((id) => !/^[1-9][0-9]{0,9}$/.test(id))) throw new Error('an id is not a number');
+  const prefix = tracker === 'jira' ? `${scope}-` : '';
+  if (ids.some((id) => !id.startsWith(prefix) || !/^[1-9][0-9]{0,9}$/.test(id.slice(prefix.length)))) {
+    throw new Error(tracker === 'jira' ? 'an id is not an issue key of the project' : 'an id is not a number');
+  }
   console.log(JSON.stringify(await { expected, labels, restore }[command]()));
 } catch (e) {
   console.log(JSON.stringify({ error: String(e instanceof Error ? e.message : e) }));

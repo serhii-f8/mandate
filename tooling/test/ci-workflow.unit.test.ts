@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 interface Job {
   if?: string;
   'timeout-minutes'?: number;
+  env?: Record<string, string>;
   strategy?: { 'fail-fast'?: boolean; matrix?: { script?: string[]; tracker?: string[] } };
   steps?: { run?: string; uses?: string; if?: string; env?: Record<string, string> }[];
 }
@@ -84,7 +85,7 @@ describe('NFR-21 CI proves the demo', () => {
   });
 });
 
-describe('PSET-14 CI proves the tracker profile on the other two trackers once a week', () => {
+describe('PSET-14 CI proves the tracker profile on the other four trackers once a week', () => {
   const job = workflow.jobs['trackers-weekly'];
   const RUN = 'bash scripts/acceptance/trackers.sh ${{ matrix.tracker }}';
 
@@ -97,8 +98,39 @@ describe('PSET-14 CI proves the tracker profile on the other two trackers once a
     // By hand as well: a job that only a schedule starts cannot be tried before it is relied on.
     expect(Object.keys(workflow.on)).toContain('workflow_dispatch');
     expect(job?.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
-    expect(job?.strategy?.matrix?.tracker).toEqual(['gitlab', 'openproject']);
+    expect(job?.strategy?.matrix?.tracker).toEqual(['gitlab', 'openproject', 'github', 'jira']);
     expect((job?.steps ?? []).map((s) => s.run)).toContain(RUN);
+  });
+
+  it('PSET-14 GitHub and Jira run their steps only when their secrets are set', () => {
+    // A secret cannot be named in `if:`, so the job says in `env` whether they are there: a boolean,
+    // not a copy of the secret. GitHub forbids secret names that start with GITHUB_.
+    expect(job?.env).toEqual({
+      SANDBOX_CONFIGURED:
+        "${{ (matrix.tracker == 'gitlab' || matrix.tracker == 'openproject') || (matrix.tracker == 'github' && secrets.SANDBOX_GITHUB_REPO != '' && secrets.SANDBOX_GITHUB_TOKEN != '') || (matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_URL != '' && secrets.JIRA_SANDBOX_PROJECT != '' && secrets.JIRA_SANDBOX_EMAIL != '' && secrets.JIRA_SANDBOX_TOKEN != '') }}",
+    });
+    const steps = job?.steps ?? [];
+    for (const step of steps.filter((s) => s.if !== 'failure()')) expect(step.if, step.run ?? step.uses).toBe("env.SANDBOX_CONFIGURED == 'true'");
+  });
+
+  it('PSET-14 SEC-3 a sandbox secret reaches the step of its own tracker only, and no job that runs a pull request', () => {
+    const env = job?.steps?.find((s) => s.run === RUN)?.env ?? {};
+    const only = (tracker: string, secret: string) => `\${{ matrix.tracker == '${tracker}' && secrets.${secret} || '' }}`;
+    expect(env).toEqual({
+      MANDATE_ACCEPT_LOG_DIR: '${{ runner.temp }}/acceptance-logs',
+      GITHUB_SANDBOX_REPO: only('github', 'SANDBOX_GITHUB_REPO'),
+      GITHUB_SANDBOX_TOKEN: only('github', 'SANDBOX_GITHUB_TOKEN'),
+      JIRA_SANDBOX_URL: only('jira', 'JIRA_SANDBOX_URL'),
+      JIRA_SANDBOX_PROJECT: only('jira', 'JIRA_SANDBOX_PROJECT'),
+      JIRA_SANDBOX_EMAIL: only('jira', 'JIRA_SANDBOX_EMAIL'),
+      JIRA_SANDBOX_TOKEN: only('jira', 'JIRA_SANDBOX_TOKEN'),
+    });
+    // The job starts on the schedule and by hand only (asserted above), so never on a pull request,
+    // a fork's included; and no other job names a secret.
+    for (const [name, other] of Object.entries(workflow.jobs)) {
+      if (name !== 'trackers-weekly') expect(JSON.stringify(other), name).not.toContain('secrets.');
+    }
+    expect(Object.keys(workflow.on)).not.toContain('pull_request_target');
   });
 
   it('PSET-14 one tracker that fails does not hide the other, a hung one ends, and the logs of a failure stay', () => {

@@ -4,12 +4,13 @@
 // the session cookie, the CSRF token from GET /api/v1/session and the page's Origin.
 // Secrets never come from argv (argv shows in `ps`) and are never printed:
 //   MANDATE_PAGE_COOKIE   the `mandate_session=…` cookie from page-login.mjs (environment)
-//   stdin               the secret for put-credential (the bearer token, one line)
+//   stdin               the secret for put-credential (the bearer token, one line; basic: two lines)
 //
 //   page-api.mjs <api-base-url> session                   → {"status":200,"body":{…}}
 //   page-api.mjs <api-base-url> put-credential <ref> [field]
 //                                                         → {"status":204}  (body: {"<field>": stdin}; field `token`, the
-//                                                           bearer scheme's, unless given: `key` for api_key, `url` for webhook_url)
+//                                                           bearer scheme's, unless given: `key` for api_key, `url` for webhook_url; `basic`: the user name and the
+//                                                           password, one line each)
 //   page-api.mjs <api-base-url> credentials               → {"status":<n>,"body":[{"ref","set",…}]} (UI-5; whether one is stored, never the secret)
 //   page-api.mjs <api-base-url> test <connection-id>      → {"status":200,"body":<CONN-7 report>}
 //   page-api.mjs <api-base-url> approvals [after] | changeset <id> | items <id> [after]
@@ -36,7 +37,7 @@ import { writeFile } from 'node:fs/promises';
 const [base, command, ...args] = process.argv.slice(2);
 const cookie = process.env.MANDATE_PAGE_COOKIE;
 const USAGE =
-  'usage: page-api.mjs <api-base-url> session | credentials | put-credential <ref> [token|key|url] | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | process-runs [query] | processes | reports | report-result <id> <input-json> | report-export <id> <input-json> <block> <outfile> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | audit [query] | export <id> <csv|xlsx> <outfile>';
+  'usage: page-api.mjs <api-base-url> session | credentials | put-credential <ref> [token|key|url|basic] | test <connection-id> | approvals [after] | changeset <id> | process-run <id> | process-runs [query] | processes | reports | report-result <id> <input-json> | report-export <id> <input-json> <block> <outfile> | items <id> [after] | decide <id> <approve|reject|return> <hash> <count> [comment] | start <id> | rollback <id> <hash> | audit [query] | export <id> <csv|xlsx> <outfile>';
 // Required and optional argument counts per subcommand.
 const ARITY = {
   session: [0, 0],
@@ -108,10 +109,15 @@ if (command === 'put-credential') {
     console.error('page-api.mjs: no secret on stdin');
     process.exit(2);
   }
+  const [username, password] = token.split('\n');
+  if (args[1] === 'basic' && password === undefined) {
+    console.error('page-api.mjs: basic takes two lines on stdin');
+    process.exit(2);
+  }
   const response = await fetch(new URL(`/api/v1/credentials/${id}`, api), {
     method: 'PUT',
     headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ [args[1] === 'key' || args[1] === 'url' ? args[1] : 'token']: token }),
+    body: JSON.stringify(args[1] === 'basic' ? { username, password } : { [args[1] === 'key' || args[1] === 'url' ? args[1] : 'token']: token }),
   });
   // A refusal body holds a fixed error code only; it never echoes the secret.
   const body = await response.json().catch(() => undefined);

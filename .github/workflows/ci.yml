@@ -107,8 +107,11 @@ jobs:
       - if: failure()
         run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
 
-  # The tracker profile on the two trackers whose sandboxes are too heavy for every push (GitLab
-  # needs about 4 GiB and several minutes to start): once a week, with the dependency scan.
+  # The tracker profile on the trackers that are not run on every push, once a week, with the
+  # dependency scan: GitLab and OpenProject, whose sandboxes are too heavy (GitLab needs about 4 GiB
+  # and several minutes to start), and GitHub and Jira, which are live systems of accounts. Their
+  # steps run only when the repository has their secrets; a fork has none, and no pull request
+  # starts this job. GitHub forbids a secret name that starts with GITHUB_.
   trackers-weekly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: tracker profile on ${{ matrix.tracker }} (PSET-14)
@@ -117,19 +120,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tracker: [gitlab, openproject]
+        tracker: [gitlab, openproject, github, jira]
+    env:
+      # A secret cannot be named in `if:`; this says only whether they are there.
+      SANDBOX_CONFIGURED: ${{ (matrix.tracker == 'gitlab' || matrix.tracker == 'openproject') || (matrix.tracker == 'github' && secrets.SANDBOX_GITHUB_REPO != '' && secrets.SANDBOX_GITHUB_TOKEN != '') || (matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_URL != '' && secrets.JIRA_SANDBOX_PROJECT != '' && secrets.JIRA_SANDBOX_EMAIL != '' && secrets.JIRA_SANDBOX_TOKEN != '') }}
     steps:
       - uses: actions/checkout@v7
+        if: env.SANDBOX_CONFIGURED == 'true'
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v7
+        if: env.SANDBOX_CONFIGURED == 'true'
         with:
           node-version-file: .nvmrc
       - run: corepack enable
+        if: env.SANDBOX_CONFIGURED == 'true'
       - run: pnpm install --frozen-lockfile
+        if: env.SANDBOX_CONFIGURED == 'true'
       - run: bash scripts/acceptance/trackers.sh ${{ matrix.tracker }}
+        if: env.SANDBOX_CONFIGURED == 'true'
         env:
           MANDATE_ACCEPT_LOG_DIR: ${{ runner.temp }}/acceptance-logs
+          GITHUB_SANDBOX_REPO: ${{ matrix.tracker == 'github' && secrets.SANDBOX_GITHUB_REPO || '' }}
+          GITHUB_SANDBOX_TOKEN: ${{ matrix.tracker == 'github' && secrets.SANDBOX_GITHUB_TOKEN || '' }}
+          JIRA_SANDBOX_URL: ${{ matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_URL || '' }}
+          JIRA_SANDBOX_PROJECT: ${{ matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_PROJECT || '' }}
+          JIRA_SANDBOX_EMAIL: ${{ matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_EMAIL || '' }}
+          JIRA_SANDBOX_TOKEN: ${{ matrix.tracker == 'jira' && secrets.JIRA_SANDBOX_TOKEN || '' }}
       - if: failure()
         run: tail -n 3000 "$RUNNER_TEMP"/acceptance-logs/*.log || true
 
