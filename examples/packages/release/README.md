@@ -326,6 +326,11 @@ then `close_code`.
   - Gitea: a repository with more than 50 milestones whose title contains the text may hide a
     second milestone of the same title from the preset's own check.
   - GitHub: pull requests on the milestone are not issues and are not counted.
+  - GitHub: **an open issue can be missed, not only seen twice, when the list moves during a count.**
+    GitHub counts pages from the top of the list. An issue that leaves the filter while the pages are
+    read (closed, or moved off the milestone) moves the later ones forward, and one of them may be
+    skipped, so a guard can pass although it is open. One created meanwhile can be counted twice. No
+    workaround in the package.
   - Jira: **an item reopened or added to the version moments before a count can be missing from it.**
     Counts come from Jira's search, whose index follows a change after seconds, sometimes minutes, so a
     guard can pass although an item is open by then. No workaround in the package.

@@ -360,7 +360,7 @@ CREDENTIALS_AT="$(psql_q "select now()")"
 
 # ---- bound (EXT-3, EXT-4) --------------------------------------------------------------------------
 validated="$(cli validate /etc/mandate/config 2>&1 || true)"
-if grep -qxF "preset release: $PACKAGE 1.1.0, declarative, pinned ($PIN)" <<<"$validated" &&
+if grep -qxF "preset release: $PACKAGE 1.1.1, declarative, pinned ($PIN)" <<<"$validated" &&
   grep -qE '^preset gitea-issues: @mandate/gitea-issues 2\.' <<<"$validated" && grep -qE '^preset openproject-work-packages: @mandate/openproject-work-packages 2\.' <<<"$validated"; then
   pass bound "validate: $(grep '^preset ' <<<"$validated" | grep -E 'release|gitea|openproject' | tr '\n' ';')"
 else

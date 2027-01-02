@@ -27,8 +27,10 @@ the test of the profile.
 ## Decision
 
 **Status.** Both presets are **not verified against the live system**. That means: no request of theirs
-has ever reached GitHub or Jira. The tests prove that the code does what the vendors' documents say, as
-they were read on 2027-01-01. They do not prove that the systems do. Each README says so in its first
+has ever reached GitHub or Jira. Their recordings were written from the vendors' OpenAPI documents, as
+read on 2027-01-01, not captured from the systems. The tests prove how the code behaves against those
+recordings. They do not prove that GitHub or Jira answers what the recordings hold, or that the
+documents are complete or right. Each README says so in its first
 paragraph and lists what rests on the documents alone; the changelog says it too. The status is dropped
 for a preset when its record script has run against a sandbox and its contract test passes on what was
 recorded.
@@ -75,8 +77,9 @@ recorded.
 
 ## Consequences
 
-- **The release package binds to both, unchanged.** The bound check has no finding, so nothing about the
-  profile had to be recorded as one.
+- **The release package binds to both, its processes and report unchanged.** The bound check has no
+  finding, so nothing about the profile had to be recorded as one. Its README gained the pair and what
+  differs; the README is part of the content hash, so the package is 1.1.1.
 - **The bound check does not see how fresh a read is.** The package's guards count open items through
   `issues.search`. Jira's search index follows a change after seconds, sometimes minutes, so a guard can
   miss an item reopened a moment before. The package's README says so; the profile promises nothing about
@@ -148,6 +151,7 @@ Jira:
 - Any request to GitHub's API or to an Atlassian site.
 - `presets/github-issues/scripts/record.mjs` and `presets/jira-issues/scripts/record.mjs`. Only their
   replacement functions and their exit without the variables are tested.
-- The weekly job, and `scripts/acceptance/trackers.sh` and `release.sh` with either preset: they know
-  neither.
+- `scripts/acceptance/trackers.sh github` and `jira` against a live system, by hand or in the weekly
+  job. Both know the two and skip without their variables (secrets, in the job).
+- `scripts/acceptance/release.sh` with either preset: it knows neither.
 - A process or a report of the release package with GitHub and Jira, not even against a fake.
