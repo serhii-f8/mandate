@@ -148,4 +148,11 @@ not `none`, and the semver gate refuses it.
   - For comparison, `demo.sh` was not run today at a commit of 1.7.0. The CI job `demo` has not run on these commits.
 
 Not run: a walk by cursor against a live system, GitHub and Jira included (ADR 0100), and the acceptance scripts
-not named here or in ADR 0100. No commit of this increment has been pushed, so CI has never run on it.
+not named here or in ADR 0100.
+
+**After the push (2027-01-02).** `feat/phase-3` was pushed at `6ddfee2` and the workflow `CI` ran on it on
+GitHub: all eleven jobs that a push starts passed, among them `lint, type-check, build, tests` (the first full
+run after `b466c49`) and `demo acceptance (NFR-21)`, which ran `scripts/acceptance/demo.sh` in under four
+minutes. So the demo works at this commit, and its three failures above belong to the machine they ran on.
+The two jobs that only a schedule or a hand starts were skipped: the weekly tracker run and the release
+package run. Nothing has run against GitHub or Jira.

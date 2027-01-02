@@ -164,6 +164,7 @@ Jira:
 - `scripts/acceptance/release.sh`, with Gitea as `code` and OpenProject as `plan`: passed its 15 checks, with
   the package at version 1.1.1.
 - `scripts/acceptance/demo.sh` failed three times while its stack started, the third time at `b466c49` (ADR 0099).
+  After the push the CI job `demo` passed at `6ddfee2`, as did the whole workflow `CI` (ADR 0099).
 
 **Not run**, up to and including the close
 
