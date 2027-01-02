@@ -201,6 +201,11 @@ describe('RPT-4 PRC-5 a source that pages by cursor', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('RPT-4 a cut page that answers a cursor already sent, or is the fifth empty one, ends the source incomplete and does not fail it', async () => {
+    expect((await view([page(from(1, 2), 'c1'), page(from(3, 1), 'c1', { truncated: true })])).stat).toEqual(cut(3));
+    expect((await view([page(from(1, 2), 'c1'), ...empty(4), page([], 'e5', { truncated: true })])).stat).toEqual(cut(2));
+  });
+
   it('RPT-5 a page that fails fails the report with its code', async () => {
     expect((await view([page(from(1, 2), 'c1'), { ok: false, code: 'timeout' }])).stat).toEqual({ ...ignored, reason: 'timeout' });
   });

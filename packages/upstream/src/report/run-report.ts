@@ -84,7 +84,8 @@ async function readSource(
   for (let page = 1; page <= lastPage; page += 1) {
     const read = await reader.read(source.call, walk.args());
     if (!read.ok) return { failed: read.code };
-    const next = walk.take(read);
+    // A cut page ends the walk whatever cursor it answers (ADR 0099), so its cursor is not judged.
+    const next = read.truncated ? 'end' : walk.take(read);
     // Counting a page twice would show a number that is too high, so the report fails instead.
     if (next === 'ignored') return { failed: 'paging_ignored' };
     if (read.total !== undefined) total = Math.max(total ?? 0, read.total);
