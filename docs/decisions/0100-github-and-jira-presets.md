@@ -57,7 +57,8 @@ recorded.
   records.
 - **A transferred issue fails `issues.get_many`.** GitHub answers 301 and the platform follows no
   redirect; the status does not say whether the issue or the repository moved.
-- **`scripts/record.mjs` names GitHub's real API address.** It cannot work without it. The plan asked for
+- **`scripts/record.mjs` of the preset and the repository's `scripts/acceptance/trackers.sh` name GitHub's
+  real API address.** They cannot work without it. The plan asked for
   no real host in any file; PSET-7 lists the manifest, the spec, the recordings, the tests and the README,
   and those hold none.
 
