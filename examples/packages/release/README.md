@@ -329,8 +329,8 @@ then `close_code`.
   - GitHub: **an open issue can be missed, not only seen twice, when the list moves during a count.**
     GitHub counts pages from the top of the list. An issue that leaves the filter while the pages are
     read (closed, or moved off the milestone) moves the later ones forward, and one of them may be
-    skipped, so a guard can pass although it is open. One created meanwhile can be counted twice. No
-    workaround in the package.
+    skipped, so a guard can pass although it is open. One created meanwhile can make another be
+    counted twice. No workaround in the package.
   - Jira: **an item reopened or added to the version moments before a count can be missing from it.**
     Counts come from Jira's search, whose index follows a change after seconds, sometimes minutes, so a
     guard can pass although an item is open by then. No workaround in the package.
