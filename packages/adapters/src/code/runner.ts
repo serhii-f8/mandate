@@ -48,14 +48,22 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 
 const isNonNegativeInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
+/** NaN and the infinities become null in JSON; a function and a symbol are left out. */
+const isLostInJson = (v: unknown): boolean => (typeof v === 'number' ? !Number.isFinite(v) : typeof v === 'function' || typeof v === 'symbol');
+
 /**
  * A plain-data copy of the code's result: getters, prototypes and functions do not survive.
- * Undefined when it cannot be serialised (a cycle, a BigInt, a throwing getter).
+ * Undefined when it cannot be serialised (a cycle, a BigInt, a throwing getter), or when its own
+ * field `exact` holds what JSON would turn into null or leave out.
  */
-function jsonCopy(value: unknown): { value: unknown } | undefined {
+function jsonCopy(value: unknown, exact?: string): { value: unknown } | undefined {
+  const check = function (this: unknown, key: string, field: unknown): unknown {
+    if (key === exact && this === value && isLostInJson(field)) throw new TypeError(`${key} has no JSON form`);
+    return field;
+  };
   try {
     // JSON.stringify answers undefined for undefined, a function or symbol; its declared type omits that.
-    const text = JSON.stringify(value) as string | undefined;
+    const text = JSON.stringify(value, exact === undefined ? undefined : check) as string | undefined;
     return text === undefined ? undefined : { value: JSON.parse(text) as unknown };
   } catch {
     return undefined;
@@ -116,13 +124,15 @@ export function createCodeRunner(deps: CodeRunnerDeps): CodeAdapter {
   /**
    * Runs `fn` with a fresh context until it settles or the deadline passes. The signal is aborted
    * at the deadline before `timeout` is answered, and in every case once the run ends, so a send
-   * the code starts afterwards is refused without a request (F26).
+   * the code starts afterwards is refused without a request (F26). `exact` names a field of the
+   * result that must not change in the copy (`jsonCopy`).
    */
   async function invoke<C extends CodeContext>(
     kind: Kind,
     input: { connection: ConnectionSettings; name: string; credential?: CredentialSource; onProgress?: () => void },
     extend: (base: CodeContext) => C,
     fn: (ctx: C) => Promise<unknown>,
+    exact?: string,
   ): Promise<Run & { durationMs: number }> {
     const start = Date.now();
     const elapsed = (): number => Math.max(0, Date.now() - start);
@@ -159,7 +169,7 @@ export function createCodeRunner(deps: CodeRunnerDeps): CodeAdapter {
         await reportError(connection, name, kind, credential, settled.err);
         return { end: 'threw', durationMs: elapsed() };
       }
-      const copy = jsonCopy(settled.value);
+      const copy = jsonCopy(settled.value, exact);
       return copy === undefined ? { end: 'invalid', durationMs: elapsed() } : { end: 'done', value: copy.value, durationMs: elapsed() };
     } finally {
       clearTimeout(timer);
@@ -169,7 +179,8 @@ export function createCodeRunner(deps: CodeRunnerDeps): CodeAdapter {
 
   const codeRead: CodeAdapter['codeRead'] = async (input) => {
     const { operation, args, response, exactValues } = input;
-    const run = await invoke('read', input, plain, (ctx) => operation.read(ctx, args));
+    // A next cursor that the copy drops would read as "no further page" and end a walk early (PRC-5).
+    const run = await invoke('read', input, plain, (ctx) => operation.read(ctx, args), response.nextCursor);
     const { durationMs } = run;
     const invalid: ReadOutcome = { ok: false, code: 'invalid_response', durationMs, message: 'preset code returned an invalid result' };
     switch (run.end) {

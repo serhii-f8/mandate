@@ -198,13 +198,30 @@ describe('OPS-5 code runner', () => {
       ['a negative number', -1],
       ['a string over 2048 characters', 'c'.repeat(2049)],
       ['a string with a control character', 'ab\ncd'],
+      // JSON has none of these: copied as null or left out, they would read as "no further page".
+      ['NaN', Number.NaN],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['a function', () => 'abc'],
+      ['a symbol', Symbol('abc')],
     ])('PRC-5 %s fails the read invalid_response', async (_name, cursor) => {
       expect(await readWith(cursor)).toEqual({ ok: false, code: 'invalid_response', durationMs: ANY_MS, message: 'preset code returned an invalid result' });
+    });
+
+    it('PRC-5 a field of a record that is called nextCursor is data, whatever it holds', async () => {
+      const r = await runner().codeRead({
+        connection: settings(),
+        name: 'paged',
+        operation: readOp(() => Promise.resolve({ items: [{ id: '1', nextCursor: Number.NaN }], nextCursor: 'abc' })),
+        args: {},
+        response: { maxItems: 10, nextCursor: 'nextCursor' },
+      });
+      expect(r).toEqual({ ...page, items: [{ id: '1', nextCursor: null }], nextCursor: 'abc' });
     });
 
     it('PRC-5 a read whose operation does not page by cursor answers none, whatever the code returns', async () => {
       expect(await readWith('abc', false)).toEqual(page);
       expect(await readWith({ page: 2 }, false)).toEqual(page);
+      expect(await readWith(Number.NaN, false)).toEqual(page);
     });
   });
 

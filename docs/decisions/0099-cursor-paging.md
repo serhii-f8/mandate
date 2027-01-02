@@ -72,7 +72,8 @@ not `none`, and the semver gate refuses it.
   page, and a fixed text that names the argument to set. The cursor is upstream data: it is not in that
   text, the log or the audit (SEC-5). The JSON block that repeats the structured data holds it too (MCP-4).
 - A next cursor that cannot be handed back fails the read `invalid_response`: an object, a negative or
-  inexact number, a string over 2048 characters or with a control character. Taken for "no cursor", it
+  inexact number, a string over 2048 characters or with a control character, and from code also what JSON
+  cannot hold (`NaN`, an infinity, a function). Taken for "no cursor", it
   would end a walk early. `null` and `''` are "no cursor"; a whole number is answered as its digits.
 - A binding carries the path of the next cursor only when its operation declares the form (for a code
   operation the fixed name `nextCursor`), so no other read looks for one.
