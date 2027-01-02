@@ -281,7 +281,7 @@ describe('PRC-3 PRC-7 a run goes on only while a role of its starter lists the p
 });
 
 describe('PRC-5 a walk by cursor', () => {
-  const page = (items: readonly Record<string, unknown>[], nextCursor?: string, truncated = false): ReadPage => ({ ok: true, items, truncated, ...(nextCursor === undefined ? {} : { nextCursor }) });
+  const page = (items: readonly Record<string, unknown>[], nextCursor?: string, truncated = false, total?: number): ReadPage => ({ ok: true, items, truncated, ...(nextCursor === undefined ? {} : { nextCursor }), ...(total === undefined ? {} : { total }) });
   const empty = (n: number, prefix = 'e'): ReadPage[] => Array.from({ length: n }, (_, i) => page([], `${prefix}${String(i + 1)}`));
   /** Reads a step over an upstream that answers `pages` in order; a call past the last one fails the read. */
   async function walk(pages: readonly ReadPage[], args: Record<string, unknown> = { state: 'open' }, pageSize = 2) {
@@ -360,6 +360,17 @@ describe('PRC-5 a walk by cursor', () => {
     const cut = await walk([page(issues(2), 'c1', true), page(issues(2, 3))]);
     expect(cut.read).toEqual(truncated);
     expect(cut.calls).toHaveLength(1);
+  });
+
+  it('PRC-5 a walk that ends below the largest total the upstream named stops the read, as when next_cursor is mapped to a path the answer does not have', async () => {
+    const short = { ok: false, stopCode: 'read_truncated', code: 'total_not_reached' };
+    expect((await walk([page(issues(2), undefined, false, 10)])).read).toEqual(short);
+    expect((await walk([page(issues(2), 'c1', false, 10), page(issues(1, 3), undefined, false, 3)])).read).toEqual(short);
+  });
+
+  it('PRC-5 a total that was reached, or that shrank to less than was read, does not stop the read', async () => {
+    expect((await walk([page(issues(2), 'c1', false, 3), page(issues(1, 3), undefined, false, 3)])).read).toEqual(list(3));
+    expect((await walk([page(issues(2), 'c1', false, 3), page(issues(1, 3), undefined, false, 1)])).read).toEqual(list(3));
   });
 
   it('PRC-5 a page that fails fails the read with its code', async () => {

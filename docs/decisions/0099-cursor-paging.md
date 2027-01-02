@@ -43,6 +43,16 @@ not behind that cursor. A run keeps its limit of 5000 records. A report source m
 whatever its `max_records`, because pages by cursor may be short or empty before the end; by page number
 the limit is still derived from `max_records`.
 
+A walk by cursor that ends below the largest total the upstream named is not the whole list: a step and its
+guard stop `read_truncated` (code `total_not_reached`), a report source is incomplete. That is what a
+mistyped `response.next_cursor` looks like, whose every walk ends after one page. It helps only where the
+operation maps a `total`; without one such a walk still looks complete.
+
+A step's walk has no page limit of its own. The record limit and the stop at five empty pages bound it: at
+worst four empty pages before each page of one record, about 25,000 calls. A walk whose cursors never end
+is therefore always stopped, as failed or as incomplete. So many calls may not fit the 15 minutes of one
+attempt; the step is then read again from its first page until the run expires.
+
 **What the loader checks.** The checks of the page form apply, with the same messages and `cursor_arg` in
 place of `page_arg`. New ones:
 

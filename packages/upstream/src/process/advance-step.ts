@@ -9,7 +9,7 @@
  * content is data.
  */
 import { pageWalk } from '../repeated-page.js';
-import type { LoadedConfiguration, OperationPaging } from '@mandate/config';
+import { isCursorPaging, type LoadedConfiguration, type OperationPaging } from '@mandate/config';
 import {
   PROCESS_LOOK_MS,
   PROCESS_RATE_RETRY_MS,
@@ -161,7 +161,8 @@ type ReadStep = { readonly ok: true; readonly result: StepResult; readonly items
 
 /**
  * Runs a read step (PRC-5): one call, or every page of an operation that declares its paging.
- * A page the upstream cut short, or more than `MAX_STEP_RECORDS` records, is `read_truncated`:
+ * A page the upstream cut short, more than `MAX_STEP_RECORDS` records, or a walk by cursor that ends
+ * below the largest total the upstream named, as a report's source would (RPT-4), is `read_truncated`:
  * a process never acts on part of a list as if it were all of it. Only `fields` are kept.
  */
 export async function readStep(
@@ -173,6 +174,7 @@ export async function readStep(
 ): Promise<ReadStep> {
   const items: Record<string, unknown>[] = [];
   const walk = paging !== undefined && paging !== 'none' ? pageWalk(paging, args) : undefined;
+  let total = 0;
   for (;;) {
     const read = await reader.read(operationId, walk === undefined ? args : walk.args());
     if (!read.ok) return { ok: false, stopCode: 'read_failed', code: read.code };
@@ -184,8 +186,11 @@ export async function readStep(
     if (next === 'ignored') return { ok: false, stopCode: 'read_failed', code: 'paging_ignored' };
     for (const item of read.items) items.push(pick(item, fields));
     if (items.length > MAX_STEP_RECORDS) return { ok: false, stopCode: 'read_truncated', code: 'too_many_records' };
+    if (read.total !== undefined) total = Math.max(total, read.total);
     if (next === 'end') break;
   }
+  // A page without a next cursor is the end only if the cursor is looked for in the right place.
+  if (paging !== undefined && isCursorPaging(paging) && total > items.length) return { ok: false, stopCode: 'read_truncated', code: 'total_not_reached' };
   const [only] = items;
   // An operation that declares no paging answers one record; anything else is kept as a list, which a `value` reference does not resolve.
   if (paging === undefined && items.length === 1 && only !== undefined) return { ok: true, result: { kind: 'record', value: only }, items: 1 };
