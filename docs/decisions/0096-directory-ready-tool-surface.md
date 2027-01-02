@@ -103,7 +103,8 @@ a code or a sentence (`internal`, and the sentence that names the correlation ID
 - "Prepare the change-set again." is said only of a change-set that can no longer be used, `failed` or
   `expired`, whose execution never started and which is a step of no process run and no plan. One that waits,
   runs or is done must not be prepared a second time, or its writes happen twice; neither must one that failed
-  after its execution started, which may have written. A `cancelled` one is never prepared again. A step prepared again on its own would leave its run's
+  after its execution started, which may have written. A `cancelled` one that a call names is not prepared
+  again; only a call whose own preparation was cancelled while it waited is still told to prepare again. A step prepared again on its own would leave its run's
   guards or its plan's order (PRC-8, PRC-15, EXE-13). One that is being prepared is worth a wait of two seconds.
 - A hash that is not the change-set's is a wrong argument, on every tool: the change-set is live, and
   `get_changeset` shows its hash. Only a seal that this release cannot recompute (CS-4), and a stored hash that no longer
@@ -151,7 +152,9 @@ Known limits:
   `packages/core`, whose one entry point imports Node modules, so a second entry point and a new dependency
   of the widget bundles. Not done here.
 
-2027-01-01: a `cancelled` change-set is answered "Call it again with other arguments.". This replaces the
+2027-01-01: a call that names a `cancelled` change-set is answered "Call it again with other arguments.".
+The answer to a preparation that was cancelled while its call waited is unchanged ("Prepare the change-set
+again."). This replaces the
 known limit of 1.7.0, that a source cancelled because items were excluded from it still said "Prepare the
 change-set again.": it left its run, so nothing on it told that another change-set held its items.
 
