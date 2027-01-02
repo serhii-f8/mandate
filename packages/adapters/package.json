@@ -27,9 +27,9 @@
   },
   "dependencies": {
     "@mandate/connector-sdk": "workspace:*",
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@seriousme/openapi-schema-validator": "2.12.0",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
     "yaml": "2.9.1",
     "zod": "4.6.7"
