@@ -46,7 +46,8 @@ export interface ReadToolResultInput {
 export function readToolResult(input: ReadToolResultInput): InvocationResult {
   const { operation } = input;
   const cursor = input.nextCursor === undefined ? {} : { next_cursor: input.nextCursor };
-  const nextPart = input.nextCursor === undefined || input.cursorArg === undefined ? '' : ` ${READ_RESULT_TEXT.nextPage(input.cursorArg)}`;
+  // Not for a page that was cut: the records cut off are not behind its cursor, so following it would skip them.
+  const nextPart = input.truncated || input.nextCursor === undefined || input.cursorArg === undefined ? '' : ` ${READ_RESULT_TEXT.nextPage(input.cursorArg)}`;
   const note = `${READ_RESULT_TEXT.dataNote}${nextPart}`;
   if (input.items === undefined) {
     const structured = { operation, value: input.value, ...cursor };

@@ -69,7 +69,8 @@ not `none`, and the semver gate refuses it.
   (`page_arg`, `page_size_arg`), independent of `paging`, and its walk counts pages. It is not changed.
   The loader refuses a selector bound to an operation with cursor paging.
 - **A direct call** of such a read answers `next_cursor` in its structured data while there is a further
-  page, and a fixed text that names the argument to set. The cursor is upstream data: it is not in that
+  page, and a fixed text that names the argument to set. For a page that was cut short the text says only
+  to narrow the request: the records cut off are not behind the cursor. The cursor is upstream data: it is not in that
   text, the log or the audit (SEC-5). The JSON block that repeats the structured data holds it too (MCP-4).
 - A next cursor that cannot be handed back fails the read `invalid_response`: an object, a negative or
   inexact number, a string over 2048 characters or with a control character, and from code also what JSON

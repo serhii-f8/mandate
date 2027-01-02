@@ -41,6 +41,11 @@ describe('PRC-5 MCP-4 a read that pages by cursor', () => {
     expect(r.structured).not.toHaveProperty('next_cursor');
     expect(r.text).toBe(`op returned 1 item(s). ${READ_RESULT_TEXT.dataNote}`);
   });
+  it('PRC-5 a page that was cut says only to narrow the request: the next cursor would skip the records cut off', () => {
+    const r = readToolResult({ ...base, truncated: true, nextCursor: 'c2' });
+    expect(r.text).toBe(`op returned 1 item(s); ${READ_RESULT_TEXT.more}. ${READ_RESULT_TEXT.dataNote}`);
+    expect(r.structured).toMatchObject({ truncated: true, next_cursor: 'c2' });
+  });
   it('PRC-5 a read without a list of items answers its next cursor too', () => {
     const r = readToolResult({ operation: 'op', value: { a: 1 }, truncated: false, cursorArg: 'after', nextCursor: 'c2' });
     expect(r.structured).toEqual({ operation: 'op', value: { a: 1 }, next_cursor: 'c2' });
