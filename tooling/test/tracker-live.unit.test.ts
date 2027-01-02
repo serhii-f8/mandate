@@ -4,9 +4,11 @@
 // without accounts. What can be proven without them: the skip, that no variable's value is printed,
 // and the requests of the helpers against a local fake.
 import { execFile, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -134,6 +136,97 @@ describe('PSET-14 SEC-3 trackers.sh with a live sandbox', () => {
     expect(result.code).toBe(0);
     for (const secret of ['jira.example.test', 'ZED', 'person', 'fake+token', basic]) expect(result.output).not.toContain(secret);
     expect(result.output).toContain('***-12');
+  });
+});
+
+describe('PSET-14 trackers.sh binds each preset at its own major version', () => {
+  const text = readFileSync(SCRIPT, 'utf8');
+
+  it('PSET-14 the major of every tracker is the one of its preset package', () => {
+    const [before = '', after = ''] = text.split('# What differs between the trackers');
+    const byDefault = /^PRESET_MAJOR=(\d+)/m.exec(after)?.[1];
+    const branches = [...(after.split('\nesac')[0] ?? '').matchAll(/^ {2}(\w+)\)(.*?);;/gms)];
+    expect(before).not.toBe('');
+    expect(branches.map((b) => b[1])).toEqual(['gitea', 'gitlab', 'openproject', 'github', 'jira']);
+    for (const [, tracker, body = ''] of branches) {
+      const preset = /PRESET=([a-z-]+);/.exec(body)?.[1] ?? '';
+      const { version } = JSON.parse(readFileSync(`${root}presets/${preset}/package.json`, 'utf8')) as { version: string };
+      expect(/PRESET_MAJOR=(\d+)/.exec(body)?.[1] ?? byDefault, tracker).toBe(version.split('.')[0]);
+    }
+  });
+
+  it('PSET-14 the binding and the check of what was bound name no literal major', () => {
+    expect(text).toContain("version: '^$PRESET_MAJOR.0.0'");
+    expect(text).toContain('$PRESET_PACKAGE $PRESET_MAJOR\\.[0-9.]+, code');
+    expect(text).not.toMatch(/\$PRESET_PACKAGE \d/);
+  });
+});
+
+// The script up to where it would start the stack, with no stack: `node` sends tracker.mjs to a fake
+// and `docker` fails. The site is a name that resolves nowhere.
+describe('PSET-14 trackers.sh looks at a live project before it writes', () => {
+  const issue = (number: number, category: string, labels: string[]) => ({
+    key: `WEB-${String(number)}`,
+    fields: { labels, status: { statusCategory: { key: category } } },
+  });
+  const triage = (count: number) => Array.from({ length: count }, (_, i) => issue(i + 2, 'new', ['bug', 'triage']));
+
+  async function live(open: ReturnType<typeof issue>[]) {
+    const all = [issue(1, 'done', []), ...open];
+    const bin = mkdtempSync(join(tmpdir(), 'trackers-'));
+    const stub = (name: string, body: string) => {
+      writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    stub('docker', '[[ " $* " != *" up "* ]] || exit 1');
+    stub(
+      'node',
+      `[[ "\${1:-}" != */tracker.mjs ]] || exec '${process.execPath}' "$1" "$2" "$FAKE" "\${@:4}"\nexec '${process.execPath}' "$@"`,
+    );
+    try {
+      return await withFake(
+        (_method, url) => {
+          if (url.pathname.endsWith('/search/jql')) return [200, { issues: all, isLast: true }];
+          return [200, all.find((i) => url.pathname.endsWith(`/${i.key}`))];
+        },
+        async (base, seen) => {
+          const result = await run('bash', [SCRIPT, 'jira'], {
+            PATH: `${bin}:${process.env.PATH ?? ''}`,
+            FAKE: base,
+            JIRA_SANDBOX_URL: 'https://jira.example.test',
+            JIRA_SANDBOX_PROJECT: 'WEB',
+            JIRA_SANDBOX_EMAIL: 'person@example.test',
+            JIRA_SANDBOX_TOKEN: 'fake-jira-token-0000000000',
+          });
+          return { ...result, methods: new Set(seen.map((s) => s.method)) };
+        },
+      );
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+  const refused = async (open: ReturnType<typeof issue>[], reason: string) => {
+    const result = await live(open);
+    expect(result.output).toContain(`FAIL sandbox-ready — ${reason}; nothing was changed`);
+    expect(result.output).not.toContain('stack-healthy');
+    expect(result.code).toBe(1);
+    expect(result.methods).toEqual(new Set(['GET']));
+  };
+
+  it('PSET-14 a prepared project, with 10 triage issues at most, goes on to the stack', { timeout: 30_000 }, async () => {
+    expect((await live(triage(10))).output).toContain('FAIL stack-healthy');
+  });
+
+  it('PSET-14 an open issue labelled wontfix stops the run', { timeout: 30_000 }, async () => {
+    await refused([...triage(1), issue(9, 'new', ['wontfix'])], 'no open issue may be labelled wontfix');
+  });
+
+  it('PSET-14 more than 10 triage issues stop the run', { timeout: 30_000 }, async () => {
+    await refused(triage(11), 'at most 10 open issues may be labelled triage');
+  });
+
+  it('PSET-14 a triage issue with other labels stops the run', { timeout: 30_000 }, async () => {
+    await refused([issue(2, 'new', ['triage', 'docs'])], 'the open issues labelled triage must exist and carry exactly bug and triage');
   });
 });
 

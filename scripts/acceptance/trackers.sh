@@ -26,11 +26,13 @@
 # `skipped: no <tracker> sandbox configured` and exits 0.
 #   github  GITHUB_SANDBOX_REPO (owner/repo), GITHUB_SANDBOX_TOKEN
 #   jira    JIRA_SANDBOX_URL (https, the site), JIRA_SANDBOX_PROJECT (its key), JIRA_SANDBOX_EMAIL,
-#           JIRA_SANDBOX_TOKEN
+#           JIRA_SANDBOX_TOKEN (an API token without scopes: one with scopes does not work on the
+#           site's own address)
 # The repository or project is prepared once by hand: at least one closed issue; at least one open
-# issue whose labels are exactly bug and triage, and no other open issue labelled triage or wontfix;
-# on GitHub the labels bug, triage and wontfix exist. A run changes the labels of the triage issues
-# and puts them back; an open triage issue with other labels stops it before anything is written.
+# issue and at most 10 labelled triage, each with exactly the labels bug and triage; no open issue
+# labelled wontfix; on GitHub the labels bug, triage and wontfix exist. A run changes the labels of
+# the triage issues and puts them back; a project that is otherwise stops it before anything is
+# written.
 # Everything a live run prints, and the log it keeps, is masked: no variable's value is in it (SEC-3).
 # Tests the committed HEAD (a fresh clone sees only commits). The sandbox of the tracker is brought
 # up and seeded idempotently. The GitLab sandbox needs about 4 GiB of memory and several minutes on
@@ -251,13 +253,17 @@ if [[ "$TRACKER" == openproject ]]; then SCOPE="$(json "$EXPECTED" '.project')";
 INPUT="{\"scope\":\"$SCOPE\"}"
 
 want() { node -e 'console.log(JSON.stringify(Object.fromEntries(process.argv.slice(2).map((id) => [id, JSON.parse(process.argv[1])]))))' "$@"; }
-# A live system was prepared by hand, and restoring writes labels: before anything is changed, the
-# issues the run will write to must carry exactly the labels it puts back.
+# A live system was prepared by hand: before anything is changed, it must be what the run expects.
+# Restoring writes labels, so the issues the run writes to must carry exactly the ones it puts back.
+refuse() { fail sandbox-ready "$1; nothing was changed"; result; }
 if [[ -n "$LIVE" ]]; then
+  # The process refuses to run beside an open wontfix, and the check reads one page of 10 items.
+  [[ "$(json "$EXPECTED" '.byLabel.some((b)=>b.label==="wontfix")')" == false ]] || refuse "no open issue may be labelled wontfix"
+  (($(json "$EXPECTED" '.triage.length') <= 10)) || refuse "at most 10 open issues may be labelled triage"
   ids="$(json "$EXPECTED" '.triage.join(" ")')"
   # shellcheck disable=SC2086
   [[ "$ids" =~ ^$ID_SHAPE(\ $ID_SHAPE)*$ && "$(tracker labels "$SCOPE" $ids)" == "$(want '["bug","triage"]' $ids)" ]] ||
-    { fail sandbox-ready "the open issues labelled triage must exist and carry exactly bug and triage; nothing was changed"; result; }
+    refuse "the open issues labelled triage must exist and carry exactly bug and triage"
 fi
 
 # ---- the configuration -----------------------------------------------------------------------------
@@ -407,7 +413,7 @@ fi
 # ---- bound (EXT-3, EXT-4) --------------------------------------------------------------------------
 validated="$(cli validate /etc/mandate/config 2>&1 || true)"
 if grep -qxF "preset triage: $PACKAGE 1.0.0, declarative, pinned ($PIN)" <<<"$validated" &&
-  grep -qE "^preset $PRESET: $PRESET_PACKAGE 2\.[0-9.]+, code, not pinned \(sha256-[A-Za-z0-9+/]{43}=\)$" <<<"$validated"; then
+  grep -qE "^preset $PRESET: $PRESET_PACKAGE $PRESET_MAJOR\.[0-9.]+, code, not pinned \(sha256-[A-Za-z0-9+/]{43}=\)$" <<<"$validated"; then
   pass bound "validate: $(grep '^preset ' <<<"$validated" | grep -E "triage|$PRESET" | tr '\n' ';')"
 else
   fail bound "validate: ${validated:0:800}"
