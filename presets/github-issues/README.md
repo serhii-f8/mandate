@@ -115,7 +115,9 @@ comma-joined list); `issues.set_labels` takes it.
 
 `milestone` is a title. GitHub filters by number, so each read first reads the repository's
 milestones, open and closed, and looks the title up. A title nobody has finds nothing, and no issue
-request is sent. A title that two milestones have fails the search.
+request is sent. When the title is gone on a later page (the milestone was renamed or deleted during a
+walk), the read fails: an empty page would look like the end. A title that two milestones have fails
+the search.
 
 ### Scope and a sample grant
 

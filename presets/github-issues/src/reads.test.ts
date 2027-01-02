@@ -177,6 +177,12 @@ describe('OPS-5 GitHub issue search', () => {
     }
   });
 
+  it('PRC-5 a title that is gone during a walk fails the next page: an empty last page would look complete', async () => {
+    const r = replay([titles(1, [milestone(1, '1.0')]), titles(2, [])]);
+    await expect(searchIssues(r.ctx, { ...ARGS, milestone: 'gone', cursor: '2' })).rejects.toThrow(new Error('issue search: the milestone this walk filters by is gone'));
+    expect(r.calls()).toBe(2);
+  });
+
   it('OPS-5 a title two milestones have, or a list that does not end, fails the search', async () => {
     await expect(searchIssues(replay([titles(1, [milestone(1, '1.0', 'closed'), milestone(2, '1.0')]), titles(2, [])]).ctx, { ...ARGS, milestone: '1.0' })).rejects.toThrow('more than one milestone');
     const full = (n: number): RecordedExchange => titles(n, Array.from({ length: 100 }, (_, i) => milestone((n - 1) * 100 + i + 1, `m-${String(n)}-${String(i)}`)));

@@ -58,8 +58,12 @@ export async function searchIssues(ctx: CodeContext, args: unknown): Promise<Cod
   if (a.labels !== undefined && a.labels.length > 0) filter.labels = a.labels.join(',');
   if (a.milestone !== undefined) {
     const number = await milestoneFilter(ctx, base, a.milestone);
-    // No milestone has the title: nothing can match, and GitHub is not asked.
-    if (number === undefined) return { items: [] };
+    if (number === undefined) {
+      // On a later page the title was there before: an empty answer would end the walk as if it were complete.
+      if (a.page > 1) throw new Error('issue search: the milestone this walk filters by is gone');
+      // No milestone has the title: nothing can match, and GitHub is not asked.
+      return { items: [] };
+    }
     filter.milestone = number;
   }
   const end = a.page + MAX_SKIPPED_PAGES;
