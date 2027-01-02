@@ -9,6 +9,7 @@ import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -28,6 +29,14 @@ interface Result {
   output: string;
 }
 
+/** Writes a child's stdin. A child may exit without reading it: that write fails with EPIPE. */
+function feed(stdin: Writable, data: string, fail: (error: Error) => void): void {
+  stdin.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') fail(error);
+  });
+  stdin.end(data);
+}
+
 function run(file: string, args: string[], env: Record<string, string>, stdin = ''): Promise<Result> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env: { PATH: process.env.PATH ?? '', ...env } });
@@ -38,7 +47,7 @@ function run(file: string, args: string[], env: Record<string, string>, stdin = 
     child.on('close', (code) => {
       resolve({ code: code ?? -1, output });
     });
-    child.stdin.end(stdin);
+    feed(child.stdin, stdin, reject);
   });
 }
 
@@ -72,6 +81,14 @@ async function withFake<T>(
     server.close();
   }
 }
+
+describe('PSET-14 the helper of these tests', () => {
+  // The skip line is printed and the script is gone before its stdin is closed. More than a pipe
+  // holds makes that certain.
+  it('PSET-14 answers for a child that exits without reading its stdin', async () => {
+    expect(await run('true', [], {}, 'x'.repeat(4 * 1024 * 1024))).toEqual({ code: 0, output: '' });
+  });
+});
 
 describe('PSET-14 SEC-3 trackers.sh with a live sandbox', () => {
   for (const tracker of ['github', 'jira'] as const) {
@@ -335,7 +352,7 @@ describe('PSET-14 SEC-3 page-api.mjs stores a basic credential', () => {
     await withFake(
       (method) => (method === 'PUT' ? [204] : [200, { csrfToken: 'csrf' }]),
       async (base, seen) => {
-        const result = await new Promise<string>((resolve) => {
+        const result = await new Promise<string>((resolve, reject) => {
           const child = execFile(
             process.execPath,
             [PAGE_API, base, 'put-credential', 'tracker-integration', 'basic'],
@@ -344,7 +361,8 @@ describe('PSET-14 SEC-3 page-api.mjs stores a basic credential', () => {
               resolve(stdout);
             },
           );
-          child.stdin?.end('person@example.test\nfake-jira-token\n');
+          if (child.stdin === null) reject(new Error('no stdin'));
+          else feed(child.stdin, 'person@example.test\nfake-jira-token\n', reject);
         });
         expect(JSON.parse(result)).toEqual({ status: 204 });
         expect(seen.at(-1)?.body).toEqual({ username: 'person@example.test', password: 'fake-jira-token' });
