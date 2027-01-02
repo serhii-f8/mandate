@@ -154,7 +154,8 @@ Jira:
 - `scripts/ci.sh`: ADR 0099 has its three runs, one of which failed on a race in
   `tooling/test/tracker-live.unit.test.ts`, the test of the live tracker run. In the last run, with nothing
   replayed from a cache, everything passed: `presets/github-issues` 95 unit tests, `presets/jira-issues` 116,
-  `packages/extension-kit` 30, `tooling` 340, and the 459 end-to-end tests of `apps/api`.
+  `packages/extension-kit` 30, `tooling` 340, and the 459 end-to-end tests of `apps/api`. `b466c49` fixed the
+  race later; `scripts/ci.sh` was not run again after it.
 - `scripts/acceptance/trackers.sh gitea`: passed its 8 checks. This increment changed lines of the script that
   all trackers share.
 - `scripts/acceptance/trackers.sh github` and `jira`, without their variables: printed
@@ -162,7 +163,7 @@ Jira:
   them ran.
 - `scripts/acceptance/release.sh`, with Gitea as `code` and OpenProject as `plan`: passed its 15 checks, with
   the package at version 1.1.1.
-- `scripts/acceptance/demo.sh` failed twice while its stack started (ADR 0099).
+- `scripts/acceptance/demo.sh` failed three times while its stack started, the third time at `b466c49` (ADR 0099).
 
 **Not run**, up to and including the close
 
