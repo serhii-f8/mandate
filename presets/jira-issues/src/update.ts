@@ -17,7 +17,12 @@ import { lookupOutcome, writeEach, writeOutcome } from './batch.js';
 import { API, isRecord, toTransitions, type Version } from './issue.js';
 import { type IssueNow, type Lookup, readIssueNow, readVersions } from './lookup.js';
 
-/** The waits before the second request of a record is tried again. A full batch of them stays inside the 300 seconds of a write. */
+/**
+ * The waits before the second request of a record is tried again: 4 seconds a record, so at most 200 of
+ * the 300 seconds of a write for a full batch of 50. The requests may need more than the rest. At the
+ * deadline the wait ends, nothing more is sent and the platform repeats the batch; a record that was
+ * between its two requests is then drift.
+ */
 const RETRY_DELAYS_MS = [1000, 3000] as const;
 
 /** Waits; false as soon as the signal aborts. */

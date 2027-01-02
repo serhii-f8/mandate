@@ -72,8 +72,10 @@ recorded.
   tracker.
 - **A status and a field in one record are two requests.** After a temporary failure the second is tried
   again twice inside the writer, after 1 and 3 seconds, because the platform would find the record half
-  changed and give it up. What is still refused or failing then ends as `drift`, one half applied, and a
-  rollback skips it.
+  changed and give it up. A record still ends as `drift`, one half applied, and a rollback skips it, when
+  the second request is refused or keeps failing, when the 300 seconds of a batch run out or the worker
+  stops between the two, and when the first request is applied but its answer is lost: the second is then
+  not sent.
 
 ## Consequences
 

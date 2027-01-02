@@ -186,10 +186,15 @@ attaches to a transition: set a resolution, an assignee, other fields.
 
 A record that changes the status **and** the title or the version needs two requests, in a rollback in
 the opposite order. A temporary failure of the second (a 409, a 429, a 5xx, a timeout) is tried again
-twice, after 1 and after 3 seconds. **What remains:** when the second request is refused, or is still
-failing after that, for whatever reason, the record ends as `drift` for good. One half is applied, the other
-is not sent again, and a rollback skips the record. Change status and fields in two change-sets when that
-matters.
+twice, after 1 and after 3 seconds. **What remains:** a record can end as `drift` for good, with one half
+applied, the other not sent again, and a rollback that skips it. That happens when
+
+- the second request is refused, or is still failing after that, for whatever reason;
+- the 300 seconds of a batch run out, or the worker stops, between the two requests;
+- the first request is applied but its answer is lost (a timeout, a 5xx). The second is then not sent, and
+  the next attempt finds the record half changed.
+
+Change status and fields in two change-sets when that matters.
 
 ### Why every operation is code
 
