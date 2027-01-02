@@ -98,6 +98,8 @@ Open, for the owner:
    reduced copy is vendored on that ground. Its `termsOfService` links the Atlassian Developer Terms, which
    restrict copying except for parts identified as open source. Reading the licence field as that
    identification is not legal advice. If the owner disagrees, the document must not ship in a release.
+   Decided by the owner on 2027-01-02: the licence field is taken as the licence, and the document ships
+   in 1.8.0.
 2. **A reason per record in the connector SDK,** so that a writer can say why it refused a record.
 3. **Two sandboxes:** a GitHub organization and a Jira Cloud site, for the record scripts and for
    `trackers.sh` in the weekly job.

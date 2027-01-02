@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/serhii-f8/mandate/actions/workflows/ci.yml/badge.svg)](https://github.com/serhii-f8/mandate/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-![Version 1.7.0](https://img.shields.io/badge/version-1.7.0-informational.svg)
+![Version 1.8.0](https://img.shields.io/badge/version-1.8.0-informational.svg)
 
 Mandate is a self-hosted, open-source [MCP](https://modelcontextprotocol.io) server
 that sits between AI clients such as Claude or ChatGPT and your company's systems. It decides who
@@ -113,7 +113,7 @@ Each is described in [Use cases](docs/guide/use-cases.md).
 You need Docker with Compose v2, 4 CPU cores and 8 GB of RAM.
 
 ```bash
-git clone --branch v1.7.0 https://github.com/serhii-f8/mandate.git
+git clone --branch v1.8.0 https://github.com/serhii-f8/mandate.git
 cd mandate
 docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait
 ```

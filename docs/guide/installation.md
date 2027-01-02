@@ -20,7 +20,7 @@ For a real installation read [production.md](production.md) as well.
 Clone the repository at a release and start the stack from its root. The first run downloads the images.
 
 ```bash
-git clone --branch v1.7.0 https://github.com/serhii-f8/mandate.git
+git clone --branch v1.8.0 https://github.com/serhii-f8/mandate.git
 cd mandate
 ```
 

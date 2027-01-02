@@ -4,7 +4,15 @@ All notable changes are recorded here. The project follows [semantic versioning]
 
 ## Unreleased
 
-The version in development is 1.8.0, and so is the extension kit.
+## 1.8.0
+
+The platform and the extension kit are 1.8.0, the connector SDK is 1.6.0 and the configuration schema is
+1.7.0; every change is additive, and a configuration that loaded on 1.7.0 loads unchanged. It adds reads
+that page by a cursor, in processes, guards and reports, and two presets written to the tracker profile:
+GitHub issues and Jira Cloud issues. **Neither preset has run against the live system:** both are proven
+against recordings written from the vendors' OpenAPI documents, and their READMEs say what that leaves
+open. The sentence of 1.7.0's known issue is corrected. See
+[Upgrading](docs/guide/upgrading.md#upgrading-to-180).
 
 ### Added
 

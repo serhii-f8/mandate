@@ -10,7 +10,7 @@ You need Docker with Compose v2, 4 CPU cores, 8 GB of RAM, git, a browser, and
 ## 1. Start
 
 ```bash
-git clone --branch v1.7.0 https://github.com/serhii-f8/mandate.git
+git clone --branch v1.8.0 https://github.com/serhii-f8/mandate.git
 cd mandate
 docker compose -p mandate-demo -f compose.yaml -f compose.demo.yaml up -d --wait
 ```
