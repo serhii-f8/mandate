@@ -239,6 +239,9 @@ The contract test proves it with the profile's suite (PSET-14).
   for all of them.
 - **Permissions look like absence.** An issue, a project or a version the account cannot see is answered
   404 or left out, and a transition it may not perform is not in `next_states`.
+- **About 50 pages of Jira's search in a row without a matching issue stop a walk.** One read passes at
+  most 10 of them and a process or a report stops after five reads without an issue, with
+  `paging_ignored`. The code blames the paging of Jira, which is not at fault.
 - **A very large page fails.** The platform reads at most 5 MB of an answer. Ask for fewer issues at once
   when descriptions are very long.
 

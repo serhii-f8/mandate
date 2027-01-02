@@ -210,6 +210,9 @@ The contract test proves it with the profile's suite (PSET-14).
 - **A list that changes during a walk can lose an issue** or show one twice, because GitHub counts
   pages; see [Paging by `cursor`](#paging-by-cursor). Run the process or the report again when the
   result must be complete.
+- **About 50 pages of GitHub's list in a row without a matching issue stop a walk.** One read passes at
+  most 10 of them and a process or a report stops after five reads without an issue, with
+  `paging_ignored`. The code blames the paging of GitHub, which is not at fault.
 - **A very large page fails.** The platform reads at most 5 MB of an answer. Search with a smaller
   `page_size` if issues have very long texts; a process or a report always asks for 100.
 - When GitHub retires API version 2026-03-10, every request is answered 410. The lists then fail;
